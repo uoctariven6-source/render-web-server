@@ -70,3 +70,7 @@ npm start
 | Start Command | `npm start` |
 | Instance Type | Free |
 | Environment Variable | `PORT` (Render가 자동 주입) |
+
+## 버전
+
+- 2.0.0 — 비밀번호 잠금 제거, 자유채팅·팀 채팅(6자리 코드), 이모티콘, 프로필 사진 추가 및 라이트 테마 개편

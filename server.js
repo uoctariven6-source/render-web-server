@@ -118,6 +118,21 @@ function safeSend(ws, payload) {
   }
 }
 
+// Graceful close, plus a forced TCP teardown in case a reverse proxy (e.g. Render's)
+// delays or drops the WebSocket close frame.
+function closeSocketSoon(ws, code, reason) {
+  try {
+    ws.close(code, reason);
+  } catch (_) {}
+  const timer = setTimeout(() => {
+    try {
+      ws.terminate();
+    } catch (_) {}
+  }, 250);
+  if (typeof timer.unref === 'function') timer.unref();
+  ws.once('close', () => clearTimeout(timer));
+}
+
 function broadcast(payload, { except = null } = {}) {
   const data = JSON.stringify(payload);
   for (const client of room.clients) {
@@ -174,9 +189,7 @@ function handleJoin(client, msg) {
       message: '비밀번호가 올바르지 않습니다.'
     });
     // Reject entry: close without ever adding the socket to the room.
-    try {
-      client.ws.close(4001, 'invalid password');
-    } catch (_) {}
+    closeSocketSoon(client.ws, 4001, 'invalid password');
     return;
   }
 
@@ -300,9 +313,7 @@ wss.on('connection', (ws) => {
         break;
       case 'leave':
         leaveRoom(client);
-        try {
-          ws.close(1000, 'leave');
-        } catch (_) {}
+        closeSocketSoon(ws, 1000, 'leave');
         break;
       default:
         break;

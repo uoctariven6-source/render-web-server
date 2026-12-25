@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Render에 배포된 Node.js + Express 웹 서버 데모" />
+  <title>Render Web Server · 살아 있는 서버</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🚀</span>
+      <span class="brand-name">render-web-server</span>
+    </div>
+    <div class="live-pill" id="live-pill">
+      <span class="dot"></span>
+      <span id="live-label">연결 확인 중…</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">NODE.JS · EXPRESS · RENDER</p>
+      <h1>서버가 살아 숨 쉬는<br /><span class="gradient-text">웹사이트</span></h1>
+      <p class="lede">
+        이 페이지는 Render의 무료 웹 서비스에서 실행되는 Node.js + Express 서버가 직접 제공합니다.
+        아래 대시보드와 방명록은 모두 실제 백엔드 API(<code>/api/status</code>, <code>/api/notes</code>)와
+        통신하며 동작합니다.
+      </p>
+      <div class="hero-actions">
+        <a class="btn primary" href="#guestbook">방명록 남기기</a>
+        <a class="btn ghost" href="/api/status" target="_blank" rel="noopener">API 응답 보기</a>
+      </div>
+    </section>
+
+    <section class="status-grid" aria-label="서버 상태">
+      <article class="card stat">
+        <div class="stat-label">서버 상태</div>
+        <div class="stat-value" id="stat-state">—</div>
+        <div class="stat-sub" id="stat-node">Node.js</div>
+      </article>
+      <article class="card stat">
+        <div class="stat-label">가동 시간</div>
+        <div class="stat-value" id="stat-uptime">—</div>
+        <div class="stat-sub" id="stat-started">시작 시각</div>
+      </article>
+      <article class="card stat">
+        <div class="stat-label">처리한 API 요청</div>
+        <div class="stat-value" id="stat-requests">—</div>
+        <div class="stat-sub">이번 실행 기준</div>
+      </article>
+      <article class="card stat">
+        <div class="stat-label">저장된 메모</div>
+        <div class="stat-value" id="stat-notes">—</div>
+        <div class="stat-sub">서버 메모리 저장소</div>
+      </article>
+    </section>
+
+    <section class="card guestbook" id="guestbook">
+      <div class="section-head">
+        <div>
+          <h2>방명록</h2>
+          <p class="muted">메모는 서버 메모리에 저장됩니다. Render 무료 인스턴스가 재시작되면 초기화돼요.</p>
+        </div>
+        <button class="btn ghost small" id="refresh-btn" type="button">새로고침</button>
+      </div>
+
+      <form id="note-form" class="note-form">
+        <input id="note-author" name="author" type="text" maxlength="40" placeholder="이름 (선택)" autocomplete="off" />
+        <textarea id="note-text" name="text" maxlength="300" rows="2" placeholder="남기고 싶은 메모를 적어 주세요 (최대 300자)" required></textarea>
+        <div class="form-footer">
+          <span class="muted small" id="char-count">0 / 300</span>
+          <button class="btn primary" type="submit" id="submit-btn">메모 등록</button>
+        </div>
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+      </form>
+
+      <ul class="note-list" id="note-list" aria-live="polite">
+        <li class="note empty">메모를 불러오는 중…</li>
+      </ul>
+    </section>
+
+    <section class="api-section">
+      <h2>백엔드 API</h2>
+      <div class="api-grid">
+        <div class="card api-item">
+          <span class="method get">GET</span>
+          <code>/api/health</code>
+          <p>서버가 응답하는지 확인합니다.</p>
+        </div>
+        <div class="card api-item">
+          <span class="method get">GET</span>
+          <code>/api/status</code>
+          <p>가동 시간, 요청 수 등 서버 상태를 돌려줍니다.</p>
+        </div>
+        <div class="card api-item">
+          <span class="method get">GET</span>
+          <code>/api/notes</code>
+          <p>저장된 방명록 메모 목록을 돌려줍니다.</p>
+        </div>
+        <div class="card api-item">
+          <span class="method post">POST</span>
+          <code>/api/notes</code>
+          <p><code>{ "author": "이름", "text": "내용" }</code> 으로 새 메모를 저장합니다.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>© <span id="year"></span> render-web-server</span>
+    <span>Hosted on <a href="https://render.com" target="_blank" rel="noopener">Render</a> · Free instance</span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

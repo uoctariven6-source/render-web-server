@@ -1,0 +1,16 @@
+{
+  "name": "render-web-server",
+  "version": "1.0.0",
+  "description": "A small Node.js + Express website with a live backend API, made to deploy on Render.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "license": "MIT"
+}

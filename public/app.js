@@ -468,6 +468,11 @@
     state.joined = false;
     state.you = null;
     state.session = null;
+    // Tell the server explicitly so the leave notice/presence update is instant
+    // even when a proxy delays the WebSocket close frame.
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      try { state.ws.send(JSON.stringify({ type: 'leave' })); } catch (_) {}
+    }
     closeSocket();
     els.sendBtn.disabled = false;
     els.messageInput.disabled = false;
@@ -550,6 +555,9 @@
 
   window.addEventListener('beforeunload', () => {
     state.intentionalClose = true;
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      try { state.ws.send(JSON.stringify({ type: 'leave' })); } catch (_) {}
+    }
     closeSocket();
   });
 

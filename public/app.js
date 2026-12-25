@@ -936,7 +936,10 @@
       btn.textContent = cat.label;
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', idx === state.pickerCategory ? 'true' : 'false');
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (event) => {
+        // Rebuilding the tabs removes this button from the DOM, so stop the click
+        // here instead of letting the document-level outside-click handler see it.
+        event.stopPropagation();
         state.pickerCategory = idx;
         buildPicker();
         els.pickerGrid.scrollTop = 0;
@@ -1622,8 +1625,9 @@
 
   document.addEventListener('click', (event) => {
     if (els.emoticonPicker.hidden) return;
-    const target = event.target;
-    if (els.emoticonPicker.contains(target) || els.emoticonBtn.contains(target)) return;
+    // composedPath() keeps the original path even if a click handler rebuilt part of the picker.
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    if (path.includes(els.emoticonPicker) || path.includes(els.emoticonBtn)) return;
     closePicker();
   });
 

@@ -2,119 +2,127 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Render에 배포된 Node.js + Express 웹 서버 데모" />
-  <title>Render Web Server · 살아 있는 서버</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="비밀번호만 알면 누구나 들어와 실시간으로 이야기할 수 있는 채팅방" />
+  <meta name="theme-color" content="#0f1118" />
+  <title>수다방 · 비밀번호 실시간 채팅</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>" />
   <link rel="stylesheet" href="/styles.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>" />
 </head>
 <body>
-  <div class="bg-glow"></div>
+  <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-b" aria-hidden="true"></div>
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">🚀</span>
-      <span class="brand-name">render-web-server</span>
-    </div>
-    <div class="live-pill" id="live-pill">
-      <span class="dot"></span>
-      <span id="live-label">연결 확인 중…</span>
-    </div>
-  </header>
+  <!-- ============================== 입장 화면 ============================== -->
+  <main id="entry-view" class="entry-view">
+    <section class="entry-card" aria-labelledby="entry-title">
+      <div class="brand-row">
+        <span class="brand-mark" aria-hidden="true">💬</span>
+        <span class="brand-name">수다방</span>
+      </div>
 
-  <main>
-    <section class="hero">
-      <p class="eyebrow">NODE.JS · EXPRESS · RENDER</p>
-      <h1>서버가 살아 숨 쉬는<br /><span class="gradient-text">웹사이트</span></h1>
-      <p class="lede">
-        이 페이지는 Render의 무료 웹 서비스에서 실행되는 Node.js + Express 서버가 직접 제공합니다.
-        아래 대시보드와 방명록은 모두 실제 백엔드 API(<code>/api/status</code>, <code>/api/notes</code>)와
-        통신하며 동작합니다.
+      <h1 id="entry-title">비밀번호를 아는 사람만,<br /><span class="gradient-text">여기서 함께 이야기해요</span></h1>
+      <p class="entry-lede">
+        비밀번호를 입력하면 같은 방에 있는 사람들과<br class="desktop-only" />
+        실시간으로 메시지를 주고받을 수 있어요.
       </p>
-      <div class="hero-actions">
-        <a class="btn primary" href="#guestbook">방명록 남기기</a>
-        <a class="btn ghost" href="/api/status" target="_blank" rel="noopener">API 응답 보기</a>
-      </div>
-    </section>
 
-    <section class="status-grid" aria-label="서버 상태">
-      <article class="card stat">
-        <div class="stat-label">서버 상태</div>
-        <div class="stat-value" id="stat-state">—</div>
-        <div class="stat-sub" id="stat-node">Node.js</div>
-      </article>
-      <article class="card stat">
-        <div class="stat-label">가동 시간</div>
-        <div class="stat-value" id="stat-uptime">—</div>
-        <div class="stat-sub" id="stat-started">시작 시각</div>
-      </article>
-      <article class="card stat">
-        <div class="stat-label">처리한 API 요청</div>
-        <div class="stat-value" id="stat-requests">—</div>
-        <div class="stat-sub">이번 실행 기준</div>
-      </article>
-      <article class="card stat">
-        <div class="stat-label">저장된 메모</div>
-        <div class="stat-value" id="stat-notes">—</div>
-        <div class="stat-sub">서버 메모리 저장소</div>
-      </article>
-    </section>
-
-    <section class="card guestbook" id="guestbook">
-      <div class="section-head">
-        <div>
-          <h2>방명록</h2>
-          <p class="muted">메모는 서버 메모리에 저장됩니다. Render 무료 인스턴스가 재시작되면 초기화돼요.</p>
+      <form id="entry-form" class="entry-form" novalidate>
+        <div class="field">
+          <label for="password-input">비밀번호</label>
+          <div class="input-wrap">
+            <input
+              id="password-input"
+              name="password"
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="비밀번호를 입력해 주세요"
+              maxlength="100"
+              required
+            />
+            <button type="button" class="ghost-icon" id="toggle-password" aria-label="비밀번호 보기" title="비밀번호 보기">👁️</button>
+          </div>
         </div>
-        <button class="btn ghost small" id="refresh-btn" type="button">새로고침</button>
-      </div>
 
-      <form id="note-form" class="note-form">
-        <input id="note-author" name="author" type="text" maxlength="40" placeholder="이름 (선택)" autocomplete="off" />
-        <textarea id="note-text" name="text" maxlength="300" rows="2" placeholder="남기고 싶은 메모를 적어 주세요 (최대 300자)" required></textarea>
-        <div class="form-footer">
-          <span class="muted small" id="char-count">0 / 300</span>
-          <button class="btn primary" type="submit" id="submit-btn">메모 등록</button>
+        <div class="field">
+          <label for="nickname-input">닉네임 <span class="optional">(선택)</span></label>
+          <input
+            id="nickname-input"
+            name="nickname"
+            type="text"
+            autocomplete="nickname"
+            placeholder="예: 수다왕 · 비워두면 자동으로 정해져요"
+            maxlength="20"
+          />
         </div>
-        <p class="form-error" id="form-error" role="alert" hidden></p>
+
+        <p class="form-error" id="entry-error" role="alert" hidden></p>
+
+        <button type="submit" class="btn primary btn-enter" id="enter-btn">
+          <span id="enter-btn-label">입장하기</span>
+          <span class="spinner" id="enter-spinner" hidden aria-hidden="true"></span>
+        </button>
       </form>
 
-      <ul class="note-list" id="note-list" aria-live="polite">
-        <li class="note empty">메모를 불러오는 중…</li>
-      </ul>
-    </section>
-
-    <section class="api-section">
-      <h2>백엔드 API</h2>
-      <div class="api-grid">
-        <div class="card api-item">
-          <span class="method get">GET</span>
-          <code>/api/health</code>
-          <p>서버가 응답하는지 확인합니다.</p>
-        </div>
-        <div class="card api-item">
-          <span class="method get">GET</span>
-          <code>/api/status</code>
-          <p>가동 시간, 요청 수 등 서버 상태를 돌려줍니다.</p>
-        </div>
-        <div class="card api-item">
-          <span class="method get">GET</span>
-          <code>/api/notes</code>
-          <p>저장된 방명록 메모 목록을 돌려줍니다.</p>
-        </div>
-        <div class="card api-item">
-          <span class="method post">POST</span>
-          <code>/api/notes</code>
-          <p><code>{ "author": "이름", "text": "내용" }</code> 으로 새 메모를 저장합니다.</p>
-        </div>
-      </div>
+      <p class="entry-footnote">
+        🔒 비밀번호는 암호화되어 확인되며, 같은 비밀번호를 아는 사람끼리만 대화를 볼 수 있어요.
+      </p>
     </section>
   </main>
 
-  <footer class="footer">
-    <span>© <span id="year"></span> render-web-server</span>
-    <span>Hosted on <a href="https://render.com" target="_blank" rel="noopener">Render</a> · Free instance</span>
-  </footer>
+  <!-- ============================== 채팅 화면 ============================== -->
+  <main id="chat-view" class="chat-view" hidden>
+    <header class="chat-header">
+      <div class="chat-header-left">
+        <div class="room-avatar" aria-hidden="true">💬</div>
+        <div class="room-meta">
+          <h2 class="room-title">수다방</h2>
+          <button type="button" class="presence-pill" id="presence-pill" aria-expanded="false" aria-controls="participants-panel" title="참여자 보기">
+            <span class="online-dot" aria-hidden="true"></span>
+            <span id="participant-count">1명 접속 중</span>
+          </button>
+        </div>
+      </div>
+      <button type="button" class="btn ghost small" id="leave-btn" title="채팅방을 나가고 비밀번호 화면으로 돌아갑니다">나가기</button>
+    </header>
+
+    <div id="participants-panel" class="participants-panel" hidden>
+      <span class="participants-title">지금 함께 있는 사람</span>
+      <ul id="participants-list" class="participants-list"></ul>
+    </div>
+
+    <div id="connection-banner" class="connection-banner" hidden role="alert">
+      <span id="connection-text">연결이 끊어졌습니다.</span>
+      <button type="button" class="btn ghost small" id="reconnect-btn">다시 연결</button>
+    </div>
+
+    <section id="messages" class="messages" aria-live="polite" aria-label="채팅 메시지"></section>
+
+    <button type="button" class="new-message-pill" id="new-message-pill" hidden>새 메시지 ↓</button>
+
+    <form id="composer" class="composer" autocomplete="off">
+      <div class="composer-inner">
+        <input
+          id="message-input"
+          name="message"
+          type="text"
+          placeholder="메시지를 입력해 주세요"
+          maxlength="500"
+          enterkeyhint="send"
+          aria-label="메시지 입력"
+        />
+        <button type="submit" class="btn primary send-btn" id="send-btn" aria-label="전송">
+          <span class="send-label">전송</span>
+          <span class="send-icon" aria-hidden="true">↑</span>
+        </button>
+      </div>
+      <div class="composer-meta">
+        <span class="muted small">Enter로 전송 · 최대 500자</span>
+        <span class="muted small" id="char-count">0 / 500</span>
+      </div>
+    </form>
+  </main>
 
   <script src="/app.js"></script>
 </body>

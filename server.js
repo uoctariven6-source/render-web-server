@@ -5,6 +5,7 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { Pool } = require('pg');
 
 const app = express();
 const server = http.createServer(app);
@@ -28,7 +29,8 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const MAX_HISTORY = 50;
+const APP_VERSION = '2.1.0';
+const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_NICKNAME_LENGTH = 20;
 const MAX_NAME_LENGTH = 40;
@@ -46,13 +48,18 @@ const ROOM_CREATE_MAX = 15;
 
 const startedAt = new Date();
 
+// Persistent storage (Neon Postgres) when DATABASE_URL is set; otherwise the
+// server keeps its original in-memory behaviour.
+const DATABASE_URL = typeof process.env.DATABASE_URL === 'string' ? process.env.DATABASE_URL.trim() : '';
+
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------------------------------------------------------------------------
-// In-memory room state. Resets whenever the server restarts (Render Free spins
-// the instance down after a period of inactivity).
+// Room state. When DATABASE_URL is configured, rooms and messages are also
+// stored in Neon Postgres and restored on every restart; without it the server
+// falls back to the original in-memory storage.
 // ---------------------------------------------------------------------------
 function createRoom({
   code = null,
@@ -235,15 +242,317 @@ function pruneEmptyTeamRooms(neededSlots) {
   for (const room of candidates) {
     if (teamRoomCount() + neededSlots <= MAX_TEAM_ROOMS) break;
     rooms.delete(room.code);
+    void deleteRoomRow(room.code);
   }
   return teamRoomCount() + neededSlots <= MAX_TEAM_ROOMS;
 }
 
 // ---------------------------------------------------------------------------
+// Persistent storage: Neon Postgres via `pg` (optional)
+// ---------------------------------------------------------------------------
+const db = {
+  configured: Boolean(DATABASE_URL),
+  connected: false,
+  status: DATABASE_URL ? 'starting' : 'disabled',
+  lastError: null,
+  pool: null
+};
+
+function redactError(err) {
+  let msg = err && err.message ? String(err.message) : String(err || 'unknown error');
+  msg = msg.replace(/postgres(?:ql)?:\/\/\S+/gi, '[db-url]');
+  if (DATABASE_URL) msg = msg.split(DATABASE_URL).join('[db-url]');
+  const code = err && err.code ? `${err.code}: ` : '';
+  return `${code}${msg}`.slice(0, 300);
+}
+
+function markDbHealthy() {
+  db.connected = true;
+  db.status = 'connected';
+  db.lastError = null;
+}
+
+function markDbError(err) {
+  db.connected = false;
+  db.status = 'error';
+  db.lastError = redactError(err);
+}
+
+function buildPoolConfig(rawUrl) {
+  let connectionString = rawUrl;
+  try {
+    const u = new URL(rawUrl);
+    // libpq-only options node-postgres does not need; SSL is configured explicitly below.
+    u.searchParams.delete('sslmode');
+    u.searchParams.delete('channel_binding');
+    u.searchParams.delete('uselibpqcompat');
+    connectionString = u.toString();
+  } catch (_) {
+    /* keep the raw string; pg will report a usable error */
+  }
+  return {
+    connectionString,
+    ssl: { rejectUnauthorized: false },
+    max: 5,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+    query_timeout: 8000,
+    application_name: 'render-web-server'
+  };
+}
+
+function createPool() {
+  try {
+    const pool = new Pool(buildPoolConfig(DATABASE_URL));
+    pool.on('error', (err) => {
+      markDbError(err);
+      console.error('[db] idle client error:', db.lastError);
+    });
+    return pool;
+  } catch (err) {
+    markDbError(err);
+    console.error('[db] pool init failed:', db.lastError);
+    return null;
+  }
+}
+
+const SCHEMA_SQL = [
+  `CREATE TABLE IF NOT EXISTS rooms (
+    code TEXT PRIMARY KEY,
+    is_free BOOLEAN NOT NULL DEFAULT FALSE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    wallpaper JSONB NOT NULL DEFAULT '{"kind":"preset","value":"white"}'::jsonb,
+    notice TEXT NOT NULL DEFAULT '',
+    show_join_leave BOOLEAN NOT NULL DEFAULT TRUE,
+    max_members INTEGER NOT NULL DEFAULT 0,
+    tag TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    seq BIGSERIAL NOT NULL,
+    id TEXT PRIMARY KEY,
+    room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+    sender_id TEXT,
+    sender TEXT NOT NULL,
+    avatar JSONB,
+    text TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'chat',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS messages_room_seq_idx ON messages (room_code, seq)`,
+  `CREATE INDEX IF NOT EXISTS messages_room_type_seq_idx ON messages (room_code, type, seq DESC)`
+];
+
+function roomRowToRoom(row) {
+  const isFree = Boolean(row.is_free) || row.code === FREE_ROOM_KEY;
+  const room = createRoom({
+    code: isFree ? null : row.code,
+    isFree,
+    name: row.name,
+    description: row.description || '',
+    wallpaper: row.wallpaper && typeof row.wallpaper === 'object' ? row.wallpaper : { kind: 'preset', value: 'white' },
+    notice: row.notice || '',
+    showJoinLeave: row.show_join_leave !== false,
+    maxMembers: Number(row.max_members) || 0,
+    tag: row.tag || ''
+  });
+  if (row.created_at) {
+    const created = new Date(row.created_at);
+    if (!Number.isNaN(created.getTime())) room.createdAt = created.toISOString();
+  }
+  return room;
+}
+
+function messageRowToMessage(row) {
+  return {
+    id: row.id,
+    senderId: row.sender_id || null,
+    nickname: row.sender,
+    avatar: row.avatar || null,
+    text: row.text,
+    createdAt: new Date(row.created_at).toISOString()
+  };
+}
+
+async function dbQuery(text, params) {
+  if (!db.pool) throw new Error('database is not configured');
+  const result = await db.pool.query(text, params);
+  markDbHealthy();
+  return result;
+}
+
+async function insertRoomRow(room) {
+  await dbQuery(
+    `INSERT INTO rooms (code, is_free, name, description, wallpaper, notice, show_join_leave, max_members, tag, created_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
+     ON CONFLICT (code) DO NOTHING`,
+    [room.key, Boolean(room.isFree), room.name, room.description || '', JSON.stringify(room.wallpaper), room.notice || '', Boolean(room.showJoinLeave), room.maxMembers || 0, room.tag || '', room.createdAt]
+  );
+}
+
+async function insertMessageRow(roomKey, message, type) {
+  await dbQuery(
+    `INSERT INTO messages (id, room_code, sender_id, sender, avatar, text, type, created_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+     ON CONFLICT (id) DO NOTHING`,
+    [message.id, roomKey, message.senderId || null, message.nickname || message.sender || '시스템', message.avatar ? JSON.stringify(message.avatar) : null, message.text, type, message.createdAt]
+  );
+}
+
+function reportDbError(context, err) {
+  const code = err && err.code !== undefined ? String(err.code) : '';
+  const connectionLevel = /^(E[A-Z]+|08|57P|53300)/.test(code) || /timeout|terminat|connect/i.test(String(err && err.message));
+  if (connectionLevel) markDbError(err);
+  else db.lastError = redactError(err);
+  console.error(`[db] ${context} failed: ${redactError(err)}`);
+}
+
+async function saveRoom(room) {
+  if (!db.pool) return;
+  try {
+    await insertRoomRow(room);
+  } catch (err) {
+    reportDbError('saveRoom', err);
+  }
+}
+
+async function saveMessage(roomKey, message, type = 'chat') {
+  if (!db.pool) return;
+  try {
+    await insertMessageRow(roomKey, message, type);
+  } catch (err) {
+    reportDbError('saveMessage', err);
+  }
+}
+
+function saveMessageInBackground(roomKey, message, type = 'system') {
+  saveMessage(roomKey, message, type).catch(() => {});
+}
+
+async function deleteRoomRow(roomKey) {
+  if (!db.pool) return;
+  try {
+    await dbQuery('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [roomKey]);
+  } catch (err) {
+    reportDbError('deleteRoom', err);
+  }
+}
+
+async function pingDatabase(timeoutMs = 4000) {
+  if (!db.pool) return false;
+  let timer = null;
+  try {
+    await Promise.race([
+      db.pool.query('SELECT 1'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('ping timeout')), timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      })
+    ]);
+    markDbHealthy();
+    return true;
+  } catch (err) {
+    markDbError(err);
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function loadFromDatabase() {
+  for (const sql of SCHEMA_SQL) await dbQuery(sql);
+
+  // 1) Rooms
+  const roomRows = (await dbQuery('SELECT * FROM rooms ORDER BY created_at ASC')).rows;
+  for (const row of roomRows) {
+    const room = roomRowToRoom(row);
+    rooms.set(room.key, room);
+  }
+
+  // 자유채팅 always exists; make sure its row is stored in the database too.
+  if (!rooms.has(FREE_ROOM_KEY)) {
+    rooms.set(
+      FREE_ROOM_KEY,
+      createRoom({
+        isFree: true,
+        name: '자유채팅',
+        description: '누구나 바로 들어와 이야기할 수 있는 공개 채팅방입니다.',
+        wallpaper: { kind: 'preset', value: 'white' }
+      })
+    );
+  }
+  const freeRoom = rooms.get(FREE_ROOM_KEY);
+  if (!roomRows.some((r) => r.code === FREE_ROOM_KEY)) {
+    await insertRoomRow(freeRoom);
+  }
+
+  // 2) Recent chat history per room (last MAX_HISTORY chat messages, oldest first)
+  const historyRows = (
+    await dbQuery(
+      `SELECT * FROM (
+         SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.room_code ORDER BY m.seq DESC) AS rn
+         FROM messages m
+         WHERE m.type = 'chat'
+       ) t
+       WHERE t.rn <= $1
+       ORDER BY t.room_code ASC, t.seq ASC`,
+      [MAX_HISTORY]
+    )
+  ).rows;
+  for (const row of historyRows) {
+    const room = rooms.get(row.room_code);
+    if (room) room.history.push(messageRowToMessage(row));
+  }
+
+  // 3) Counters restored from the database
+  const msgCount = (await dbQuery(`SELECT COUNT(*)::int AS n FROM messages WHERE type = 'chat'`)).rows[0].n;
+  totalMessages = Number(msgCount) || 0;
+  totalRoomsCreated = teamRoomCount();
+
+  markDbHealthy();
+}
+
+async function initDatabase() {
+  if (!db.configured) return;
+  db.pool = createPool();
+  if (!db.pool) return;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await loadFromDatabase();
+      console.log('[db] connected to Postgres; rooms and chat history loaded');
+      return;
+    } catch (err) {
+      markDbError(err);
+      console.error(`[db] init attempt ${attempt} failed: ${db.lastError}`);
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+  console.error('[db] continuing with in-memory storage only until the database is reachable');
+}
+
+// ---------------------------------------------------------------------------
 // HTTP API
 // ---------------------------------------------------------------------------
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, time: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+  let connected = false;
+  let status = 'disabled';
+  if (db.configured) {
+    connected = await pingDatabase();
+    status = connected ? 'connected' : 'disconnected';
+  }
+  res.json({
+    ok: true,
+    time: new Date().toISOString(),
+    version: APP_VERSION,
+    storage: db.configured ? 'postgres' : 'memory',
+    db: {
+      configured: db.configured,
+      connected,
+      status
+    }
+  });
 });
 
 app.get('/api/status', (req, res) => {
@@ -256,7 +565,9 @@ app.get('/api/status', (req, res) => {
     ok: true,
     service: 'render-web-server',
     mode: 'chat',
-    version: '2.0.0',
+    version: APP_VERSION,
+    storage: db.pool ? 'postgres' : 'memory',
+    dbConnected: db.connected,
     startedAt: startedAt.toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
     nodeVersion: process.version,
@@ -271,7 +582,8 @@ app.get('/api/status', (req, res) => {
 });
 
 // Create a team chat room and get its unique 6-character code.
-app.post('/api/rooms', (req, res) => {
+app.post('/api/rooms', async (req, res, next) => {
+  try {
   if (!roomCreateAllowed(req)) {
     return res.status(429).json({
       ok: false,
@@ -339,7 +651,13 @@ app.post('/api/rooms', (req, res) => {
   rooms.set(code, room);
   totalRoomsCreated += 1;
 
+  // Persist before answering so the room survives a restart as soon as the code is shown.
+  await saveRoom(room);
+
   res.status(201).json({ ok: true, room: publicRoom(room) });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Public room info (name/description/settings) for a team code.
@@ -544,15 +862,14 @@ function handleJoin(client, msg) {
   });
 
   if (room.showJoinLeave) {
-    broadcast(room, {
-      type: 'system',
-      message: makeSystemMessage(`${client.nickname}님이 입장했습니다.`)
-    }, { except: client });
+    const notice = makeSystemMessage(`${client.nickname}님이 입장했습니다.`);
+    broadcast(room, { type: 'system', message: notice }, { except: client });
+    saveMessageInBackground(room.key, notice, 'system');
   }
   broadcastPresence(room);
 }
 
-function handleChatMessage(client, msg) {
+async function handleChatMessage(client, msg) {
   if (!client.joined) return;
   const room = rooms.get(client.roomKey);
   if (!room) return;
@@ -596,6 +913,9 @@ function handleChatMessage(client, msg) {
   room.messageCount += 1;
   totalMessages += 1;
 
+  // Store first so a restart right after delivery still has the message.
+  await saveMessage(room.key, message, 'chat');
+
   broadcast(room, { type: 'message', message });
 }
 
@@ -631,10 +951,9 @@ function leaveRoom(client) {
   room.clients.delete(client);
 
   if (room.showJoinLeave) {
-    broadcast(room, {
-      type: 'system',
-      message: makeSystemMessage(`${client.nickname}님이 나갔습니다.`)
-    });
+    const notice = makeSystemMessage(`${client.nickname}님이 나갔습니다.`);
+    broadcast(room, { type: 'system', message: notice });
+    saveMessageInBackground(room.key, notice, 'system');
   }
   broadcastPresence(room);
 }
@@ -670,7 +989,9 @@ wss.on('connection', (ws) => {
         handleJoin(client, msg);
         break;
       case 'message':
-        handleChatMessage(client, msg);
+        handleChatMessage(client, msg).catch((err) => {
+          console.error('[chat] message handling failed:', redactError(err));
+        });
         break;
       case 'profile':
         handleProfileUpdate(client, msg);
@@ -714,8 +1035,18 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 
-server.listen(PORT, () => {
-  console.log(`render-web-server chat listening on port ${PORT}`);
+async function startServer() {
+  await initDatabase();
+  server.listen(PORT, () => {
+    console.log(`render-web-server chat listening on port ${PORT} (storage: ${db.pool ? 'postgres' : 'memory'})`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[startup] failed:', redactError(err));
+  server.listen(PORT, () => {
+    console.log(`render-web-server chat listening on port ${PORT} (storage: memory)`);
+  });
 });
 
 function shutdown() {
@@ -724,6 +1055,9 @@ function shutdown() {
     try {
       ws.close(1001, 'server shutting down');
     } catch (_) {}
+  }
+  if (db.pool) {
+    db.pool.end().catch(() => {});
   }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

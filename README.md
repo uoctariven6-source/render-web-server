@@ -1,7 +1,8 @@
 # render-web-server · 수다방 💬
 
 누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**을 제공하는 실시간 채팅 사이트입니다.
-Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포합니다.
+Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방과 대화 기록은 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
+서버가 잠들거나 재시작·재배포되어도 방 설정과 대화 기록이 그대로 유지됩니다.
 
 ## 기능
 
@@ -27,8 +28,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true }`, 200)
-- `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "2.1.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - `POST /api/rooms` — 팀 채팅방 생성
   - body: `{ name, description?, wallpaper?, notice?, showJoinLeave?, maxMembers?, tag? }`
   - `wallpaper`: `{ "kind": "preset", "value": "white|cream|mint|sky|dark|dots|grid" }`,
@@ -50,16 +51,40 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - 이미지 URL: `https://`만 허용 (최대 500자)
 - WebSocket 최대 페이로드: 64KB (`MAX_PAYLOAD_BYTES`)
 
-> 메시지와 팀 채팅방은 서버 메모리에만 저장되므로 인스턴스가 재시작되면 초기화됩니다.
-> Render 무료 인스턴스는 일정 시간 요청이 없으면 잠들었다가 다시 깨어납니다.
+## 데이터 영구 저장 (Neon Postgres)
+
+`DATABASE_URL` 환경 변수가 설정되어 있으면 서버는 Neon Postgres에 연결해 모든 채팅방과 메시지를 저장하고, 시작할 때 DB에서 방 설정과 최근 대화 기록을 복원합니다. `DATABASE_URL`이 없으면 기존처럼 인메모리로만 동작합니다(로컬 개발용).
+
+- 연결 설정: `pg`의 `Pool` + `ssl: { rejectUnauthorized: false }` (Neon 호환), 연결 문자열의 `sslmode`·`channel_binding` 옵션은 제거 후 사용
+- 스키마는 서버 시작 시 자동 생성(`CREATE TABLE IF NOT EXISTS`)
+- **rooms** — `code`(`'free'` 또는 6자리 팀 코드, PK), `is_free`, `name`, `description`, `wallpaper`(JSONB), `notice`, `show_join_leave`, `max_members`, `tag`, `created_at`
+- **messages** — `seq`(BIGSERIAL, 순서), `id`(PK), `room_code`(→ rooms.code, ON DELETE CASCADE), `sender_id`, `sender`(닉네임), `avatar`(JSONB: 프리셋/업로드 data URL/https URL/null), `text`, `type`(`chat` | `system`), `created_at`
+- 방별 최근 `chat` 메시지 최대 100건(`MAX_HISTORY`)을 입장 시 히스토리로 복원합니다. 입장/퇴장 시스템 알림은 `type = 'system'`으로 기록되지만 히스토리로는 되돌리지 않습니다.
+- 메시지는 브로드캐스트 전에 DB에 저장을 시도하고, DB 오류가 나도 메시지 전달은 계속됩니다(오류는 로그와 `/api/health`의 `db` 상태로만 보고).
 
 ## 로컬 실행
 
 ```bash
 npm install
 npm start
-# http://localhost:3000
+# http://localhost:3000 (DATABASE_URL이 없으면 인메모리 모드)
+
+# Neon DB에 붙여서 실행
+DATABASE_URL='postgresql://...' npm start
 ```
+
+## 테스트
+
+```bash
+# 1) v2.0.0 동작 회귀 테스트 (인메모리 서버, DB 불필요)
+PORT=3100 node server.js &   # 별도 터미널
+node ../chat-verify-v2.mjs ws://127.0.0.1:3100/ws http://127.0.0.1:3100
+
+# 2) Neon 영구 저장 + 서버 재시작 복원 E2E 테스트
+NEON_DATABASE_URL='postgresql://...' npm test
+```
+
+`test/persistence-test.mjs`는 실제 서버를 로컬에서 DATABASE_URL과 함께 띄워 자유채팅·팀 채팅·모든 방 설정을 저장하고, 서버를 재시작한 뒤 방·설정·히스토리가 그대로 복원되는지 확인한 다음 테스트 데이터를 정리합니다. (5432 포트가 막힌 샌드박스에서는 `test/neon-pg-shim.cjs`가 같은 SQL을 Neon의 443 WebSocket 엔드포인트로 보내는 `@neondatabase/serverless`로 `pg`를 바꿔 끼웁니다. Render에서는 실제 `pg`를 사용합니다.)
 
 ## Render 설정
 
@@ -70,7 +95,9 @@ npm start
 | Start Command | `npm start` |
 | Instance Type | Free |
 | Environment Variable | `PORT` (Render가 자동 주입) |
+| Environment Variable | `DATABASE_URL` — Neon Postgres 연결 문자열(시크릿, Render 대시보드에서 설정) |
 
 ## 버전
 
+- 2.1.0 — Neon Postgres 영구 저장 추가(`pg`), 재시작 후 팀 채팅방·설정·대화 기록 복원, `/api/health`·`/api/status`에 DB 상태 표시
 - 2.0.0 — 비밀번호 잠금 제거, 자유채팅·팀 채팅(6자리 코드), 이모티콘, 프로필 사진 추가 및 라이트 테마 개편

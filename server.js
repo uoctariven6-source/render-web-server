@@ -13,48 +13,230 @@ const PORT = process.env.PORT || 3000;
 // ---------------------------------------------------------------------------
 // Chat configuration
 // ---------------------------------------------------------------------------
-// One shared chat room, protected by a single password. Anyone who knows the
-// password gets into the same room and can talk with everyone else in real time.
-// The password can be changed with the CHAT_PASSWORD environment variable.
-const CHAT_PASSWORD = process.env.CHAT_PASSWORD || '1234';
-const PASSWORD_HASH = crypto.createHash('sha256').update(CHAT_PASSWORD, 'utf8').digest();
-// The room key is derived from the password with SHA-256. The raw password is
-// never logged, stored in responses, or sent to clients.
-const ROOM_KEY = PASSWORD_HASH.toString('hex');
+// Two kinds of rooms:
+//   - 자유채팅: one shared public room anyone can enter directly (no code/password).
+//   - 팀 채팅: any number of isolated rooms, each identified by a unique 6-character
+//     code made of uppercase English letters (A-Z) and digits (0-9). Team rooms are
+//     created through POST /api/rooms.
+const FREE_ROOM_KEY = 'free';
+const CODE_LENGTH = 6;
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const CODE_PATTERN = /^[A-Z0-9]{6}$/;
+const TAG_OPTIONS = ['일상', '친구·모임', '스터디', '게임', '업무', '기타'];
+const WALLPAPER_PRESETS = ['white', 'cream', 'mint', 'sky', 'dark', 'dots', 'grid'];
+const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 'frog', 'star', 'coffee', 'game', 'book'];
+const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
+const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const MAX_HISTORY = 50;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_NICKNAME_LENGTH = 20;
-const MAX_PASSWORD_LENGTH = 100;
-const MAX_PAYLOAD_BYTES = 16 * 1024;
+const MAX_NAME_LENGTH = 40;
+const MAX_DESCRIPTION_LENGTH = 200;
+const MAX_NOTICE_LENGTH = 300;
+const MAX_URL_LENGTH = 500;
+const MAX_TEAM_ROOMS = 1000;
+const MAX_MEMBERS_LIMIT = 200;
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+
 const RATE_WINDOW_MS = 5000;
 const RATE_MAX_MESSAGES = 10;
+const ROOM_CREATE_WINDOW_MS = 60 * 1000;
+const ROOM_CREATE_MAX = 15;
 
 const startedAt = new Date();
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '16kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------------------------------------------------------------------------
 // In-memory room state. Resets whenever the server restarts (Render Free spins
 // the instance down after a period of inactivity).
 // ---------------------------------------------------------------------------
-const room = {
-  key: ROOM_KEY,
-  history: [], // last MAX_HISTORY chat messages
-  clients: new Set() // connected, joined sockets
-};
-let totalMessages = 0;
-
-function hashPassword(value) {
-  return crypto.createHash('sha256').update(value, 'utf8').digest();
+function createRoom({
+  code = null,
+  isFree = false,
+  name,
+  description = '',
+  wallpaper = { kind: 'preset', value: 'white' },
+  notice = '',
+  showJoinLeave = true,
+  maxMembers = 0,
+  tag = ''
+}) {
+  return {
+    key: isFree ? FREE_ROOM_KEY : code,
+    code,
+    isFree,
+    name,
+    description,
+    wallpaper,
+    notice,
+    showJoinLeave,
+    maxMembers,
+    tag,
+    history: [], // last MAX_HISTORY chat messages
+    clients: new Set(), // connected, joined sockets
+    messageCount: 0,
+    createdAt: new Date().toISOString()
+  };
 }
 
-function isCorrectPassword(candidate) {
-  if (typeof candidate !== 'string') return false;
-  const candidateHash = hashPassword(candidate);
-  return crypto.timingSafeEqual(candidateHash, PASSWORD_HASH);
+const rooms = new Map(); // key: 'free' | 6-char team code
+rooms.set(
+  FREE_ROOM_KEY,
+  createRoom({
+    isFree: true,
+    name: '자유채팅',
+    description: '누구나 바로 들어와 이야기할 수 있는 공개 채팅방입니다.',
+    wallpaper: { kind: 'preset', value: 'white' }
+  })
+);
+
+let totalMessages = 0;
+let totalRoomsCreated = 0;
+
+function teamRoomCount() {
+  let n = 0;
+  for (const room of rooms.values()) if (!room.isFree) n += 1;
+  return n;
+}
+
+function publicRoom(room) {
+  return {
+    isFree: room.isFree,
+    code: room.isFree ? null : room.code,
+    name: room.name,
+    description: room.description,
+    wallpaper: room.wallpaper,
+    notice: room.notice,
+    showJoinLeave: room.showJoinLeave,
+    maxMembers: room.maxMembers,
+    tag: room.tag,
+    createdAt: room.createdAt
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+function cleanSingleLine(raw, maxLength) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function cleanMultiLine(raw, maxLength) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function generateUniqueCode() {
+  for (let attempt = 0; attempt < 2000; attempt += 1) {
+    let code = '';
+    for (let i = 0; i < CODE_LENGTH; i += 1) {
+      code += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  throw new Error('Unable to allocate a unique team code');
+}
+
+function validateWallpaper(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { value: { kind: 'preset', value: 'white' } };
+  }
+  if (raw.kind === 'preset') {
+    if (typeof raw.value === 'string' && WALLPAPER_PRESETS.includes(raw.value)) {
+      return { value: { kind: 'preset', value: raw.value } };
+    }
+    return { error: '배경화면 설정이 올바르지 않습니다.' };
+  }
+  if (raw.kind === 'color') {
+    if (typeof raw.value === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.value)) {
+      return { value: { kind: 'color', value: raw.value.toUpperCase() } };
+    }
+    return { error: '사용자 지정 색상 값이 올바르지 않습니다.' };
+  }
+  if (raw.kind === 'image') {
+    if (typeof raw.value === 'string' && raw.value.length <= MAX_URL_LENGTH) {
+      try {
+        const parsed = new URL(raw.value);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return { value: { kind: 'image', value: parsed.toString() } };
+        }
+      } catch (_) {
+        /* fall through to error */
+      }
+    }
+    return { error: '배경 이미지 URL은 http:// 또는 https://로 시작하는 올바른 주소를 입력해 주세요.' };
+  }
+  return { error: '배경화면 설정이 올바르지 않습니다.' };
+}
+
+function validateAvatar(raw) {
+  if (raw === undefined || raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'object') return { error: '프로필 사진 설정이 올바르지 않아요.' };
+  if (raw.type === 'preset') {
+    if (typeof raw.id === 'string' && AVATAR_PRESETS.includes(raw.id)) {
+      return { value: { type: 'preset', id: raw.id } };
+    }
+    return { error: '기본 아바타 설정이 올바르지 않아요.' };
+  }
+  if (raw.type === 'image') {
+    const value = typeof raw.value === 'string' ? raw.value.trim() : '';
+    if (value && value.length <= MAX_AVATAR_DATA_LENGTH && AVATAR_DATA_PATTERN.test(value)) {
+      return { value: { type: 'image', value } };
+    }
+    if (value && value.length <= MAX_URL_LENGTH && /^https:\/\//i.test(value)) {
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === 'https:') {
+          return { value: { type: 'image', value: parsed.toString() } };
+        }
+      } catch (_) {
+        /* fall through to error */
+      }
+    }
+    return { error: '프로필 사진은 40KB 이하의 PNG·JPEG·WebP 이미지나 https:// 주소만 사용할 수 있어요.' };
+  }
+  return { error: '프로필 사진 설정이 올바르지 않아요.' };
+}
+
+function roomCreateAllowed(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '') ||
+    (req.socket && req.socket.remoteAddress) || 'unknown';
+  const now = Date.now();
+  const recent = (roomCreateLog.get(ip) || []).filter((t) => now - t < ROOM_CREATE_WINDOW_MS);
+  if (recent.length >= ROOM_CREATE_MAX) {
+    roomCreateLog.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  roomCreateLog.set(ip, recent);
+  return true;
+}
+const roomCreateLog = new Map();
+
+function pruneEmptyTeamRooms(neededSlots) {
+  if (teamRoomCount() + neededSlots <= MAX_TEAM_ROOMS) return true;
+  const candidates = Array.from(rooms.values())
+    .filter((r) => !r.isFree && r.clients.size === 0 && r.history.length === 0)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const room of candidates) {
+    if (teamRoomCount() + neededSlots <= MAX_TEAM_ROOMS) break;
+    rooms.delete(room.code);
+  }
+  return teamRoomCount() + neededSlots <= MAX_TEAM_ROOMS;
 }
 
 // ---------------------------------------------------------------------------
@@ -65,32 +247,145 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/status', (req, res) => {
+  const freeRoom = rooms.get(FREE_ROOM_KEY);
+  let teamOnlineCount = 0;
+  for (const room of rooms.values()) {
+    if (!room.isFree) teamOnlineCount += room.clients.size;
+  }
   res.json({
     ok: true,
     service: 'render-web-server',
     mode: 'chat',
+    version: '2.0.0',
     startedAt: startedAt.toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
     nodeVersion: process.version,
     time: new Date().toISOString(),
-    onlineCount: room.clients.size,
-    historyCount: room.history.length
+    freeOnlineCount: freeRoom ? freeRoom.clients.size : 0,
+    teamRoomCount: teamRoomCount(),
+    teamOnlineCount,
+    totalRoomsCreated,
+    totalMessages,
+    freeHistoryCount: freeRoom ? freeRoom.history.length : 0
   });
+});
+
+// Create a team chat room and get its unique 6-character code.
+app.post('/api/rooms', (req, res) => {
+  if (!roomCreateAllowed(req)) {
+    return res.status(429).json({
+      ok: false,
+      code: 'rate_limited',
+      error: '팀 채팅을 너무 자주 만들고 있어요. 잠시 후 다시 시도해 주세요.'
+    });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+
+  const name = cleanSingleLine(body.name, MAX_NAME_LENGTH);
+  if (!name) {
+    return res.status(400).json({ ok: false, code: 'name_required', error: '채팅명을 입력해 주세요.' });
+  }
+
+  const description = cleanMultiLine(body.description, MAX_DESCRIPTION_LENGTH);
+  const notice = cleanMultiLine(body.notice, MAX_NOTICE_LENGTH);
+  const tag = typeof body.tag === 'string' && TAG_OPTIONS.includes(body.tag) ? body.tag : '';
+  const showJoinLeave = body.showJoinLeave !== false;
+
+  let maxMembers = 0;
+  if (body.maxMembers !== undefined && body.maxMembers !== null && body.maxMembers !== '') {
+    const parsed = Number(body.maxMembers);
+    if (!Number.isInteger(parsed) || parsed < 2 || parsed > MAX_MEMBERS_LIMIT) {
+      return res.status(400).json({
+        ok: false,
+        code: 'invalid_max_members',
+        error: `최대 인원은 2명에서 ${MAX_MEMBERS_LIMIT}명 사이로 입력해 주세요.`
+      });
+    }
+    maxMembers = parsed;
+  }
+
+  const wallpaper = validateWallpaper(body.wallpaper);
+  if (wallpaper.error) {
+    return res.status(400).json({ ok: false, code: 'invalid_wallpaper', error: wallpaper.error });
+  }
+
+  if (!pruneEmptyTeamRooms(1)) {
+    return res.status(503).json({
+      ok: false,
+      code: 'room_limit',
+      error: '팀 채팅방이 너무 많아 지금은 만들 수 없어요. 잠시 후 다시 시도해 주세요.'
+    });
+  }
+
+  let code;
+  try {
+    code = generateUniqueCode();
+  } catch (_) {
+    return res.status(503).json({ ok: false, code: 'room_limit', error: '팀 코드를 만들 수 없어요. 잠시 후 다시 시도해 주세요.' });
+  }
+
+  const room = createRoom({
+    code,
+    isFree: false,
+    name,
+    description,
+    wallpaper: wallpaper.value,
+    notice,
+    showJoinLeave,
+    maxMembers,
+    tag
+  });
+  rooms.set(code, room);
+  totalRoomsCreated += 1;
+
+  res.status(201).json({ ok: true, room: publicRoom(room) });
+});
+
+// Public room info (name/description/settings) for a team code.
+app.get('/api/rooms/:code', (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  if (!CODE_PATTERN.test(code)) {
+    return res.status(400).json({ ok: false, code: 'invalid_code', error: '팀 코드는 영문 대문자와 숫자 6자리예요.' });
+  }
+  const room = rooms.get(code);
+  if (!room || room.isFree) {
+    return res.status(404).json({
+      ok: false,
+      code: 'room_not_found',
+      error: '해당 팀 코드를 찾을 수 없어요. 코드를 다시 확인해 주세요.'
+    });
+  }
+  res.json({ ok: true, room: publicRoom(room), onlineCount: room.clients.size });
 });
 
 // Unknown API routes return JSON instead of the HTML page.
 app.use('/api', (req, res) => {
-  res.status(404).json({ error: 'Not found' });
+  res.status(404).json({ ok: false, error: 'Not found' });
 });
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// JSON body errors etc.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ ok: false, error: '요청 내용이 너무 커요.' });
+  }
+  if (err && err instanceof SyntaxError) {
+    return res.status(400).json({ ok: false, error: '요청 형식이 올바르지 않아요.' });
+  }
+  console.error('[error]', err && err.message ? err.message : err);
+  res.status(500).json({ ok: false, error: '서버 오류가 발생했어요.' });
+});
+
 // ---------------------------------------------------------------------------
 // WebSocket chat
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
+const clientByWs = new WeakMap();
 
 server.on('upgrade', (req, socket, head) => {
   let pathname = '';
@@ -133,7 +428,7 @@ function closeSocketSoon(ws, code, reason) {
   ws.once('close', () => clearTimeout(timer));
 }
 
-function broadcast(payload, { except = null } = {}) {
+function broadcast(room, payload, { except = null } = {}) {
   const data = JSON.stringify(payload);
   for (const client of room.clients) {
     if (client === except) continue;
@@ -147,26 +442,35 @@ function broadcast(payload, { except = null } = {}) {
   }
 }
 
-function participantsList() {
-  return Array.from(room.clients, (c) => ({ id: c.id, nickname: c.nickname }));
+function participantsList(room) {
+  return Array.from(room.clients, (c) => ({ id: c.id, nickname: c.nickname, avatar: c.avatar || null }));
 }
 
-function broadcastPresence() {
-  broadcast({
+function broadcastPresence(room) {
+  broadcast(room, {
     type: 'presence',
     count: room.clients.size,
-    participants: participantsList()
+    participants: participantsList(room)
   });
 }
 
-function sanitizeNickname(raw, fallbackSeed) {
+function makeSystemMessage(text) {
+  return {
+    id: crypto.randomUUID(),
+    system: true,
+    text,
+    createdAt: new Date().toISOString()
+  };
+}
+
+function sanitizeNickname(raw, room) {
   let nickname = typeof raw === 'string'
-    ? raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_NICKNAME_LENGTH)
+    ? raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NICKNAME_LENGTH)
     : '';
   if (!nickname) {
-    nickname = `손님${String(1000 + ((fallbackSeed * 7919 + Date.now()) % 9000)).slice(0, 4)}`;
+    nickname = `손님${1000 + crypto.randomInt(0, 9000)}`;
   }
-  // Avoid duplicate display names inside the room for clarity.
+  // Avoid duplicate display names inside the same room for clarity.
   const taken = new Set(Array.from(room.clients, (c) => c.nickname));
   if (taken.has(nickname)) {
     for (let n = 2; n < 100; n += 1) {
@@ -178,51 +482,80 @@ function sanitizeNickname(raw, fallbackSeed) {
   return nickname;
 }
 
+function rejectJoin(client, code, message) {
+  safeSend(client.ws, { type: 'join-error', code, message });
+  // Reject entry: close without ever adding the socket to a room.
+  closeSocketSoon(client.ws, 4001, code);
+}
+
 function handleJoin(client, msg) {
   if (client.joined) return;
 
-  const password = typeof msg.password === 'string' ? msg.password.trim() : '';
-  if (!password || password.length > MAX_PASSWORD_LENGTH || !isCorrectPassword(password)) {
-    safeSend(client.ws, {
-      type: 'join-error',
-      code: 'invalid_password',
-      message: '비밀번호가 올바르지 않습니다.'
-    });
-    // Reject entry: close without ever adding the socket to the room.
-    closeSocketSoon(client.ws, 4001, 'invalid password');
+  const requested = typeof msg.room === 'string' ? msg.room.trim() : '';
+  let room = null;
+
+  if (!requested || requested.toLowerCase() === FREE_ROOM_KEY) {
+    room = rooms.get(FREE_ROOM_KEY);
+  } else {
+    const code = requested.toUpperCase();
+    if (!CODE_PATTERN.test(code)) {
+      rejectJoin(client, 'invalid_code', '팀 코드는 영문 대문자와 숫자 6자리예요.');
+      return;
+    }
+    room = rooms.get(code);
+    if (!room || room.isFree) {
+      rejectJoin(client, 'room_not_found', '해당 팀 코드를 찾을 수 없어요. 코드를 다시 확인해 주세요.');
+      return;
+    }
+  }
+
+  if (!room) {
+    rejectJoin(client, 'room_not_found', '채팅방을 찾을 수 없어요.');
+    return;
+  }
+
+  if (room.maxMembers > 0 && room.clients.size >= room.maxMembers) {
+    rejectJoin(client, 'room_full', `정원이 가득 찬 팀 채팅방이에요. (최대 ${room.maxMembers}명)`);
+    return;
+  }
+
+  const avatar = validateAvatar(msg.avatar);
+  if (avatar.error) {
+    rejectJoin(client, 'invalid_avatar', avatar.error);
     return;
   }
 
   client.id = crypto.randomUUID();
-  client.nickname = sanitizeNickname(msg.nickname, room.history.length + room.clients.size + 1);
+  client.nickname = sanitizeNickname(msg.nickname, room);
+  client.avatar = avatar.value;
   client.joined = true;
+  client.roomKey = room.key;
   client.recentMessages = [];
   room.clients.add(client);
 
   safeSend(client.ws, {
     type: 'joined',
-    you: { id: client.id, nickname: client.nickname },
+    you: { id: client.id, nickname: client.nickname, avatar: client.avatar || null },
+    room: publicRoom(room),
     history: room.history.slice(-MAX_HISTORY),
     count: room.clients.size,
-    participants: participantsList(),
+    participants: participantsList(room),
     serverTime: new Date().toISOString()
   });
 
-  broadcast({
-    type: 'system',
-    message: {
-      id: crypto.randomUUID(),
-      system: true,
-      text: `${client.nickname}님이 입장했습니다.`,
-      createdAt: new Date().toISOString()
-    }
-  }, { except: client });
-
-  broadcastPresence();
+  if (room.showJoinLeave) {
+    broadcast(room, {
+      type: 'system',
+      message: makeSystemMessage(`${client.nickname}님이 입장했습니다.`)
+    }, { except: client });
+  }
+  broadcastPresence(room);
 }
 
 function handleChatMessage(client, msg) {
   if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
 
   const text = typeof msg.text === 'string' ? msg.text.replace(/\r/g, '').trim() : '';
   if (!text) return;
@@ -251,6 +584,7 @@ function handleChatMessage(client, msg) {
     id: crypto.randomUUID(),
     senderId: client.id,
     nickname: client.nickname,
+    avatar: client.avatar || null,
     text,
     createdAt: new Date(now).toISOString()
   };
@@ -259,26 +593,50 @@ function handleChatMessage(client, msg) {
   if (room.history.length > MAX_HISTORY) {
     room.history.splice(0, room.history.length - MAX_HISTORY);
   }
+  room.messageCount += 1;
   totalMessages += 1;
 
-  broadcast({ type: 'message', message });
+  broadcast(room, { type: 'message', message });
+}
+
+function handleProfileUpdate(client, msg) {
+  if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
+
+  const avatar = validateAvatar(msg.avatar);
+  if (avatar.error) {
+    safeSend(client.ws, {
+      type: 'error',
+      code: 'invalid_avatar',
+      message: avatar.error
+    });
+    return;
+  }
+
+  client.avatar = avatar.value;
+  broadcast(room, {
+    type: 'profile-update',
+    user: { id: client.id, nickname: client.nickname, avatar: client.avatar || null }
+  });
+  broadcastPresence(room);
 }
 
 function leaveRoom(client) {
   if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
   client.joined = false;
+  client.roomKey = null;
+  if (!room) return;
   room.clients.delete(client);
 
-  broadcast({
-    type: 'system',
-    message: {
-      id: crypto.randomUUID(),
-      system: true,
-      text: `${client.nickname}님이 나갔습니다.`,
-      createdAt: new Date().toISOString()
-    }
-  });
-  broadcastPresence();
+  if (room.showJoinLeave) {
+    broadcast(room, {
+      type: 'system',
+      message: makeSystemMessage(`${client.nickname}님이 나갔습니다.`)
+    });
+  }
+  broadcastPresence(room);
 }
 
 wss.on('connection', (ws) => {
@@ -286,10 +644,13 @@ wss.on('connection', (ws) => {
     ws,
     id: null,
     nickname: null,
+    avatar: null,
     joined: false,
+    roomKey: null,
     isAlive: true,
     recentMessages: []
   };
+  clientByWs.set(ws, client);
 
   ws.on('pong', () => {
     client.isAlive = true;
@@ -310,6 +671,9 @@ wss.on('connection', (ws) => {
         break;
       case 'message':
         handleChatMessage(client, msg);
+        break;
+      case 'profile':
+        handleProfileUpdate(client, msg);
         break;
       case 'leave':
         leaveRoom(client);
@@ -334,10 +698,12 @@ wss.on('connection', (ws) => {
 // Drop dead connections so participant counts stay accurate.
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
-    const client = Array.from(room.clients).find((c) => c.ws === ws);
+    const client = clientByWs.get(ws);
     if (client) {
       if (client.isAlive === false) {
-        ws.terminate();
+        try {
+          ws.terminate();
+        } catch (_) {}
         continue;
       }
       client.isAlive = false;

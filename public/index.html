@@ -3,126 +3,351 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="비밀번호만 알면 누구나 들어와 실시간으로 이야기할 수 있는 채팅방" />
-  <meta name="theme-color" content="#0f1118" />
-  <title>수다방 · 비밀번호 실시간 채팅</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>" />
+  <meta name="description" content="누구나 들어오는 자유채팅과 6자리 코드로 초대하는 팀 채팅이 있는 실시간 채팅 사이트" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>수다방 · 실시간 채팅</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%232563EB'/><path d='M24 30a9 9 0 0 1 9-9h34a9 9 0 0 1 9 9v22a9 9 0 0 1-9 9H44l-12 10c-2 1.6-4.4.3-4.4-2.2V30z' fill='white'/></svg>" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="bg-glow bg-glow-a" aria-hidden="true"></div>
-  <div class="bg-glow bg-glow-b" aria-hidden="true"></div>
-
-  <!-- ============================== 입장 화면 ============================== -->
-  <main id="entry-view" class="entry-view">
-    <section class="entry-card" aria-labelledby="entry-title">
-      <div class="brand-row">
-        <span class="brand-mark" aria-hidden="true">💬</span>
+  <!-- ============================== 홈 화면 ============================== -->
+  <div id="home-view" class="page home-page">
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H10l-4.4 3.5c-.65.52-1.6.06-1.6-.78V5.5z"/></svg>
+        </span>
         <span class="brand-name">수다방</span>
       </div>
+      <span class="header-note">실시간 채팅</span>
+    </header>
 
-      <h1 id="entry-title">비밀번호를 아는 사람만,<br /><span class="gradient-text">여기서 함께 이야기해요</span></h1>
-      <p class="entry-lede">
-        비밀번호를 입력하면 같은 방에 있는 사람들과<br class="desktop-only" />
-        실시간으로 메시지를 주고받을 수 있어요.
-      </p>
-
-      <form id="entry-form" class="entry-form" novalidate>
-        <div class="field">
-          <label for="password-input">비밀번호</label>
-          <div class="input-wrap">
-            <input
-              id="password-input"
-              name="password"
-              type="password"
-              inputmode="numeric"
-              autocomplete="off"
-              placeholder="비밀번호를 입력해 주세요"
-              maxlength="100"
-              required
-            />
-            <button type="button" class="ghost-icon" id="toggle-password" aria-label="비밀번호 보기" title="비밀번호 보기">👁️</button>
+    <main class="home-main">
+      <section class="hero">
+        <h1>함께 이야기할 공간을 골라 주세요</h1>
+        <p class="hero-desc">누구나 바로 들어오는 <strong>자유채팅</strong>과, 6자리 코드로 초대하는 <strong>팀 채팅</strong>이 있어요.</p>
+        <div class="profile-box">
+          <button type="button" class="avatar-preview-btn" id="home-avatar-btn" aria-label="프로필 사진 설정" title="프로필 사진 설정">
+            <span class="avatar avatar-lg" id="home-avatar-preview"></span>
+          </button>
+          <div class="profile-box-main">
+            <label for="global-nickname">닉네임 <span class="optional">선택</span></label>
+            <input id="global-nickname" type="text" maxlength="20" autocomplete="off" placeholder="예: 수다왕 · 비워 두면 자동으로 정해져요" />
           </div>
+          <button type="button" class="btn secondary small" id="open-profile-btn">프로필 사진</button>
         </div>
+      </section>
 
-        <div class="field">
-          <label for="nickname-input">닉네임 <span class="optional">(선택)</span></label>
-          <input
-            id="nickname-input"
-            name="nickname"
-            type="text"
-            autocomplete="nickname"
-            placeholder="예: 수다왕 · 비워두면 자동으로 정해져요"
-            maxlength="20"
-          />
+      <div id="created-banner" class="created-banner" hidden>
+        <span class="created-banner-icon" aria-hidden="true">✨</span>
+        <span class="created-banner-text">방금 만든 팀 채팅 <strong id="created-name"></strong> · 코드 <strong id="created-code" class="created-code"></strong></span>
+        <button type="button" class="btn secondary small" id="created-copy-btn">복사</button>
+      </div>
+
+      <section class="card free-card" aria-labelledby="free-title">
+        <div class="free-card-text">
+          <span class="card-badge">공개 채팅방</span>
+          <h2 id="free-title">자유채팅</h2>
+          <p>비밀번호나 코드 없이 누구나 바로 들어와 실시간으로 이야기할 수 있어요.</p>
+          <p class="form-error" id="free-error" role="alert" hidden></p>
         </div>
+        <button type="button" class="btn primary btn-lg" id="free-enter-btn">자유채팅 입장</button>
+      </section>
 
-        <p class="form-error" id="entry-error" role="alert" hidden></p>
+      <div class="team-grid">
+        <section class="card" aria-labelledby="join-title">
+          <div class="card-head">
+            <span class="card-icon" aria-hidden="true">🔑</span>
+            <div>
+              <h2 id="join-title">팀 코드로 입장</h2>
+              <p>팀원에게 받은 6자리 코드를 입력해 주세요.</p>
+            </div>
+          </div>
+          <form id="team-join-form" novalidate>
+            <div class="field">
+              <label for="team-code-input">팀 코드</label>
+              <input
+                id="team-code-input"
+                type="text"
+                maxlength="6"
+                inputmode="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="예: K7M2P9"
+                class="code-input"
+              />
+            </div>
+            <p class="form-error" id="team-join-error" role="alert" hidden></p>
+            <button type="submit" class="btn primary block" id="team-join-btn">팀 채팅 입장</button>
+          </form>
+        </section>
 
-        <button type="submit" class="btn primary btn-enter" id="enter-btn">
-          <span id="enter-btn-label">입장하기</span>
-          <span class="spinner" id="enter-spinner" hidden aria-hidden="true"></span>
-        </button>
-      </form>
+        <section class="card" aria-labelledby="create-title">
+          <div class="card-head">
+            <span class="card-icon" aria-hidden="true">✨</span>
+            <div>
+              <h2 id="create-title">팀 채팅 만들기</h2>
+              <p>채팅명, 소개글, 배경화면을 정하면 전용 6자리 코드를 만들어 드려요.</p>
+            </div>
+          </div>
+          <ul class="create-points">
+            <li>영문 대문자와 숫자로 된 6자리 팀 코드 발급</li>
+            <li>채팅방마다 따로 관리되는 대화와 참여자</li>
+            <li>배경화면 · 공지 · 최대 인원 설정</li>
+          </ul>
+          <button type="button" class="btn secondary block" id="open-create-btn">팀 채팅 생성</button>
+        </section>
+      </div>
 
-      <p class="entry-footnote">
-        🔒 비밀번호는 암호화되어 확인되며, 같은 비밀번호를 아는 사람끼리만 대화를 볼 수 있어요.
-      </p>
-    </section>
-  </main>
+      <p class="home-footnote">팀 채팅방을 나가면 다시 들어올 때 6자리 팀 코드가 필요해요.</p>
+    </main>
+  </div>
 
   <!-- ============================== 채팅 화면 ============================== -->
-  <main id="chat-view" class="chat-view" hidden>
-    <header class="chat-header">
-      <div class="chat-header-left">
-        <div class="room-avatar" aria-hidden="true">💬</div>
-        <div class="room-meta">
-          <h2 class="room-title">수다방</h2>
-          <button type="button" class="presence-pill" id="presence-pill" aria-expanded="false" aria-controls="participants-panel" title="참여자 보기">
+  <div id="chat-view" class="page chat-page" hidden>
+    <div class="chat-shell" id="chat-shell">
+      <header class="chat-header">
+        <button type="button" class="icon-btn" id="leave-btn" aria-label="채팅방 나가기" title="채팅방 나가기">←</button>
+        <div class="chat-title-wrap">
+          <div class="chat-title-line">
+            <h2 id="chat-room-title">자유채팅</h2>
+            <span class="tag-chip" id="chat-room-tag" hidden></span>
+          </div>
+          <button type="button" class="presence-pill" id="presence-pill" aria-expanded="false" aria-controls="room-info-panel" title="참여자·채팅방 정보 보기">
             <span class="online-dot" aria-hidden="true"></span>
             <span id="participant-count">1명 접속 중</span>
           </button>
         </div>
-      </div>
-      <button type="button" class="btn ghost small" id="leave-btn" title="채팅방을 나가고 비밀번호 화면으로 돌아갑니다">나가기</button>
-    </header>
+        <div class="chat-header-right">
+          <button type="button" class="avatar-preview-btn avatar-btn-sm" id="chat-profile-btn" aria-label="내 프로필 사진 변경" title="내 프로필 사진 변경">
+            <span class="avatar avatar-sm" id="chat-avatar-preview"></span>
+          </button>
+          <button type="button" class="room-code-chip" id="room-code-chip" title="팀 코드 복사" hidden></button>
+          <button type="button" class="btn ghost small" id="leave-btn-text">나가기</button>
+        </div>
+      </header>
 
-    <div id="participants-panel" class="participants-panel" hidden>
-      <span class="participants-title">지금 함께 있는 사람</span>
-      <ul id="participants-list" class="participants-list"></ul>
+      <div id="room-info-panel" class="info-panel" hidden>
+        <p class="info-desc" id="room-info-desc"></p>
+        <div class="info-meta" id="room-info-meta"></div>
+        <div class="participants-block">
+          <span class="participants-title">지금 함께 있는 사람</span>
+          <ul id="participants-list" class="participants-list"></ul>
+        </div>
+      </div>
+
+      <div id="notice-bar" class="notice-bar" hidden>
+        <span class="notice-label">공지</span>
+        <span id="notice-text"></span>
+      </div>
+
+      <div id="connection-banner" class="connection-banner" hidden role="alert">
+        <span id="connection-text">연결이 끊어졌습니다.</span>
+        <button type="button" class="btn ghost small" id="reconnect-btn">다시 연결</button>
+      </div>
+
+      <div class="messages-wrap theme-white" id="messages-wrap">
+        <section id="messages" class="messages" aria-live="polite" aria-label="채팅 메시지"></section>
+        <button type="button" class="new-message-pill" id="new-message-pill" hidden>새 메시지 ↓</button>
+      </div>
+
+      <div class="composer-area">
+        <div id="emoticon-picker" class="emoticon-picker" hidden role="dialog" aria-label="이모티콘 선택">
+          <div class="picker-head">
+            <div class="picker-tabs" id="picker-tabs" role="tablist" aria-label="이모티콘 분류"></div>
+            <button type="button" class="icon-btn small" id="picker-close" aria-label="이모티콘 창 닫기">✕</button>
+          </div>
+          <div class="picker-grid" id="picker-grid"></div>
+          <div class="picker-foot">
+            <span class="picker-hint" id="picker-hint">눌러서 입력창에 추가 · 고른 이모티콘은 바로 보내기로 전송</span>
+            <button type="button" class="btn secondary small" id="picker-send-btn" disabled>바로 보내기</button>
+          </div>
+        </div>
+
+        <form id="composer" class="composer" autocomplete="off">
+          <div class="composer-inner">
+            <button type="button" class="icon-btn emoticon-btn" id="emoticon-btn" aria-label="이모티콘" aria-expanded="false" aria-controls="emoticon-picker" title="이모티콘">😊</button>
+            <input
+              id="message-input"
+              name="message"
+              type="text"
+              placeholder="메시지를 입력해 주세요"
+              maxlength="500"
+              enterkeyhint="send"
+              aria-label="메시지 입력"
+            />
+            <button type="submit" class="btn primary send-btn" id="send-btn" aria-label="전송">
+              <span class="send-label">전송</span>
+            </button>
+          </div>
+          <div class="composer-meta">
+            <span class="muted small">Enter로 전송 · 최대 500자</span>
+            <span class="muted small" id="char-count">0 / 500</span>
+          </div>
+        </form>
+      </div>
     </div>
+  </div>
 
-    <div id="connection-banner" class="connection-banner" hidden role="alert">
-      <span id="connection-text">연결이 끊어졌습니다.</span>
-      <button type="button" class="btn ghost small" id="reconnect-btn">다시 연결</button>
+  <!-- ============================== 팀 채팅 생성 모달 ============================== -->
+  <div id="create-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+      <div class="modal-head">
+        <h2 id="create-modal-title">팀 채팅 만들기</h2>
+        <button type="button" class="icon-btn" id="create-close-btn" aria-label="닫기">✕</button>
+      </div>
+
+      <form id="create-form" class="modal-body" novalidate>
+        <div class="field">
+          <label for="create-name">채팅명 <span class="required">필수</span></label>
+          <input id="create-name" type="text" maxlength="40" placeholder="예: 우리 반 수다방" required />
+        </div>
+
+        <div class="field">
+          <label for="create-desc">소개글 <span class="optional">선택</span></label>
+          <textarea id="create-desc" maxlength="200" rows="2" placeholder="어떤 공간인지 간단히 소개해 주세요"></textarea>
+        </div>
+
+        <fieldset class="field">
+          <legend>배경화면</legend>
+          <div class="wallpaper-grid" id="wallpaper-grid" role="radiogroup" aria-label="배경화면 선택"></div>
+          <div class="custom-wallpaper">
+            <label class="custom-color-label" for="custom-color">
+              <input type="color" id="custom-color" value="#EEF2FF" />
+              <span>사용자 지정 색</span>
+            </label>
+            <div class="field">
+              <label for="custom-image">배경 이미지 URL <span class="optional">선택</span></label>
+              <input type="url" id="custom-image" maxlength="500" placeholder="https://example.com/background.jpg" />
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="field details-field">
+          <legend>세부 사항</legend>
+          <div class="field">
+            <label for="create-notice">공지·안내 문구 <span class="optional">선택</span></label>
+            <textarea id="create-notice" maxlength="300" rows="2" placeholder="채팅방 상단에 항상 표시돼요"></textarea>
+          </div>
+          <div class="field-two-col">
+            <div class="field">
+              <label for="create-max">최대 인원 <span class="optional">선택</span></label>
+              <input id="create-max" type="number" min="2" max="200" inputmode="numeric" placeholder="제한 없음" />
+            </div>
+            <div class="field">
+              <label for="create-tag">방 성격 <span class="optional">선택</span></label>
+              <select id="create-tag">
+                <option value="">선택 안 함</option>
+                <option value="일상">일상</option>
+                <option value="친구·모임">친구·모임</option>
+                <option value="스터디">스터디</option>
+                <option value="게임">게임</option>
+                <option value="업무">업무</option>
+                <option value="기타">기타</option>
+              </select>
+            </div>
+          </div>
+          <label class="check-row" for="create-joinleave">
+            <input type="checkbox" id="create-joinleave" checked />
+            <span>입·퇴장 알림 표시</span>
+          </label>
+        </fieldset>
+
+        <p class="form-error" id="create-error" role="alert" hidden></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="create-cancel-btn">취소</button>
+          <button type="submit" class="btn primary" id="create-submit-btn">
+            <span id="create-submit-label">팀 채팅 만들기</span>
+            <span class="spinner" id="create-spinner" hidden aria-hidden="true"></span>
+          </button>
+        </div>
+      </form>
+
+      <div class="modal-body create-success" id="create-success" hidden>
+        <div class="success-icon" aria-hidden="true">🎉</div>
+        <h3>팀 채팅이 만들어졌어요!</h3>
+        <p class="success-room-name" id="success-room-name"></p>
+        <p class="success-label">팀 코드</p>
+        <div class="code-display">
+          <span id="success-code" class="code-value"></span>
+          <button type="button" class="btn secondary small" id="copy-code-btn">코드 복사</button>
+        </div>
+        <p class="success-hint">팀원에게 이 코드를 알려 주세요. 방을 나간 뒤 다시 들어오려면 코드를 입력해야 해요.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="success-close-btn">닫기</button>
+          <button type="button" class="btn primary" id="success-enter-btn">이 방에 들어가기</button>
+        </div>
+      </div>
     </div>
+  </div>
 
-    <section id="messages" class="messages" aria-live="polite" aria-label="채팅 메시지"></section>
-
-    <button type="button" class="new-message-pill" id="new-message-pill" hidden>새 메시지 ↓</button>
-
-    <form id="composer" class="composer" autocomplete="off">
-      <div class="composer-inner">
-        <input
-          id="message-input"
-          name="message"
-          type="text"
-          placeholder="메시지를 입력해 주세요"
-          maxlength="500"
-          enterkeyhint="send"
-          aria-label="메시지 입력"
-        />
-        <button type="submit" class="btn primary send-btn" id="send-btn" aria-label="전송">
-          <span class="send-label">전송</span>
-          <span class="send-icon" aria-hidden="true">↑</span>
-        </button>
+  <!-- ============================== 프로필 사진 모달 ============================== -->
+  <div id="profile-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+      <div class="modal-head">
+        <h2 id="profile-modal-title">프로필 사진</h2>
+        <button type="button" class="icon-btn" id="profile-close-btn" aria-label="닫기">✕</button>
       </div>
-      <div class="composer-meta">
-        <span class="muted small">Enter로 전송 · 최대 500자</span>
-        <span class="muted small" id="char-count">0 / 500</span>
+      <div class="modal-body">
+        <div class="profile-preview-row">
+          <span class="avatar avatar-xl" id="profile-preview"></span>
+          <div class="profile-preview-text">
+            <strong id="profile-preview-name">나</strong>
+            <span class="muted small">채팅 메시지와 참여자 목록에 표시될 사진이에요.</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">기본 아바타</span>
+          <div class="avatar-grid" id="avatar-grid" role="radiogroup" aria-label="기본 아바타 선택"></div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">사진 직접 업로드</span>
+          <div class="upload-row">
+            <button type="button" class="btn secondary small" id="profile-upload-btn">사진 선택</button>
+            <span class="muted small" id="profile-upload-name">정사각형으로 자동 잘라 96×96으로 줄여요 (최대 40KB)</span>
+            <input type="file" id="profile-file-input" accept="image/png,image/jpeg,image/webp" hidden />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="profile-url">이미지 URL <span class="optional">선택</span></label>
+          <input type="url" id="profile-url" maxlength="500" placeholder="https://example.com/photo.jpg" />
+        </div>
+
+        <p class="form-error" id="profile-error" role="alert" hidden></p>
+
+        <div class="modal-actions profile-actions">
+          <button type="button" class="btn ghost" id="profile-reset-btn">기본으로 초기화</button>
+          <span class="actions-spacer"></span>
+          <button type="button" class="btn ghost" id="profile-cancel-btn">취소</button>
+          <button type="button" class="btn primary" id="profile-save-btn">저장</button>
+        </div>
       </div>
-    </form>
-  </main>
+    </div>
+  </div>
+
+  <!-- ============================== 나가기 확인 모달 ============================== -->
+  <div id="leave-modal" class="modal-backdrop" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="leave-modal-title">
+      <div class="modal-head">
+        <h2 id="leave-modal-title">팀 채팅방에서 나갈까요?</h2>
+        <button type="button" class="icon-btn" id="leave-cancel-x" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="leave-warning">나가면 이 방의 대화 내용은 보이지 않게 되고, 다시 들어오려면 6자리 팀 코드를 입력해야 해요.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="leave-cancel-btn">취소</button>
+          <button type="button" class="btn danger" id="leave-confirm-btn">나가기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="/app.js"></script>
 </body>

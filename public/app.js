@@ -248,7 +248,18 @@
     // v3.1: settings theme / chat background
     themeOptionLight: $('theme-option-light'),
     themeOptionDark: $('theme-option-dark'),
-    chatBgGrid: $('chat-bg-grid')
+    chatBgGrid: $('chat-bg-grid'),
+
+    // v3.2: notifications
+    notifyEnabledToggle: $('notify-enabled-toggle'),
+    notifySoundToggle: $('notify-sound-toggle'),
+    notifyPermissionBtn: $('notify-permission-btn'),
+    notifyPermissionStatus: $('notify-permission-status'),
+    notifyBanner: $('notify-banner'),
+    notifyBannerMain: $('notify-banner-main'),
+    notifyBannerRoom: $('notify-banner-room'),
+    notifyBannerBody: $('notify-banner-body'),
+    notifyBannerClose: $('notify-banner-close')
   };
 
   // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
@@ -336,6 +347,8 @@
   const MAX_FILE_BYTES = 2 * 1024 * 1024;
   const MAX_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
   const GUEST_ROOMS_KEY = 'sudabang-joined-rooms';
+  const NOTIFY_ENABLED_KEY = 'sudabang-notify-enabled';
+  const NOTIFY_SOUND_KEY = 'sudabang-notify-sound';
 
   // -------------------------------------------------------------------------
   // State — kept in memory only. Team room access is never stored in
@@ -390,7 +403,15 @@
     msgMenuTargetId: null,
     joinedRooms: [], // [{ code, room, lastMessage, onlineCount }]
     freeListing: null,
-    lastSentReadSeq: 0
+    lastSentReadSeq: 0,
+    // v3.2: real-time notifications
+    notifyWs: null, // lightweight socket used while outside a chat room
+    notifyEnabled: true,
+    notifySound: true,
+    unreadCounts: new Map(), // room key -> unread message count
+    notifyBannerTimer: null,
+    notifyBannerCode: null,
+    audioCtx: null
   };
 
   // -------------------------------------------------------------------------
@@ -575,6 +596,290 @@
     applyChatBg(state.chatBg, false);
   }
 
+  // ---------------------------------------------------------------------------
+  // Real-time notifications (v3.2)
+  //   - multi-room subscription: `subscribe-rooms` → server pushes `room-notify`
+  //   - in-app banner, browser Notification (when allowed), Web Audio chime + vibrate
+  //   - settings: new-message notifications / sound / browser permission
+  // ---------------------------------------------------------------------------
+  function roomKeyOf(room) {
+    if (!room) return null;
+    return room.isFree ? 'free' : String(room.code || '').toUpperCase();
+  }
+
+  function applyNotifyPrefsToUi() {
+    if (els.notifyEnabledToggle) els.notifyEnabledToggle.setAttribute('aria-checked', state.notifyEnabled ? 'true' : 'false');
+    if (els.notifySoundToggle) els.notifySoundToggle.setAttribute('aria-checked', state.notifySound ? 'true' : 'false');
+  }
+
+  function initNotifications() {
+    try {
+      if (localStorage.getItem(NOTIFY_ENABLED_KEY) === '0') state.notifyEnabled = false;
+      if (localStorage.getItem(NOTIFY_SOUND_KEY) === '0') state.notifySound = false;
+    } catch (_) { /* storage unavailable: defaults stay on */ }
+    applyNotifyPrefsToUi();
+    updateNotifyPermissionUi();
+  }
+
+  function setNotifyEnabled(on) {
+    state.notifyEnabled = Boolean(on);
+    try { localStorage.setItem(NOTIFY_ENABLED_KEY, state.notifyEnabled ? '1' : '0'); } catch (_) {}
+    applyNotifyPrefsToUi();
+    if (!state.notifyEnabled) hideNotifyBanner();
+    else ensureNotifySocket();
+    showToast(state.notifyEnabled ? '새 메시지 알림을 켰어요.' : '새 메시지 알림을 껐어요.');
+  }
+
+  function setNotifySound(on) {
+    state.notifySound = Boolean(on);
+    try { localStorage.setItem(NOTIFY_SOUND_KEY, state.notifySound ? '1' : '0'); } catch (_) {}
+    applyNotifyPrefsToUi();
+    showToast(state.notifySound ? '알림음을 켰어요.' : '알림음을 껐어요.');
+  }
+
+  function notificationSupported() {
+    return typeof window !== 'undefined' && typeof window.Notification === 'function';
+  }
+
+  function notifyPermission() {
+    if (!notificationSupported()) return 'unsupported';
+    try { return window.Notification.permission || 'default'; } catch (_) { return 'unsupported'; }
+  }
+
+  function updateNotifyPermissionUi() {
+    const status = els.notifyPermissionStatus;
+    const btn = els.notifyPermissionBtn;
+    if (!status) return;
+    const perm = notifyPermission();
+    status.classList.remove('granted', 'denied');
+    if (perm === 'unsupported') {
+      status.textContent = '이 브라우저는 시스템 알림을 지원하지 않아요. 인앱 배너로 알려 드려요.';
+      if (btn) { btn.disabled = true; btn.textContent = '지원 안 함'; }
+      return;
+    }
+    if (perm === 'granted') {
+      status.textContent = '허용됨 · 탭이 백그라운드이거나 다른 방에 있을 때 시스템 알림이 떠요.';
+      status.classList.add('granted');
+      if (btn) { btn.disabled = true; btn.textContent = '허용됨'; }
+      return;
+    }
+    if (perm === 'denied') {
+      status.textContent = '차단됨 · 브라우저의 사이트 설정에서 알림을 허용해 주세요.';
+      status.classList.add('denied');
+      if (btn) { btn.disabled = false; btn.textContent = '다시 요청'; }
+      return;
+    }
+    status.textContent = '아직 허용하지 않았어요. 허용하면 백그라운드에서도 알려 드려요.';
+    if (btn) { btn.disabled = false; btn.textContent = '알림 허용'; }
+  }
+
+  function requestNotifyPermission() {
+    if (!notificationSupported()) {
+      updateNotifyPermissionUi();
+      showToast('이 브라우저는 시스템 알림을 지원하지 않아 인앱 배너로 알려 드려요.');
+      return;
+    }
+    let done = false;
+    const finish = (perm) => {
+      if (done) return;
+      done = true;
+      updateNotifyPermissionUi();
+      if (perm === 'granted') showToast('브라우저 알림을 허용했어요.');
+      else if (perm === 'denied') showToast('브라우저 알림이 차단되어 있어요.');
+    };
+    try {
+      const maybe = window.Notification.requestPermission(finish);
+      if (maybe && typeof maybe.then === 'function') maybe.then(finish).catch(() => {});
+    } catch (_) {
+      updateNotifyPermissionUi();
+    }
+  }
+
+  function notifyRoomKeys() {
+    const keys = new Set(['free']);
+    for (const r of state.joinedRooms) {
+      if (r && r.code) keys.add(String(r.code).toUpperCase());
+    }
+    if (!state.account) {
+      for (const c of guestRoomCodes()) keys.add(c);
+    }
+    return Array.from(keys);
+  }
+
+  // Ask the server (on the in-room socket or the list-screen notify socket) to push
+  // `room-notify` events for every room this user participates in.
+  function sendNotifySubscription() {
+    const rooms = notifyRoomKeys();
+    const send = (ws) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      try { ws.send(JSON.stringify({ type: 'subscribe-rooms', rooms })); } catch (_) {}
+    };
+    if (state.ws && state.joined) send(state.ws);
+    if (state.notifyWs) send(state.notifyWs);
+  }
+
+  function closeNotifySocket() {
+    if (!state.notifyWs) return;
+    const ws = state.notifyWs;
+    state.notifyWs = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = () => {};
+    try { ws.close(); } catch (_) {}
+  }
+
+  function ensureNotifySocket() {
+    if (state.ws || state.joined || state.joining) return; // the in-room socket already subscribes
+    if (state.notifyWs && (state.notifyWs.readyState === 0 || state.notifyWs.readyState === 1)) {
+      sendNotifySubscription();
+      return;
+    }
+    let ws;
+    try { ws = new WebSocket(wsUrl()); } catch (_) { return; }
+    state.notifyWs = ws;
+    ws.onopen = () => {
+      if (state.notifyWs !== ws) return;
+      try { ws.send(JSON.stringify({ type: 'subscribe-rooms', rooms: notifyRoomKeys() })); } catch (_) {}
+    };
+    ws.onmessage = (event) => {
+      if (state.notifyWs !== ws) return;
+      if (!pageAlive()) return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (_) { return; }
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'room-notify') handleRoomNotify(msg);
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      if (state.notifyWs !== ws) return;
+      state.notifyWs = null;
+      if (state.ws || state.joined) return;
+      window.setTimeout(() => {
+        if (pageAlive() && !state.ws && !state.joined) ensureNotifySocket();
+      }, 4000);
+    };
+  }
+
+  function updateRoomListPreview(code, preview, createdAt) {
+    const iso = createdAt || new Date().toISOString();
+    if (code === 'free') {
+      state.freeListing = Object.assign({}, state.freeListing || {}, { lastMessage: { text: preview, createdAt: iso } });
+      return;
+    }
+    const entry = state.joinedRooms.find((r) => r && String(r.code || '').toUpperCase() === code);
+    if (entry) entry.lastMessage = { text: preview, createdAt: iso };
+  }
+
+  function handleRoomNotify(msg) {
+    const code = msg.roomCode === 'free' ? 'free' : String(msg.roomCode || '').toUpperCase();
+    if (!/^(free|[A-Z0-9]{6})$/.test(code)) return;
+    // The room open in the chat pane already renders its messages directly.
+    if (state.joined && state.room && !els.chatView.hidden && roomKeyOf(state.room) === code) return;
+    state.unreadCounts.set(code, (state.unreadCounts.get(code) || 0) + 1);
+    const roomName = msg.roomName || (code === 'free' ? '자유채팅' : '팀 채팅방');
+    const sender = msg.sender || '익명';
+    const preview = msg.preview || '';
+    updateRoomListPreview(code, preview, msg.createdAt);
+    renderRoomList();
+    if (!state.notifyEnabled) return;
+    showNotifyBanner({ roomCode: code, roomName, sender, preview });
+    playNotifySound();
+    vibrateNotify();
+    const viewingOtherRoom = Boolean(state.joined && state.room && !els.chatView.hidden && roomKeyOf(state.room) !== code);
+    if (document.hidden || viewingOtherRoom) {
+      showSystemNotification({ roomCode: code, roomName, sender, preview });
+    }
+  }
+
+  function showNotifyBanner(payload) {
+    if (!els.notifyBanner) return;
+    state.notifyBannerCode = payload.roomCode;
+    if (els.notifyBannerRoom) els.notifyBannerRoom.textContent = `[${payload.roomName}]`;
+    if (els.notifyBannerBody) els.notifyBannerBody.textContent = `${payload.sender}: ${payload.preview}`;
+    els.notifyBanner.hidden = false;
+    window.clearTimeout(state.notifyBannerTimer);
+    state.notifyBannerTimer = window.setTimeout(() => { hideNotifyBanner(); }, 4500);
+  }
+
+  function hideNotifyBanner() {
+    window.clearTimeout(state.notifyBannerTimer);
+    state.notifyBannerTimer = null;
+    if (els.notifyBanner) els.notifyBanner.hidden = true;
+  }
+
+  function openRoomFromNotification(rawCode) {
+    const code = rawCode === 'free' ? 'free' : String(rawCode || '').toUpperCase();
+    if (!/^(free|[A-Z0-9]{6})$/.test(code)) return;
+    hideNotifyBanner();
+    state.unreadCounts.delete(code);
+    if (state.joining) return;
+    if (state.joined && state.room && roomKeyOf(state.room) === code) {
+      switchNavTab('chat');
+      renderRoomList();
+      return;
+    }
+    clearEntryErrors();
+    switchNavTab('chat');
+    connect({ roomKey: code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: code === 'free' ? 'free' : 'team' });
+  }
+
+  function playNotifySound() {
+    if (!state.notifySound) return;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (typeof AudioCtor !== 'function') return;
+    try {
+      if (!state.audioCtx) state.audioCtx = new AudioCtor();
+      const ctx = state.audioCtx;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try { ctx.resume(); } catch (_) {}
+      }
+      const base = ctx.currentTime + 0.01;
+      const tones = [880, 1174.66];
+      tones.forEach((freq, i) => {
+        const at = base + i * 0.09;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.16, at + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(at);
+        osc.stop(at + 0.24);
+      });
+    } catch (_) { /* audio unavailable: silent */ }
+  }
+
+  function vibrateNotify() {
+    if (!state.notifySound) return;
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate([60, 40, 60]);
+    } catch (_) {}
+  }
+
+  function showSystemNotification(payload) {
+    if (!notificationSupported() || notifyPermission() !== 'granted') return;
+    try {
+      const note = new window.Notification(`${payload.roomName} · ${payload.sender}`, {
+        body: payload.preview,
+        tag: `sudabang-${payload.roomCode}`,
+        renotify: true
+      });
+      note.onclick = () => {
+        if (document.hidden) {
+          try { window.focus(); } catch (_) {}
+        }
+        try { note.close(); } catch (_) {}
+        openRoomFromNotification(payload.roomCode);
+      };
+    } catch (_) {
+      /* in-app browsers may expose Notification but refuse to construct it: banner already covers this */
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Left rail tabs (채팅 / 친구 / 설정)
   // -------------------------------------------------------------------------
@@ -711,6 +1016,7 @@
     state.joinedRooms = teamRooms;
     if (freeListing) state.freeListing = freeListing;
     renderRoomList();
+    sendNotifySubscription();
   }
 
   function renderRoomList() {
@@ -776,7 +1082,19 @@
         btn.appendChild(badge);
       }
 
+      const unread = state.unreadCounts.get(key) || 0;
+      if (unread > 0) {
+        const unreadBadge = document.createElement('span');
+        unreadBadge.className = 'room-item-unread';
+        unreadBadge.id = `room-unread-${key}`;
+        unreadBadge.textContent = unread > 99 ? '99+' : String(unread);
+        unreadBadge.title = `안 읽은 메시지 ${unread}개`;
+        unreadBadge.setAttribute('aria-label', `안 읽은 메시지 ${unread}개`);
+        btn.appendChild(unreadBadge);
+      }
+
       btn.addEventListener('click', () => {
+        state.unreadCounts.delete(key);
         if (isFree) {
           if (state.room && state.room.isFree && !els.chatView.hidden) { switchNavTab('chat'); return; }
           if (state.joining) return;
@@ -2617,11 +2935,12 @@
     ws.onopen = null;
     ws.onmessage = null;
     ws.onclose = null;
-    ws.onerror = null;
+    ws.onerror = () => {};
     try { ws.close(); } catch (_) {}
   }
 
   function connect(session, opts = {}) {
+    closeNotifySocket();
     closeSocket();
     state.session = session;
     state.joinSource = opts.source || (session.roomKey === 'free' ? 'free' : 'team');
@@ -2708,11 +3027,12 @@
           showChatView();
           renderHistory(msg.history || []);
           refreshOwnAvatar();
-          els.composer.reset();
+          els.messageInput.value = '';
           updateCharCount();
           els.sendBtn.disabled = false;
           els.messageInput.disabled = false;
           closePicker();
+          sendNotifySubscription();
           loadRoomList();
           break;
         }
@@ -2743,6 +3063,10 @@
         }
         case 'message': {
           if (msg.message) appendChatMessage(msg.message);
+          break;
+        }
+        case 'room-notify': {
+          handleRoomNotify(msg);
           break;
         }
         case 'system': {
@@ -2915,6 +3239,16 @@
   function updateCharCount() {
     const len = els.messageInput.value.length;
     els.charCount.textContent = `${len} / 500`;
+    autoGrowMessageInput();
+  }
+
+  function autoGrowMessageInput() {
+    const input = els.messageInput;
+    if (!input || input.tagName !== 'TEXTAREA') return;
+    input.style.height = 'auto';
+    const measured = Number(input.scrollHeight) || 0;
+    const next = Math.min(Math.max(measured, 32), 96);
+    input.style.height = `${next}px`;
   }
 
   // -------------------------------------------------------------------------
@@ -2954,6 +3288,7 @@
         fetch(`/api/account/rooms/${encodeURIComponent(room.code)}/leave`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
       }
       if (!state.account) removeGuestRoom(room.code);
+      state.unreadCounts.delete(room.code);
       // Remove it from the visible list right away, then refresh from the server.
       state.joinedRooms = state.joinedRooms.filter((r) => r.code !== room.code);
       renderRoomList();
@@ -2979,7 +3314,7 @@
     setJoiningUi(false);
     els.sendBtn.disabled = false;
     els.messageInput.disabled = false;
-    els.composer.reset();
+    els.messageInput.value = '';
     updateCharCount();
     closePicker();
     state.pickedEmoticon = null;
@@ -2996,6 +3331,7 @@
     els.leaveModal.hidden = true;
     applyWallpaper({ kind: 'preset', value: 'white' });
     showHomeView();
+    ensureNotifySocket();
     loadRoomList();
   }
 
@@ -3610,7 +3946,10 @@
     connect({ roomKey: room.code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'team' });
   });
 
-  els.composer.addEventListener('submit', (event) => {
+  els.sendBtn.addEventListener('click', () => sendMessage());
+  els.messageInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     sendMessage();
   });
@@ -3684,6 +4023,16 @@
     const key = pick.dataset.emoji;
     pick.innerHTML = window.SUDA ? window.SUDA.reactionSvg(key, 22) : '';
   }
+  if (els.notifyEnabledToggle) els.notifyEnabledToggle.addEventListener('click', () => setNotifyEnabled(!state.notifyEnabled));
+  if (els.notifySoundToggle) els.notifySoundToggle.addEventListener('click', () => setNotifySound(!state.notifySound));
+  if (els.notifyPermissionBtn) els.notifyPermissionBtn.addEventListener('click', requestNotifyPermission);
+  if (els.notifyBannerMain) els.notifyBannerMain.addEventListener('click', () => {
+    if (state.notifyBannerCode) openRoomFromNotification(state.notifyBannerCode);
+  });
+  if (els.notifyBannerClose) els.notifyBannerClose.addEventListener('click', (event) => {
+    event.stopPropagation();
+    hideNotifyBanner();
+  });
   if (els.navChat) els.navChat.addEventListener('click', () => switchNavTab('chat'));
   if (els.navFriends) els.navFriends.addEventListener('click', () => switchNavTab('friends'));
   if (els.navSettings) els.navSettings.addEventListener('click', () => switchNavTab('settings'));
@@ -3873,6 +4222,7 @@
   setupDragDrop();
   initTheme();
   initChatBg();
+  initNotifications();
   switchNavTab('chat');
   refreshProfileCard();
   renderRecentRooms();
@@ -3880,4 +4230,5 @@
   showHomeView();
   updateCharCount();
   loadMe();
+  ensureNotifySocket();
 })();

@@ -154,6 +154,26 @@
             <div class="chat-bg-grid" id="chat-bg-grid" role="radiogroup" aria-label="채팅 배경 선택"></div>
           </div>
 
+          <div class="settings-card" id="settings-notify">
+            <h3><span class="settings-title-ico ico-slot" data-icon="bell" data-size="15" aria-hidden="true"></span>알림</h3>
+            <p class="settings-status">다른 채팅방이나 목록 화면에 있을 때 새 메시지가 오면 알려 드려요. 설정은 이 브라우저에 저장돼요.</p>
+            <div class="notify-option-row">
+              <span class="notify-option-label">새 메시지 알림</span>
+              <button type="button" class="toggle-switch" id="notify-enabled-toggle" role="switch" aria-checked="true" aria-label="새 메시지 알림"><span class="toggle-knob"></span></button>
+            </div>
+            <div class="notify-option-row">
+              <span class="notify-option-label">알림음</span>
+              <button type="button" class="toggle-switch" id="notify-sound-toggle" role="switch" aria-checked="true" aria-label="알림음"><span class="toggle-knob"></span></button>
+            </div>
+            <div class="notify-permission-row">
+              <div class="notify-permission-text">
+                <span class="notify-option-label">브라우저 알림</span>
+                <span class="notify-permission-status" id="notify-permission-status">상태 확인 중…</span>
+              </div>
+              <button type="button" class="btn secondary small" id="notify-permission-btn">알림 허용</button>
+            </div>
+          </div>
+
           <div class="settings-card">
             <h3>계정</h3>
             <p class="settings-status" id="settings-account-status">로그인하지 않았어요. 로그인하면 닉네임·프로필 사진과 대화 내역이 계정에 이어져요.</p>
@@ -303,25 +323,30 @@
             </button>
           </div>
 
-          <form id="composer" class="composer" autocomplete="off">
+          <div id="composer" class="composer">
             <div class="composer-row">
               <button type="button" class="icon-btn plus-btn" id="plus-btn" aria-label="더보기" aria-expanded="false" aria-controls="plus-menu" title="더보기">
                 <span class="ico-slot" data-icon="plus" data-size="20" aria-hidden="true"></span>
               </button>
               <div class="composer-inner">
-                <input
+                <textarea
                   id="message-input"
                   name="message"
-                  type="text"
+                  rows="1"
                   placeholder="메시지를 입력하세요..."
                   maxlength="500"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  data-form-type="other"
                   enterkeyhint="send"
                   aria-label="메시지 입력"
-                />
+                ></textarea>
                 <button type="button" class="icon-btn emoticon-btn" id="emoticon-btn" aria-label="스티커" aria-expanded="false" aria-controls="emoticon-picker" title="스티커">
                   <span class="ico-slot" data-icon="smile" data-size="20" aria-hidden="true"></span>
                 </button>
-                <button type="submit" class="send-btn" id="send-btn" aria-label="전송" title="전송">
+                <button type="button" class="send-btn" id="send-btn" aria-label="전송" title="전송">
                   <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
                 </button>
               </div>
@@ -330,7 +355,7 @@
               <span class="muted small" id="composer-hint">Enter로 전송 · 최대 500자 · 사진 3MB / 파일 2MB까지</span>
               <span class="muted small" id="char-count">0 / 500</span>
             </div>
-          </form>
+          </div>
           <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
           <input type="file" id="file-file-input" hidden />
         </div>
@@ -599,6 +624,20 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- 새 메시지 인앱 알림 배너 -->
+  <div id="notify-banner" class="notify-banner" role="status" aria-live="polite" hidden>
+    <button type="button" class="notify-banner-main" id="notify-banner-main">
+      <span class="notify-banner-icon ico-slot" data-icon="bell" data-size="16" aria-hidden="true"></span>
+      <span class="notify-banner-text">
+        <strong id="notify-banner-room"></strong>
+        <span id="notify-banner-body"></span>
+      </span>
+    </button>
+    <button type="button" class="icon-btn small notify-banner-close" id="notify-banner-close" aria-label="알림 닫기">
+      <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+    </button>
+  </div>
 
   <!-- ============================== 메시지 메뉴 ============================== -->
   <div id="msg-menu" class="msg-menu" hidden role="menu" aria-label="메시지 메뉴">

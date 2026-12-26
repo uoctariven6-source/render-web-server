@@ -1906,6 +1906,7 @@ app.post('/api/attachments', largeJsonParser, async (req, res) => {
 
     broadcast(room, { type: 'message', message });
     broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: client.lastReadSeq });
+    notifyRoomSubscribers(room, message);
     res.status(201).json({ ok: true, message });
   } catch (err) {
     storageUnavailable(res, 'attachment upload', err);
@@ -1985,6 +1986,7 @@ app.use((err, req, res, next) => {
 // ---------------------------------------------------------------------------
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 const clientByWs = new WeakMap();
+const liveClients = new Set(); // every open socket (in-room or notify-only) for multi-room notifications
 
 server.on('upgrade', (req, socket, head) => {
   let pathname = '';
@@ -2039,6 +2041,91 @@ function broadcast(room, payload, { except = null } = {}) {
       }
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Multi-room notifications (v3.2)
+//   A socket subscribes to every room its user participates in (free + joined
+//   team rooms). When a chat message lands in one of those rooms while the
+//   socket is elsewhere, the server pushes a compact `room-notify` summary.
+// ---------------------------------------------------------------------------
+const NOTIFY_PREVIEW_LENGTH = 80;
+
+function notifyPreviewForMessage(message) {
+  let text = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim() : '';
+  if (!text && message.attachment) {
+    text = message.attachment.kind === 'image' ? '사진' : `파일: ${message.attachment.name || ''}`;
+  }
+  return Array.from(text).slice(0, NOTIFY_PREVIEW_LENGTH).join('');
+}
+
+function notifyRoomSubscribers(room, message) {
+  if (!room || !message) return;
+  const preview = notifyPreviewForMessage(message);
+  if (!preview) return;
+  const senderId = message.senderId || null;
+  const payload = {
+    type: 'room-notify',
+    roomCode: room.isFree ? FREE_ROOM_KEY : room.code,
+    roomName: room.name,
+    sender: message.nickname || '익명',
+    senderId,
+    preview,
+    seq: Number(message.seq) || 0,
+    createdAt: message.createdAt || new Date().toISOString()
+  };
+  for (const client of liveClients) {
+    if (!client.subscribedRooms || !client.subscribedRooms.has(room.key)) continue;
+    if (client.roomKey === room.key) continue; // in-room sockets get the full `message` event
+    const selfId = client.account ? `acct:${client.account.username}` : (client.accountId || null);
+    if (selfId && senderId && selfId === senderId) continue; // never notify the sender about their own message
+    safeSend(client.ws, payload);
+  }
+}
+
+// `subscribe-rooms`: { rooms: ['free', 'AB12CD', ...] }
+//   - free room is open to everyone
+//   - logged-in accounts may only subscribe to rooms in their account_rooms list
+//     (plus the room they are currently inside)
+//   - guests may subscribe to existing team rooms they kept in localStorage
+async function handleSubscribeRooms(client, msg) {
+  const raw = Array.isArray(msg.rooms) ? msg.rooms : [];
+  if (client.sessionToken) {
+    try {
+      const account = await findAccountBySessionToken(client.sessionToken);
+      if (account && !account.is_banned) client.account = account;
+      else if (!client.joined) client.account = null;
+    } catch (err) {
+      reportDbError('ws subscribe account', err);
+    }
+  }
+  let accountRooms = null;
+  if (client.account) {
+    try {
+      accountRooms = new Set(await listAccountRoomCodes(client.account.username));
+    } catch (err) {
+      reportDbError('ws subscribe rooms', err);
+      accountRooms = new Set();
+    }
+  }
+  const next = new Set();
+  const limit = Math.min(raw.length, 60);
+  for (let i = 0; i < limit; i += 1) {
+    const value = typeof raw[i] === 'string' ? raw[i].trim() : '';
+    if (!value) continue;
+    if (value.toLowerCase() === FREE_ROOM_KEY) {
+      next.add(FREE_ROOM_KEY);
+      continue;
+    }
+    const code = value.toUpperCase();
+    if (!CODE_PATTERN.test(code)) continue;
+    const room = rooms.get(code);
+    if (!room || room.isFree) continue;
+    if (accountRooms && !accountRooms.has(code) && client.roomKey !== code) continue;
+    next.add(code);
+  }
+  client.subscribedRooms = next;
+  safeSend(client.ws, { type: 'subscribed-rooms', rooms: Array.from(next) });
 }
 
 function participantsList(room) {
@@ -2307,6 +2394,7 @@ async function handleChatMessage(client, msg) {
   }
 
   broadcast(room, { type: 'message', message });
+  notifyRoomSubscribers(room, message);
 }
 
 async function handleReaction(client, msg) {
@@ -2526,9 +2614,11 @@ wss.on('connection', (ws, req) => {
     isAlive: true,
     recentMessages: [],
     uploadToken: null,
-    lastReadSeq: 0
+    lastReadSeq: 0,
+    subscribedRooms: new Set()
   };
   clientByWs.set(ws, client);
+  liveClients.add(client);
 
   ws.on('pong', () => {
     client.isAlive = true;
@@ -2577,6 +2667,11 @@ wss.on('connection', (ws, req) => {
           console.error('[chat] read handling failed:', redactError(err));
         });
         break;
+      case 'subscribe-rooms':
+        handleSubscribeRooms(client, msg).catch((err) => {
+          console.error('[chat] subscribe-rooms handling failed:', redactError(err));
+        });
+        break;
       case 'leave-room':
         handleLeaveRoom(client).catch((err) => {
           console.error('[chat] leave-room handling failed:', redactError(err));
@@ -2593,6 +2688,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     client.closed = true;
+    liveClients.delete(client);
     leaveRoom(client);
   });
 

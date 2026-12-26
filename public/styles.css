@@ -424,6 +424,23 @@ html.dark .rail-item.active { color: #cfe0ff; }
   font-weight: 700;
 }
 .recent-empty { margin: 18px 8px; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; }
+
+/* 안 읽은 메시지 배지 */
+.room-item-unread {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+  background: var(--danger);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
 .created-banner {
   display: flex;
   align-items: center;
@@ -492,6 +509,98 @@ html.dark .rail-item.active { color: #cfe0ff; }
 .seg-btn + .seg-btn { border-left: 1px solid var(--line-strong); }
 .seg-btn:hover { background: var(--hover); }
 .seg-btn.active { background: var(--accent); color: #fff; }
+
+/* 알림 설정 */
+.settings-card h3 .settings-title-ico { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 4px; color: var(--accent); }
+.notify-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.notify-option-row:first-of-type { border-top: none; }
+.notify-option-label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.toggle-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--panel-3);
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.toggle-switch .toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  transition: left 0.12s, background-color 0.12s, border-color 0.12s;
+}
+.toggle-switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.toggle-switch[aria-checked="true"] .toggle-knob { left: 20px; background: #fff; border-color: #fff; }
+.notify-permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.notify-permission-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.notify-permission-status { font-size: 11px; color: var(--ink-3); line-height: 1.4; }
+.notify-permission-status.granted { color: var(--success); font-weight: 600; }
+.notify-permission-status.denied { color: var(--danger); font-weight: 600; }
+
+/* 인앱 알림 배너 */
+.notify-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 170;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: min(420px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--accent-line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: none;
+  overflow: hidden;
+}
+.notify-banner[hidden] { display: none; }
+.notify-banner-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px 9px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notify-banner-main:hover { background: var(--hover); }
+.notify-banner-icon { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--accent); }
+.notify-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.notify-banner-text strong { font-size: 12.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notify-banner-text span { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notify-banner-close { align-self: center; margin-right: 4px; }
 
 .chat-bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .chat-bg-tile {
@@ -1017,15 +1126,26 @@ html.dark .msg-read.unread { color: #f2b24b; }
   background: var(--input-bg);
 }
 .composer-inner:focus-within { border-color: var(--accent); }
-.composer-inner input[type="text"] {
+.composer-inner textarea#message-input {
   flex: 1;
+  min-width: 0;
+  display: block;
   border: none;
   background: transparent;
   padding: 6px 4px;
   height: 32px;
+  min-height: 32px;
+  max-height: 96px;
+  font-family: inherit;
   font-size: 13.5px;
+  line-height: 20px;
+  resize: none;
+  overflow-y: auto;
+  border-radius: 0;
+  appearance: none;
+  -webkit-appearance: none;
 }
-.composer-inner input[type="text"]:focus { border: none; }
+.composer-inner textarea#message-input:focus { border: none; }
 .emoticon-btn { width: 32px; height: 32px; }
 .send-btn {
   display: inline-flex;

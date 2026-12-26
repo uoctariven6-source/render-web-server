@@ -6,6 +6,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.1.0 — 플랫 네모 스타일 전면 개편 · 직접 그린 SVG 아이콘/스티커 · 정확한 읽음 기준**
+  - **디자인**: 네온·글로우·글래스 블러를 모두 걷어내고 1px 보더와 단색 면으로 된 깔끔한 실제 메신저 앱 스타일. 버튼·입력창·카드·목록·말풍선·모달의 모서리를 **2~6px의 각진 네모**로 통일
+  - **테마**: 왼쪽 레일에 있던 다크 모드 스위치를 없애고 **설정 → 테마(라이트/다크)** 로 이동 (`localStorage: sudabang-theme`, 기본은 라이트)
+  - **채팅 배경**: **설정 → 채팅 배경**에서 기본 단색 · 쿨 그레이 · 올리브 틴트 · 딥 네이비 · 미드나잇 그리드 · 밤하늘 야경(`night-sky.jpg`) 6종을 고르면 즉시 적용되고 `localStorage: sudabang-chat-bg`에 저장
+  - **직접 그린 SVG**: 내비게이션·검색·잠금·첨부(+)·전송·더보기·닫기·뒤로가기, 공감 리액션 6종(하트·좋아요·웃음·놀람·슬픔·체크), 기본 아바타 12종, 스티커 32종까지 전부 `public/icons.js`의 커스텀 SVG 벡터 그래픽. UI에 시스템 유니코드 이모지를 쓰지 않음(스티커는 `[[sticker:id]]` 토큰으로 전송·SVG로 렌더링, 공감 키는 `heart|like|laugh|wow|sad|check`)
+  - **레이아웃 수정**: 답장 인용 박스(`.reply-quote`), 사진 첨부(`.msg-image-btn img`), 파일 카드(`.msg-file`), 입력창 위 배너(`.composer-banner`)가 말풍선·컨테이너 밖으로 삐져나오지 않도록 `box-sizing`, `max-width: 100%`, `overflow: hidden`, `word-break: break-word` 적용 (데스크톱·모바일 390px 모두)
+  - **읽음 기준 수정**: 서버가 방별 `reads`(로그인 계정 멤버 + 지금 실제로 방 안에 있는 소켓)의 `lastReadSeq`를 내려주고, 클라이언트는 그 값으로만 안 읽은 수/`읽음`을 계산. `account_rooms`에 참여 중이거나 사이트 홈 화면에 접속만 해서는 절대 읽음이 되지 않으며, 상대가 **실제로 그 채팅방 화면에 들어와 `read`를 보냈을 때** 서버가 `room_reads.last_read_seq`를 갱신(존재하는 최대 seq로 제한)하고 `read-update`를 브로드캐스트. 방에 보이는 다른 사람이 아무도 없으면 미확인 `1`로 유지
 - **v3.0.0 — 밤하늘 다크 글래스 통일 · 카톡 스타일 기능 · 모바일 탭 개편**
   - 왼쪽 레일 · 가운데 목록 · 오른쪽 채팅 3단 모두 **어두운 남보라 반투명 글래스**(`rgba(18,22,42,0.72~0.85)`)로 통일. 밤하늘 도시 야경(`night-sky.jpg`)이 은은하게 비치며 **다크 글래스가 기본**(🌙 토글로 라이트 글래스 전환 가능, `localStorage` 저장)
   - 가운데 목록 패널: `채팅방 검색하기...` 검색창 + 새 방 아이콘 버튼 → 바로 아래 **`팀 채팅 만들기` / `팀 코드로 입장`** 알약 버튼 2개 → 그 아래 **실제 존재하는 방만** 표시(초기 상태에서는 자유채팅 1개)
@@ -63,7 +70,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.1.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
@@ -96,9 +103,10 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/attachments` — body `{ room, senderId, uploadToken, kind: 'image'|'file', name, mime, data(base64), text?, replyTo? }` → 첨부 메시지 생성·브로드캐스트 (사진 3MB·파일 2MB 제한, 채팅방 접속 토큰 검증)
   - `GET /api/attachments/:id` — 첨부 파일 제공(이미지는 inline, 파일은 `application/octet-stream` 첨부 다운로드)
 - **v3 WebSocket 메시지**
-  - `{ type: "join" }` 응답의 `you.uploadToken`, `you.lastReadSeq`, `participants[].lastReadSeq` 추가
+  - `{ type: "join" }` 응답의 `you.uploadToken`, `you.lastReadSeq`, `participants[].lastReadSeq`, `reads[]`(방 멤버·현재 입장 소켓의 `{ userId, lastReadSeq }`) 추가. `presence`에도 `reads[]` 포함
+  - `{ type: "read", seq }` → `read-update` — 실제로 방에 입장한 소켓이 방에 존재하는 최대 seq까지만 읽음 처리(그 이상은 무시). 방 밖/홈 화면/`account_rooms` 참여만으로는 읽음이 바뀌지 않음
   - `{ type: "message", text, replyTo? }` — `reply_to` 요약이 메시지에 포함
-  - `{ type: "reaction", messageId, emoji }` → `reaction-update`
+  - `{ type: "reaction", messageId, emoji }` → `reaction-update` (`emoji`는 `heart|like|laugh|wow|sad|check` 키)
   - `{ type: "edit", messageId, text }` → `message-edited` (본인만)
   - `{ type: "delete", messageId }` → `message-deleted` (본인 또는 관리자)
   - `{ type: "read", seq }` → `read-update`
@@ -113,7 +121,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ### 아바타 검증
 
-- 기본 아바타: `cat, dog, fox, bear, rabbit, panda, lion, frog, star, coffee, game, book`
+- 기본 아바타: `cat, dog, fox, bear, rabbit, panda, lion, frog, star, coffee, game, book` (12종 모두 직접 그린 SVG, `icons.js`)
+- 공감 리액션 키: `heart, like, laugh, wow, sad, check`
 - 업로드 이미지: `data:image/(png|jpeg|webp);base64,...` 형식, 최대 40KB
 - 이미지 URL: `https://`만 허용 (최대 500자)
 - WebSocket 최대 페이로드: 64KB (`MAX_PAYLOAD_BYTES`)
@@ -187,6 +196,7 @@ NEON_DATABASE_URL='postgresql://...' npm test
 
 ## 버전
 
+- 3.1.0 — 플랫 네모 앱 스타일(네온·글래스 제거), 설정 내 테마·채팅 배경 6종, 직접 그린 SVG 아이콘/아바타/리액션/스티커, 답장·첨부 테두리 넘침 수정, 정확한 읽음 기준
 - 3.0.0 — 밤하늘 다크 글래스 통일(기본 다크), 목록 패널 재구성(검색 + 팀 채팅 만들기/팀 코드로 입장 알약 버튼 + 실제 방 목록), 참여 중인 팀방 유지(`account_rooms`·게스트 `localStorage`)와 명시적 방 나가기, 모바일 하단 탭바·전체 화면 채팅·`visualViewport` 키보드 대응, 답장·공감·복사/붙여넣기·수정·삭제·사진/파일 첨부(라이트박스·다운로드)·읽음 표시
 - 2.2.0 (디자인 개편) — 밤하늘 글래스 3단 레이아웃(레일·목록·채팅), 🌙 다크 모드 토글, 채팅방 검색, 친구/설정 탭, 내 팀 채팅방 목록, 대화 검색, `+` 메뉴. 기존 v2.2.0의 모든 기능과 API·DB 스키마는 그대로 유지
 - 2.2.0 — 아이디·비밀번호 계정(회원가입/로그인/로그아웃, scrypt 해시, 세션 쿠키, `accounts`·`sessions` 테이블), 계정 닉네임·프로필 사진 영구 저장, 메시지 소유권(`acct:<username>`), 관리자 모드(메시지 삭제·자유채팅 초기화·공지·팀 방 목록/초기화/닫기·계정 차단/해제)

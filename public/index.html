@@ -4,15 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="description" content="누구나 들어오는 자유채팅과 6자리 코드로 초대하는 팀 채팅이 있는 실시간 채팅 사이트" />
-  <meta name="theme-color" content="#0e1226" />
+  <meta name="theme-color" content="#ffffff" />
   <title>수다방 · 실시간 채팅</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%237c7bf0'/><stop offset='1' stop-color='%235556d6'/></linearGradient></defs><rect width='100' height='100' rx='28' fill='url(%23g)'/><path d='M24 30a9 9 0 0 1 9-9h34a9 9 0 0 1 9 9v22a9 9 0 0 1-9 9H44l-12 10c-2 1.6-4.4.3-4.4-2.2V30z' fill='white'/><circle cx='38' cy='41' r='3.2' fill='%236c6ee6'/><circle cx='50' cy='41' r='3.2' fill='%236c6ee6'/><circle cx='62' cy='41' r='3.2' fill='%236c6ee6'/></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='12' fill='%232f6fed'/><path d='M22 26h56v38H46L30 78V64H22z' fill='white'/><rect x='32' y='42' width='10' height='8' rx='1.5' fill='%232f6fed'/><rect x='45' y='42' width='10' height='8' rx='1.5' fill='%232f6fed'/><rect x='58' y='42' width='10' height='8' rx='1.5' fill='%232f6fed'/></svg>" />
   <script>
     try {
-      if (localStorage.getItem('sudabang-theme') !== 'light') document.documentElement.classList.add('dark');
-    } catch (e) {
-      document.documentElement.classList.add('dark');
-    }
+      if (localStorage.getItem('sudabang-theme') === 'dark') document.documentElement.classList.add('dark');
+    } catch (e) { /* default light */ }
   </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -24,28 +22,22 @@
     <aside class="rail" aria-label="수다방 메뉴">
       <div class="rail-brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H10l-4.4 3.5c-.65.52-1.6.06-1.6-.78V5.5z"/></svg>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M4 5h16v10.5h-7.6L8.5 19v-3.5H4z"/><rect x="7.5" y="9" width="2" height="2" fill="#fff"/><rect x="11" y="9" width="2" height="2" fill="#fff"/><rect x="14.5" y="9" width="2" height="2" fill="#fff"/></svg>
         </span>
         <span class="brand-name">수다방</span>
       </div>
 
       <nav class="rail-nav" aria-label="주요 메뉴">
         <button type="button" class="rail-item active" id="nav-chat" data-tab="chat" aria-current="page">
-          <span class="rail-item-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 3C6.9 3 3 6.4 3 10.6c0 2.3 1.2 4.3 3.2 5.7-.1 1.1-.5 2.3-1.3 3.3-.3.4 0 1 .5 1 1.9-.1 3.4-.8 4.5-1.6.7.1 1.4.2 2.1.2 5.1 0 9-3.4 9-7.6S17.1 3 12 3z"/></svg>
-          </span>
+          <span class="rail-item-icon ico-slot" data-icon="chat" data-size="20" aria-hidden="true"></span>
           <span>채팅</span>
         </button>
         <button type="button" class="rail-item" id="nav-friends" data-tab="friends">
-          <span class="rail-item-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4 0-7.5 2-7.5 4.8 0 .7.5 1.2 1.2 1.2h12.6c.7 0 1.2-.5 1.2-1.2 0-2.8-3.5-4.8-7.5-4.8z"/></svg>
-          </span>
+          <span class="rail-item-icon ico-slot" data-icon="users" data-size="20" aria-hidden="true"></span>
           <span>친구</span>
         </button>
         <button type="button" class="rail-item" id="nav-settings" data-tab="settings">
-          <span class="rail-item-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6a.5.5 0 0 0 .1-.6l-1.9-3.3a.5.5 0 0 0-.6-.2l-2.4 1a7.3 7.3 0 0 0-1.7-1l-.4-2.5a.5.5 0 0 0-.5-.4h-3.8a.5.5 0 0 0-.5.4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1a.5.5 0 0 0-.6.2L4.5 8.8a.5.5 0 0 0 .1.6l2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6a.5.5 0 0 0-.1.6l1.9 3.3a.5.5 0 0 0 .6.2l2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5a.5.5 0 0 0 .5.4h3.8a.5.5 0 0 0 .5-.4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1a.5.5 0 0 0 .6-.2l1.9-3.3a.5.5 0 0 0-.1-.6zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z"/></svg>
-          </span>
+          <span class="rail-item-icon ico-slot" data-icon="settings" data-size="20" aria-hidden="true"></span>
           <span>설정</span>
         </button>
       </nav>
@@ -53,10 +45,6 @@
       <div class="rail-spacer"></div>
 
       <div class="rail-bottom">
-        <button type="button" class="dark-toggle" id="dark-mode-toggle" role="switch" aria-checked="false" aria-label="다크 모드">
-          <span class="dark-toggle-label"><span class="dark-toggle-moon" aria-hidden="true">🌙</span><span class="dark-toggle-text">다크 모드</span></span>
-          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-        </button>
         <div class="rail-account">
           <div class="auth-guest" id="auth-guest">
             <button type="button" class="rail-auth-btn" id="open-login-btn">로그인</button>
@@ -74,27 +62,27 @@
     </aside>
 
     <!-- 가운데 목록 패널 -->
-    <div id="home-view" class="list-panel glass-panel">
+    <div id="home-view" class="list-panel panel">
 
       <!-- 채팅 탭 -->
       <section id="panel-chat" class="panel-tab" data-panel="chat">
         <div class="list-top">
           <label class="search-box" for="room-search">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+            <span class="ico-slot" data-icon="search" data-size="17" aria-hidden="true"></span>
             <input id="room-search" type="search" autocomplete="off" placeholder="채팅방 검색하기..." aria-label="채팅방 검색" />
           </label>
           <button type="button" class="icon-btn new-room-btn" id="list-new-room-btn" aria-label="새 팀 채팅방 만들기" title="새 팀 채팅방 만들기">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M13.5 6.5l3 3"/></svg>
+            <span class="ico-slot" data-icon="pen" data-size="19" aria-hidden="true"></span>
           </button>
         </div>
 
         <div class="list-pills">
-          <button type="button" class="pill-btn" id="pill-create-room"><span class="pill-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7.5 1.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 13c-3.6 0-6.5 1.9-6.5 4.3 0 .7.5 1.2 1.2 1.2h10.6c.7 0 1.2-.5 1.2-1.2C15.5 14.9 12.6 13 9 13zm7.8 1c-.5 0-1 .1-1.4.2 1.2 1 2.1 2.2 2.3 3.6h2.5c.6 0 1-.4 1-1 0-1.7-2-2.8-4.4-2.8z"/></svg>
-          </span>팀 채팅 만들기</button>
-          <button type="button" class="pill-btn" id="pill-join-code"><span class="pill-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M17 9V7a5 5 0 0 0-10 0v2H5.5A1.5 1.5 0 0 0 4 10.5v9A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 18.5 9H17zm-8-2a3 3 0 0 1 6 0v2H9V7zm3 6.5a1.5 1.5 0 0 1 .8 2.8V18h-1.6v-1.7A1.5 1.5 0 0 1 12 13.5z"/></svg>
-          </span>팀 코드로 입장</button>
+          <button type="button" class="btn secondary pill-btn" id="pill-create-room">
+            <span class="pill-icon ico-slot" data-icon="team" data-size="16" aria-hidden="true"></span>팀 채팅 만들기
+          </button>
+          <button type="button" class="btn secondary pill-btn" id="pill-join-code">
+            <span class="pill-icon ico-slot" data-icon="key" data-size="16" aria-hidden="true"></span>팀 코드로 입장
+          </button>
         </div>
 
         <div class="list-scroll">
@@ -102,7 +90,7 @@
           <p class="recent-empty" id="room-list-empty" hidden>표시할 채팅방이 없어요.</p>
 
           <div id="created-banner" class="created-banner" hidden>
-            <span class="created-banner-icon" aria-hidden="true">✨</span>
+            <span class="created-banner-icon ico-slot" data-icon="check" data-size="16" aria-hidden="true"></span>
             <span class="created-banner-text">방금 만든 팀 채팅 <strong id="created-name"></strong> · 코드 <strong id="created-code" class="created-code"></strong></span>
             <button type="button" class="btn secondary small" id="created-copy-btn">복사</button>
           </div>
@@ -129,7 +117,7 @@
       <section id="panel-settings" class="panel-tab" data-panel="settings" hidden>
         <div class="panel-head">
           <h2>설정</h2>
-          <p>프로필·닉네임·프로필 사진·계정을 관리해요.</p>
+          <p>프로필·화면·채팅 배경·계정을 관리해요.</p>
         </div>
         <div class="list-scroll">
           <div class="settings-card">
@@ -147,6 +135,25 @@
             <button type="button" class="btn secondary small block" id="open-profile-btn">프로필 사진 설정</button>
           </div>
 
+          <div class="settings-card" id="settings-theme">
+            <h3>테마</h3>
+            <p class="settings-status">밝은 화면과 어두운 화면 중 편한 쪽을 골라요. 선택한 테마는 이 브라우저에 저장돼요.</p>
+            <div class="seg-control" role="radiogroup" aria-label="테마 선택">
+              <button type="button" class="seg-btn" id="theme-option-light" data-theme="light" role="radio" aria-checked="false">
+                <span class="ico-slot" data-icon="sun" data-size="16" aria-hidden="true"></span>라이트
+              </button>
+              <button type="button" class="seg-btn" id="theme-option-dark" data-theme="dark" role="radio" aria-checked="false">
+                <span class="ico-slot" data-icon="moon" data-size="16" aria-hidden="true"></span>다크
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-card" id="settings-chat-bg">
+            <h3>채팅 배경</h3>
+            <p class="settings-status">채팅창 뒤에 깔리는 배경을 고를 수 있어요. 고르면 바로 바뀌고 이 브라우저에 저장돼요.</p>
+            <div class="chat-bg-grid" id="chat-bg-grid" role="radiogroup" aria-label="채팅 배경 선택"></div>
+          </div>
+
           <div class="settings-card">
             <h3>계정</h3>
             <p class="settings-status" id="settings-account-status">로그인하지 않았어요. 로그인하면 닉네임·프로필 사진과 대화 내역이 계정에 이어져요.</p>
@@ -159,32 +166,26 @@
               <button type="button" class="btn ghost small" id="settings-logout-btn">로그아웃</button>
             </div>
           </div>
-
-          <div class="settings-card">
-            <h3>화면</h3>
-            <p class="settings-status">수다방은 <strong>밤하늘 다크 글래스</strong>가 기본이에요. 왼쪽 아래 <strong>🌙 다크 모드</strong> 스위치로 밤하늘 다크 글래스와 밝은 글래스를 오갈 수 있고, 선택한 모드는 이 브라우저에 저장돼요.</p>
-          </div>
         </div>
       </section>
     </div>
 
     <!-- 오른쪽 채팅 영역 -->
-    <main class="chat-pane" id="chat-pane" aria-label="채팅">
+    <main class="chat-pane panel" id="chat-pane" aria-label="채팅">
       <div id="chat-placeholder" class="chat-placeholder">
-        <div class="placeholder-card glass-panel">
-          <span class="placeholder-icon" aria-hidden="true">💬</span>
+        <div class="placeholder-card">
+          <span class="placeholder-icon ico-slot" data-icon="chat" data-size="40" aria-hidden="true"></span>
           <h2>어떤 수다를 나눠 볼까요?</h2>
           <p>왼쪽 목록에서 <strong>자유채팅</strong>에 입장하거나, <strong>팀 코드</strong>로 팀 채팅방에 들어와 보세요.</p>
         </div>
-        <span class="placeholder-star s1" aria-hidden="true">✦</span>
-        <span class="placeholder-star s2" aria-hidden="true">✧</span>
-        <span class="placeholder-star s3" aria-hidden="true">✦</span>
       </div>
 
       <div id="chat-view" class="chat-shell" hidden>
-        <header class="chat-header glass-bar">
-          <button type="button" class="icon-btn chat-back-btn" id="leave-btn" aria-label="채팅방 나가기" title="채팅방 나가기">←</button>
-          <span class="chat-room-icon" id="chat-room-icon" aria-hidden="true">💬</span>
+        <header class="chat-header">
+          <button type="button" class="icon-btn chat-back-btn" id="leave-btn" aria-label="채팅방 나가기" title="채팅방 나가기">
+            <span class="ico-slot" data-icon="back" data-size="20" aria-hidden="true"></span>
+          </button>
+          <span class="chat-room-icon" id="chat-room-icon" aria-hidden="true"></span>
           <div class="chat-title-wrap">
             <div class="chat-title-line">
               <h2 id="chat-room-title">자유채팅</h2>
@@ -194,7 +195,7 @@
             <div class="chat-sub-line">
               <button type="button" class="presence-pill" id="presence-pill" aria-expanded="false" aria-controls="room-info-panel" title="참여자·채팅방 정보 보기">
                 <span class="online-dot" aria-hidden="true"></span>
-                <span aria-hidden="true">👥</span>
+                <span class="ico-slot" data-icon="users" data-size="13" aria-hidden="true"></span>
                 <span id="participant-count">1명 접속 중</span>
               </button>
               <span class="chat-room-subtitle" id="chat-room-subtitle"></span>
@@ -202,14 +203,14 @@
           </div>
           <div class="chat-header-right">
             <button type="button" class="icon-btn" id="chat-search-btn" aria-label="대화 검색" title="대화 검색">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+              <span class="ico-slot" data-icon="search" data-size="18" aria-hidden="true"></span>
             </button>
             <button type="button" class="avatar-preview-btn avatar-btn-sm" id="chat-profile-btn" aria-label="내 프로필 사진 변경" title="내 프로필 사진 변경">
               <span class="avatar avatar-sm" id="chat-avatar-preview"></span>
             </button>
             <button type="button" class="room-code-chip" id="room-code-chip" title="팀 코드 복사" hidden></button>
             <button type="button" class="icon-btn" id="chat-menu-btn" aria-label="채팅방 메뉴" aria-expanded="false" aria-controls="room-info-panel" title="채팅방 정보">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M4 6.5h16v2H4zm0 4.5h16v2H4zm0 4.5h16v2H4z"/></svg>
+              <span class="ico-slot" data-icon="more" data-size="18" aria-hidden="true"></span>
             </button>
             <button type="button" class="btn ghost small leave-text-btn" id="leave-btn-text">나가기</button>
           </div>
@@ -241,62 +242,72 @@
 
         <div class="messages-wrap theme-white" id="messages-wrap">
           <section id="messages" class="messages" aria-live="polite" aria-label="채팅 메시지"></section>
-          <button type="button" class="new-message-pill" id="new-message-pill" hidden>새 메시지 ↓</button>
+          <button type="button" class="new-message-pill" id="new-message-pill" hidden>새 메시지 <span class="ico-slot" data-icon="download" data-size="12" aria-hidden="true"></span></button>
         </div>
 
         <div class="composer-area">
-          <div id="emoticon-picker" class="emoticon-picker" hidden role="dialog" aria-label="이모티콘 선택">
+          <div id="emoticon-picker" class="emoticon-picker" hidden role="dialog" aria-label="스티커 선택">
             <div class="picker-head">
-              <div class="picker-tabs" id="picker-tabs" role="tablist" aria-label="이모티콘 분류"></div>
-              <button type="button" class="icon-btn small" id="picker-close" aria-label="이모티콘 창 닫기">✕</button>
+              <div class="picker-tabs" id="picker-tabs" role="tablist" aria-label="스티커 분류"></div>
+              <button type="button" class="icon-btn small" id="picker-close" aria-label="스티커 창 닫기">
+                <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+              </button>
             </div>
             <div class="picker-grid" id="picker-grid"></div>
             <div class="picker-foot">
-              <span class="picker-hint" id="picker-hint">눌러서 입력창에 추가 · 고른 이모티콘은 바로 보내기로 전송</span>
+              <span class="picker-hint" id="picker-hint">눌러서 입력창에 추가 · 고른 스티커는 바로 보내기로 전송</span>
               <button type="button" class="btn secondary small" id="picker-send-btn" disabled>바로 보내기</button>
             </div>
           </div>
 
           <div id="plus-menu" class="plus-menu" hidden role="menu" aria-label="채팅방 메뉴">
-            <button type="button" class="plus-menu-item" id="plus-image-btn" role="menuitem">🖼️ 사진 첨부 <span class="plus-menu-hint">3MB 이하</span></button>
-            <button type="button" class="plus-menu-item" id="plus-file-btn" role="menuitem">📎 파일 첨부 <span class="plus-menu-hint">2MB 이하</span></button>
+            <button type="button" class="plus-menu-item" id="plus-image-btn" role="menuitem"><span class="ico-slot" data-icon="image" data-size="16" aria-hidden="true"></span>사진 첨부 <span class="plus-menu-hint">3MB 이하</span></button>
+            <button type="button" class="plus-menu-item" id="plus-file-btn" role="menuitem"><span class="ico-slot" data-icon="paperclip" data-size="16" aria-hidden="true"></span>파일 첨부 <span class="plus-menu-hint">2MB 이하</span></button>
             <div class="plus-menu-sep" role="separator"></div>
-            <button type="button" class="plus-menu-item" id="plus-profile-btn" role="menuitem">👤 내 프로필 사진</button>
-            <button type="button" class="plus-menu-item" id="plus-info-btn" role="menuitem">ℹ️ 방 정보·참여자</button>
-            <button type="button" class="plus-menu-item" id="plus-code-btn" role="menuitem">🔑 팀 코드 복사</button>
-            <button type="button" class="plus-menu-item danger" id="plus-leave-btn" role="menuitem">🚪 채팅방 나가기</button>
+            <button type="button" class="plus-menu-item" id="plus-profile-btn" role="menuitem"><span class="ico-slot" data-icon="user" data-size="16" aria-hidden="true"></span>내 프로필 사진</button>
+            <button type="button" class="plus-menu-item" id="plus-info-btn" role="menuitem"><span class="ico-slot" data-icon="info" data-size="16" aria-hidden="true"></span>방 정보·참여자</button>
+            <button type="button" class="plus-menu-item" id="plus-code-btn" role="menuitem"><span class="ico-slot" data-icon="key" data-size="16" aria-hidden="true"></span>팀 코드 복사</button>
+            <button type="button" class="plus-menu-item danger" id="plus-leave-btn" role="menuitem"><span class="ico-slot" data-icon="leave" data-size="16" aria-hidden="true"></span>채팅방 나가기</button>
           </div>
 
           <div id="reply-preview" class="composer-banner reply-preview" hidden>
             <div class="composer-banner-text">
-              <span class="composer-banner-label">↩ 답장</span>
+              <span class="composer-banner-label"><span class="ico-slot" data-icon="reply" data-size="13" aria-hidden="true"></span> 답장</span>
               <strong id="reply-preview-author"></strong>
               <span class="composer-banner-summary" id="reply-preview-text"></span>
             </div>
-            <button type="button" class="icon-btn small" id="reply-cancel-btn" aria-label="답장 취소">✕</button>
+            <button type="button" class="icon-btn small" id="reply-cancel-btn" aria-label="답장 취소">
+              <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+            </button>
           </div>
 
           <div id="edit-preview" class="composer-banner edit-preview" hidden>
             <div class="composer-banner-text">
-              <span class="composer-banner-label">✏️ 메시지 수정 중</span>
+              <span class="composer-banner-label"><span class="ico-slot" data-icon="edit" data-size="13" aria-hidden="true"></span> 메시지 수정 중</span>
               <span class="composer-banner-summary" id="edit-preview-text"></span>
             </div>
-            <button type="button" class="icon-btn small" id="edit-cancel-btn" aria-label="수정 취소">✕</button>
+            <button type="button" class="icon-btn small" id="edit-cancel-btn" aria-label="수정 취소">
+              <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+            </button>
           </div>
 
           <div id="attach-preview" class="composer-banner attach-preview" hidden>
             <img id="attach-preview-img" class="attach-thumb" alt="" hidden />
             <div class="composer-banner-text">
-              <span class="composer-banner-label" id="attach-preview-kind">📷 사진</span>
+              <span class="composer-banner-label" id="attach-preview-kind">사진</span>
               <strong id="attach-preview-name"></strong>
               <span class="composer-banner-summary" id="attach-preview-size"></span>
             </div>
-            <button type="button" class="icon-btn small" id="attach-cancel-btn" aria-label="첨부 취소">✕</button>
+            <button type="button" class="icon-btn small" id="attach-cancel-btn" aria-label="첨부 취소">
+              <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+            </button>
           </div>
 
           <form id="composer" class="composer" autocomplete="off">
             <div class="composer-row">
-              <button type="button" class="icon-btn plus-btn" id="plus-btn" aria-label="더보기" aria-expanded="false" aria-controls="plus-menu" title="더보기">＋</button>
+              <button type="button" class="icon-btn plus-btn" id="plus-btn" aria-label="더보기" aria-expanded="false" aria-controls="plus-menu" title="더보기">
+                <span class="ico-slot" data-icon="plus" data-size="20" aria-hidden="true"></span>
+              </button>
               <div class="composer-inner">
                 <input
                   id="message-input"
@@ -307,9 +318,11 @@
                   enterkeyhint="send"
                   aria-label="메시지 입력"
                 />
-                <button type="button" class="icon-btn emoticon-btn" id="emoticon-btn" aria-label="이모티콘" aria-expanded="false" aria-controls="emoticon-picker" title="이모티콘">😊</button>
+                <button type="button" class="icon-btn emoticon-btn" id="emoticon-btn" aria-label="스티커" aria-expanded="false" aria-controls="emoticon-picker" title="스티커">
+                  <span class="ico-slot" data-icon="smile" data-size="20" aria-hidden="true"></span>
+                </button>
                 <button type="submit" class="send-btn" id="send-btn" aria-label="전송" title="전송">
-                  <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M3.2 11.3L20 4l-5.6 16.3-3.4-6.4-7.8-2.6zm8.5 3.1l2.5 4.5 3.3-10.2z"/></svg>
+                  <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
                 </button>
               </div>
             </div>
@@ -330,7 +343,9 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
       <div class="modal-head">
         <h2 id="create-modal-title">팀 채팅 만들기</h2>
-        <button type="button" class="icon-btn" id="create-close-btn" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="create-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
 
       <form id="create-form" class="modal-body" novalidate>
@@ -401,7 +416,9 @@
       </form>
 
       <div class="modal-body create-success" id="create-success" hidden>
-        <div class="success-icon" aria-hidden="true">🎉</div>
+        <div class="success-icon" aria-hidden="true">
+          <span class="ico-slot" data-icon="check" data-size="28"></span>
+        </div>
         <h3>팀 채팅이 만들어졌어요!</h3>
         <p class="success-room-name" id="success-room-name"></p>
         <p class="success-label">팀 코드</p>
@@ -423,7 +440,9 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
       <div class="modal-head">
         <h2 id="profile-modal-title">프로필 사진</h2>
-        <button type="button" class="icon-btn" id="profile-close-btn" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="profile-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="modal-body">
         <div class="profile-preview-row">
@@ -470,7 +489,9 @@
     <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="leave-modal-title">
       <div class="modal-head">
         <h2 id="leave-modal-title">팀 채팅방에서 나갈까요?</h2>
-        <button type="button" class="icon-btn" id="leave-cancel-x" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="leave-cancel-x" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="modal-body">
         <p class="leave-warning">나가면 이 방의 대화 내용은 보이지 않게 되고, 다시 들어오려면 6자리 팀 코드를 입력해야 해요.</p>
@@ -487,7 +508,9 @@
     <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
       <div class="modal-head">
         <h2 id="auth-modal-title">로그인</h2>
-        <button type="button" class="icon-btn" id="auth-close-btn" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="auth-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="modal-body">
         <div class="auth-tabs" role="tablist" aria-label="로그인 또는 회원가입">
@@ -528,7 +551,9 @@
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
       <div class="modal-head">
         <h2 id="admin-modal-title">관리자 모드</h2>
-        <button type="button" class="icon-btn" id="admin-close-btn" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="admin-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="auth-tabs admin-tabs" role="tablist" aria-label="관리자 패널 구역">
         <button type="button" class="auth-tab active" id="admin-tab-overview" role="tab" aria-selected="true">운영</button>
@@ -578,23 +603,25 @@
   <!-- ============================== 메시지 메뉴 ============================== -->
   <div id="msg-menu" class="msg-menu" hidden role="menu" aria-label="메시지 메뉴">
     <div class="msg-menu-reactions" id="msg-menu-reactions" role="group" aria-label="공감 표시하기">
-      <button type="button" class="reaction-pick" data-emoji="❤️" aria-label="하트 공감">❤️</button>
-      <button type="button" class="reaction-pick" data-emoji="👍" aria-label="따봉 공감">👍</button>
-      <button type="button" class="reaction-pick" data-emoji="😂" aria-label="웃김 공감">😂</button>
-      <button type="button" class="reaction-pick" data-emoji="😮" aria-label="놀람 공감">😮</button>
-      <button type="button" class="reaction-pick" data-emoji="😢" aria-label="슬픔 공감">😢</button>
-      <button type="button" class="reaction-pick" data-emoji="👏" aria-label="박수 공감">👏</button>
+      <button type="button" class="reaction-pick" data-emoji="heart" aria-label="하트 공감" title="하트"></button>
+      <button type="button" class="reaction-pick" data-emoji="like" aria-label="좋아요 공감" title="좋아요"></button>
+      <button type="button" class="reaction-pick" data-emoji="laugh" aria-label="웃음 공감" title="웃음"></button>
+      <button type="button" class="reaction-pick" data-emoji="wow" aria-label="놀람 공감" title="놀람"></button>
+      <button type="button" class="reaction-pick" data-emoji="sad" aria-label="슬픔 공감" title="슬픔"></button>
+      <button type="button" class="reaction-pick" data-emoji="check" aria-label="체크 공감" title="체크"></button>
     </div>
-    <button type="button" class="msg-menu-item" id="msg-menu-reply" role="menuitem">↩ 답장</button>
-    <button type="button" class="msg-menu-item" id="msg-menu-copy" role="menuitem">📋 복사</button>
-    <button type="button" class="msg-menu-item" id="msg-menu-edit" role="menuitem">✏️ 수정</button>
-    <button type="button" class="msg-menu-item danger" id="msg-menu-delete" role="menuitem">🗑️ 삭제</button>
-    <button type="button" class="msg-menu-item danger" id="msg-menu-admin-delete" role="menuitem" hidden>🛡️ 관리자 삭제</button>
+    <button type="button" class="msg-menu-item" id="msg-menu-reply" role="menuitem"><span class="ico-slot" data-icon="reply" data-size="15" aria-hidden="true"></span> 답장</button>
+    <button type="button" class="msg-menu-item" id="msg-menu-copy" role="menuitem"><span class="ico-slot" data-icon="copy" data-size="15" aria-hidden="true"></span> 복사</button>
+    <button type="button" class="msg-menu-item" id="msg-menu-edit" role="menuitem"><span class="ico-slot" data-icon="edit" data-size="15" aria-hidden="true"></span> 수정</button>
+    <button type="button" class="msg-menu-item danger" id="msg-menu-delete" role="menuitem"><span class="ico-slot" data-icon="trash" data-size="15" aria-hidden="true"></span> 삭제</button>
+    <button type="button" class="msg-menu-item danger" id="msg-menu-admin-delete" role="menuitem" hidden><span class="ico-slot" data-icon="shield" data-size="15" aria-hidden="true"></span> 관리자 삭제</button>
   </div>
 
   <!-- ============================== 사진 크게 보기 ============================== -->
   <div id="lightbox" class="lightbox-backdrop" hidden role="dialog" aria-modal="true" aria-label="사진 크게 보기">
-    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="닫기">✕</button>
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="닫기">
+      <span class="ico-slot" data-icon="close" data-size="20" aria-hidden="true"></span>
+    </button>
     <img id="lightbox-img" alt="첨부 사진" />
     <a id="lightbox-download" class="btn secondary small lightbox-download" target="_blank" rel="noopener" download>원본 다운로드</a>
   </div>
@@ -604,7 +631,9 @@
     <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="team-code-modal-title">
       <div class="modal-head">
         <h2 id="team-code-modal-title">팀 코드로 입장</h2>
-        <button type="button" class="icon-btn" id="team-code-close-btn" aria-label="닫기">✕</button>
+        <button type="button" class="icon-btn" id="team-code-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="modal-body">
         <p class="leave-warning" id="team-code-modal-hint">6자리 팀 코드를 입력하면 팀 채팅방에 입장해요.</p>
@@ -634,6 +663,7 @@
     </div>
   </div>
 
+  <script src="/icons.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -29,10 +29,11 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
-const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '👏'];
+// Reaction keys rendered as hand-drawn SVG icons on the client (no unicode emoji).
+const REACTION_EMOJIS = ['heart', 'like', 'laugh', 'wow', 'sad', 'check'];
 const MAX_REPLY_SUMMARY_LENGTH = 120;
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 사진 첨부 최대 3MB
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 일반 파일 첨부 최대 2MB
@@ -113,6 +114,7 @@ function createRoom({
     messageCount: 0,
     seqCounter: 0, // room-local fallback counter when Postgres is not configured
     reads: new Map(), // userId -> lastReadSeq (memory mode)
+    members: new Set(), // persistent (account) member ids: acct:<username>
     createdAt: new Date().toISOString()
   };
 }
@@ -659,6 +661,57 @@ async function saveReadState(room, userId, seq) {
       reportDbError('saveReadState', err);
     }
   }
+}
+
+// Who has actually read up to which seq in this room.
+//
+// The audience is made of:
+//   - logged-in account members (account_rooms for team rooms, plus any acct: rows
+//     in room_reads) — being a member does NOT mean they read; their stored
+//     last_read_seq only moves when they actually enter the room and send `read`.
+//   - sockets currently inside the room (connected right now).
+// Guests who already disconnected are not counted as members because their id is
+// per-connection; they count again as soon as they re-enter.
+async function roomReadStates(room) {
+  const map = new Map();
+  if (db.pool) {
+    try {
+      const res = await dbQuery('SELECT user_id, last_read_seq FROM room_reads WHERE room_code = $1', [room.key]);
+      for (const row of res.rows) {
+        if (String(row.user_id).startsWith('acct:')) map.set(row.user_id, Number(row.last_read_seq) || 0);
+      }
+    } catch (err) {
+      reportDbError('roomReadStates reads', err);
+    }
+    if (!room.isFree) {
+      try {
+        const res = await dbQuery('SELECT username FROM account_rooms WHERE room_code = $1', [room.key]);
+        for (const row of res.rows) {
+          const id = `acct:${row.username}`;
+          if (!map.has(id)) map.set(id, 0);
+        }
+      } catch (err) {
+        reportDbError('roomReadStates members', err);
+      }
+    }
+  }
+  for (const id of room.members) {
+    if (!map.has(id)) map.set(id, 0);
+  }
+  for (const [uid, seq] of room.reads) {
+    if (!String(uid).startsWith('acct:')) continue;
+    map.set(uid, Math.max(map.get(uid) || 0, Number(seq) || 0));
+  }
+  // Live sockets inside the room always override with their in-memory seq.
+  for (const c of room.clients) {
+    map.set(c.id, Math.max(map.get(c.id) || 0, Number(c.lastReadSeq) || 0));
+  }
+  return map;
+}
+
+async function roomReadsPayload(room) {
+  const map = await roomReadStates(room);
+  return Array.from(map, ([userId, lastReadSeq]) => ({ userId, lastReadSeq }));
 }
 
 async function pingDatabase(timeoutMs = 4000) {
@@ -2019,11 +2072,16 @@ function buildReplySummary(room, replyId) {
 }
 
 function broadcastPresence(room) {
-  broadcast(room, {
-    type: 'presence',
-    count: room.clients.size,
-    participants: participantsList(room)
-  });
+  const send = async () => {
+    const reads = await roomReadsPayload(room);
+    broadcast(room, {
+      type: 'presence',
+      count: room.clients.size,
+      participants: participantsList(room),
+      reads
+    });
+  };
+  return send().catch((err) => reportDbError('broadcastPresence', err));
 }
 
 function makeSystemMessage(text) {
@@ -2152,6 +2210,8 @@ async function handleJoin(client, msg) {
     if (!room.isFree && account) {
       await addAccountRoom(account.username, room.code);
     }
+    // Only logged-in accounts are persistent room members (read state survives re-entry).
+    if (account) room.members.add(client.id);
 
     safeSend(client.ws, {
       type: 'joined',
@@ -2167,6 +2227,7 @@ async function handleJoin(client, msg) {
       history: room.history.slice(-MAX_HISTORY),
       count: room.clients.size,
       participants: participantsList(room),
+      reads: await roomReadsPayload(room),
       serverTime: new Date().toISOString()
     });
 
@@ -2363,9 +2424,12 @@ async function handleRead(client, msg) {
   if (!client.joined) return;
   const room = rooms.get(client.roomKey);
   if (!room) return;
-  const seq = Number(msg.seq);
-  if (!Number.isFinite(seq) || seq <= 0) return;
-  if (seq <= (client.lastReadSeq || 0)) return;
+  const requested = Number(msg.seq);
+  if (!Number.isFinite(requested) || requested <= 0) return;
+  // A read receipt can only cover messages that actually exist in the room.
+  const maxSeq = room.history.reduce((max, m) => Math.max(max, Number(m.seq) || 0), 0);
+  const seq = Math.min(Math.floor(requested), maxSeq);
+  if (seq <= 0 || seq <= (client.lastReadSeq || 0)) return;
   client.lastReadSeq = seq;
   await saveReadState(room, client.id, seq);
   broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: seq });
@@ -2380,6 +2444,15 @@ async function handleLeaveRoom(client) {
   const room = rooms.get(client.roomKey);
   if (room && !room.isFree && client.account) {
     await removeAccountRoom(client.account.username, room.code);
+  }
+  if (room && client.account) {
+    // Explicit leave: the account is no longer an audience member of this room.
+    room.members.delete(client.id);
+    room.reads.delete(client.id);
+    if (db.pool) {
+      try { await dbQuery('DELETE FROM room_reads WHERE room_code = $1 AND user_id = $2', [room.key, client.id]); }
+      catch (err) { reportDbError('leave-room read state', err); }
+    }
   }
   safeSend(client.ws, { type: 'room-left', room: room ? room.key : null });
   leaveRoom(client);

@@ -1,7 +1,7 @@
 {
   "name": "render-web-server",
-  "version": "3.0.0",
-  "description": "Real-time chat website (수다방 v3.0) — night-sky dark glass, free chat + code-based team rooms that stay in your chat list until you leave, reply/reaction/copy/edit/delete, photo & file attachments, read receipts, accounts (scrypt), admin mode, persisted in Neon Postgres (Node.js + Express + ws + pg) for Render",
+  "version": "3.1.0",
+  "description": "Real-time chat website (수다방 v3.1) — flat square app style, hand-drawn SVG icons/avatars/reactions/stickers, settings theme & chat backgrounds, free chat + code-based team rooms, reply/reaction/copy/edit/delete, photo & file attachments, exact read receipts (only when actually inside the room), accounts (scrypt), admin mode, persisted in Neon Postgres (Node.js + Express + ws + pg) for Render",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -166,7 +166,6 @@
     chatPlaceholder: $('chat-placeholder'),
     chatRoomIcon: $('chat-room-icon'),
     chatRoomSubtitle: $('chat-room-subtitle'),
-    darkToggle: $('dark-mode-toggle'),
     navChat: $('nav-chat'),
     navFriends: $('nav-friends'),
     navSettings: $('nav-settings'),
@@ -244,8 +243,28 @@
     lightbox: $('lightbox'),
     lightboxImg: $('lightbox-img'),
     lightboxClose: $('lightbox-close'),
-    lightboxDownload: $('lightbox-download')
+    lightboxDownload: $('lightbox-download'),
+
+    // v3.1: settings theme / chat background
+    themeOptionLight: $('theme-option-light'),
+    themeOptionDark: $('theme-option-dark'),
+    chatBgGrid: $('chat-bg-grid')
   };
+
+  // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
+  function hydrateIcons(root) {
+    const scope = root || document;
+    const slots = scope.querySelectorAll('[data-icon]');
+    for (const slot of slots) {
+      const name = slot.dataset.icon;
+      const size = Number(slot.dataset.size) || 18;
+      if (window.SUDA && typeof window.SUDA.icon === 'function') {
+        slot.innerHTML = window.SUDA.icon(name, size);
+      }
+      slot.removeAttribute('data-icon');
+    }
+  }
+  hydrateIcons(document);
 
   // -------------------------------------------------------------------------
   // Static metadata (mirrored on the server for validation)
@@ -269,73 +288,49 @@
     'theme-dots', 'theme-grid', 'theme-color', 'theme-image', 'theme-dark-mode'
   ];
 
+  // 12 hand-drawn SVG avatar presets (no unicode emoji).
   const AVATAR_PRESETS = [
-    { id: 'cat', emoji: '🐱', bg: '#FEF3C7' },
-    { id: 'dog', emoji: '🐶', bg: '#FDE7CF' },
-    { id: 'fox', emoji: '🦊', bg: '#FDE2D2' },
-    { id: 'bear', emoji: '🐻', bg: '#E9DCCF' },
-    { id: 'rabbit', emoji: '🐰', bg: '#FCE7F3' },
-    { id: 'panda', emoji: '🐼', bg: '#E5E7EB' },
-    { id: 'lion', emoji: '🦁', bg: '#FEF0C7' },
-    { id: 'frog', emoji: '🐸', bg: '#DCFCE7' },
-    { id: 'star', emoji: '⭐', bg: '#FEF9C3' },
-    { id: 'coffee', emoji: '☕', bg: '#F1E4D8' },
-    { id: 'game', emoji: '🎮', bg: '#DBEAFE' },
-    { id: 'book', emoji: '📚', bg: '#E0E7FF' }
+    { id: 'cat', label: '고양이', bg: '#FEF3C7' },
+    { id: 'dog', label: '강아지', bg: '#FDE7CF' },
+    { id: 'fox', label: '여우', bg: '#FDE2D2' },
+    { id: 'bear', label: '곰', bg: '#E9DCCF' },
+    { id: 'rabbit', label: '토끼', bg: '#FCE7F3' },
+    { id: 'panda', label: '판다', bg: '#E5E7EB' },
+    { id: 'lion', label: '사자', bg: '#FEF0C7' },
+    { id: 'frog', label: '개구리', bg: '#DCFCE7' },
+    { id: 'star', label: '별', bg: '#FEF9C3' },
+    { id: 'coffee', label: '커피', bg: '#F1E4D8' },
+    { id: 'game', label: '게임', bg: '#DBEAFE' },
+    { id: 'book', label: '책', bg: '#E0E7FF' }
   ];
+
+  // Personal chat backgrounds available in Settings (stored in localStorage).
+  const CHAT_BG_PRESETS = [
+    { id: 'plain', label: '기본 단색', swatch: '#ffffff' },
+    { id: 'cool-gray', label: '쿨 그레이', swatch: '#e9edf2' },
+    { id: 'olive-tint', label: '올리브 틴트', swatch: '#eef1e4' },
+    { id: 'deep-navy', label: '딥 네이비', swatch: '#182233' },
+    {
+      id: 'midnight-grid',
+      label: '미드나잇 그리드',
+      swatch: 'linear-gradient(#1d2739 1px, transparent 1px), linear-gradient(90deg, #1d2739 1px, transparent 1px), #111827',
+      size: '20px 20px, 20px 20px, auto'
+    },
+    { id: 'night-sky', label: '밤하늘 야경', swatch: 'url("/night-sky.jpg")', size: 'cover' }
+  ];
+  const CHAT_BG_KEY = 'sudabang-chat-bg';
 
   const AVATAR_COLORS = [
     '#3B82F6', '#F59E0B', '#10B981', '#EC4899', '#8B5CF6',
     '#EF4444', '#0EA5E9', '#F97316', '#14B8A6', '#6366F1'
   ];
 
-  const EMOTICON_CATEGORIES = [
-    {
-      id: 'face',
-      label: '표정',
-      type: 'emoji',
-      items: [
-        '😀', '😄', '😁', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤔',
-        '😅', '🥲', '😭', '😡', '😱', '🙄', '😴', '🤗', '🤭', '😏',
-        '🥳', '😳', '😬', '😇', '🫠', '😌', '🧐', '🥺', '😤', '🤯'
-      ]
-    },
-    {
-      id: 'gesture',
-      label: '손짓·반응',
-      type: 'emoji',
-      items: [
-        '👍', '👎', '👏', '🙌', '🙏', '🤝', '💪', '✌️', '👌', '👋',
-        '🫶', '🤟', '👀', '🫡', '🙇', '🙋', '🙆', '🤦', '🤷', '💯',
-        '🔥', '🎉', '🎊', '✨', '⭐', '🌟', '💬', '💡', '⏰', '☕'
-      ]
-    },
-    {
-      id: 'symbol',
-      label: '하트·기호',
-      type: 'emoji',
-      items: [
-        '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💖', '💘',
-        '💕', '✅', '❌', '⭕', '❗', '❓', '💤', '🎵', '🎶', '🍀',
-        '🌈', '☀️', '🌙', '🍕', '🍰', '🍜', '⚽', '🏀', '🎂', '🎁'
-      ]
-    },
-    {
-      id: 'kaomoji',
-      label: '카오모지',
-      type: 'kaomoji',
-      items: [
-        '(｡•̀ᴗ-)✧', '(๑˃̵ᴗ˂̵)و', '(≧▽≦)', '(⁄ ⁄•⁄ω⁄•⁄ ⁄)', '(╥﹏╥)',
-        '(＾▽＾)/', '(•̀ᴗ•́)و', '(¬‿¬)', '(￣▽￣)ノ', '(｡>﹏<｡)',
-        '(o^^o)', '(・ω・)ノ', '(๑•̀ㅂ•́)و✧', '(づ｡◕‿‿◕｡)づ', '(｡･д･)ﾉ',
-        '(〃ω〃)', '(￣ー￣)', '(๑╹◡╹)ﾉ', '(╯°□°)╯︵ ┻━┻', '¯\\_(ツ)_/¯',
-        '(´・ω・`)', '(´｡• ᵕ •｡`)', '♡( ◡‿◡ )'
-      ]
-    }
-  ];
+  // Sticker picker categories come from the hand-drawn SVG library (icons.js).
+  const EMOTICON_CATEGORIES = window.SUDA ? window.SUDA.stickerCategories() : [];
 
   const TOAST_MS = 2400;
-  const REACTION_ORDER = ['❤️', '👍', '😂', '😮', '😢', '👏'];
+  const REACTION_ORDER = window.SUDA ? window.SUDA.reactionKeys : ['heart', 'like', 'laugh', 'wow', 'sad', 'check'];
+  const REACTION_LABELS = window.SUDA ? Object.fromEntries(Object.entries(window.SUDA.REACTIONS).map(([k, v]) => [k, v.label])) : {};
   const MAX_MESSAGE_LENGTH = 500;
   const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
   const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -380,10 +375,12 @@
     knownPeople: new Map(), // id -> { id, nickname, avatar } (people met this session)
     onlineIds: new Set(),
     chatSearch: '',
-    dark: true,
+    dark: false,
+    chatBg: 'default', // 'default' = room wallpaper, otherwise a CHAT_BG_PRESETS id
     // v3
     messages: new Map(), // message id -> message
     readState: new Map(), // userId -> lastReadSeq
+    readers: new Map(), // room audience (members + live sockets) -> lastReadSeq, from server `reads`
     participants: [],
     replyTarget: null,
     editing: null,
@@ -498,28 +495,84 @@
   }
 
   // -------------------------------------------------------------------------
-  // Theme (라이트 글래스 ↔ 다크 글래스) — saved in localStorage
+  // Theme (라이트 ↔ 다크) — 설정 탭에서 전환, localStorage 저장
   // -------------------------------------------------------------------------
   const THEME_KEY = 'sudabang-theme';
 
   function applyDarkMode(dark, persist) {
     state.dark = Boolean(dark);
     document.documentElement.classList.toggle('dark', state.dark);
-    if (els.darkToggle) {
-      els.darkToggle.setAttribute('aria-checked', state.dark ? 'true' : 'false');
-      els.darkToggle.title = state.dark ? '라이트 모드로 전환' : '다크 모드로 전환';
+    for (const btn of [els.themeOptionLight, els.themeOptionDark]) {
+      if (!btn) continue;
+      const isActive = (btn.dataset.theme === 'dark') === state.dark;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
     }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', state.dark ? '#0b0f24' : '#3b3a86');
+    if (meta) meta.setAttribute('content', state.dark ? '#1a1d21' : '#ffffff');
     if (persist) {
       try { localStorage.setItem(THEME_KEY, state.dark ? 'dark' : 'light'); } catch (_) {}
     }
   }
 
   function initTheme() {
-    let dark = true;
-    try { dark = localStorage.getItem(THEME_KEY) !== 'light'; } catch (_) { /* default dark */ }
+    let dark = false;
+    try { dark = localStorage.getItem(THEME_KEY) === 'dark'; } catch (_) { /* default light */ }
     applyDarkMode(dark, false);
+  }
+
+  // -------------------------------------------------------------------------
+  // Personal chat background (설정 → 채팅 배경) — localStorage 저장
+  // -------------------------------------------------------------------------
+  function buildChatBgGrid() {
+    if (!els.chatBgGrid) return;
+    els.chatBgGrid.textContent = '';
+    for (const preset of CHAT_BG_PRESETS) {
+      const selected = state.chatBg === preset.id;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'chat-bg-tile' + (selected ? ' selected' : '');
+      tile.id = `chat-bg-${preset.id}`;
+      tile.dataset.bg = preset.id;
+      tile.setAttribute('role', 'radio');
+      tile.setAttribute('aria-checked', selected ? 'true' : 'false');
+      tile.setAttribute('aria-label', `채팅 배경 ${preset.label}`);
+      const sw = document.createElement('span');
+      sw.className = 'chat-bg-swatch';
+      sw.style.background = preset.swatch;
+      if (preset.size) sw.style.backgroundSize = preset.size;
+      const label = document.createElement('span');
+      label.className = 'chat-bg-label';
+      label.textContent = preset.label;
+      tile.appendChild(sw);
+      tile.appendChild(label);
+      tile.addEventListener('click', () => applyChatBg(preset.id, true));
+      els.chatBgGrid.appendChild(tile);
+    }
+  }
+
+  function applyChatBg(id, persist) {
+    const known = CHAT_BG_PRESETS.some((p) => p.id === id);
+    state.chatBg = known ? id : 'default';
+    if (persist) {
+      try {
+        if (state.chatBg === 'default') localStorage.removeItem(CHAT_BG_KEY);
+        else localStorage.setItem(CHAT_BG_KEY, state.chatBg);
+      } catch (_) { /* storage unavailable */ }
+    }
+    if (els.messagesWrap) {
+      for (const preset of CHAT_BG_PRESETS) els.messagesWrap.classList.remove(`chat-bg-${preset.id}`);
+      if (state.chatBg !== 'default') els.messagesWrap.classList.add(`chat-bg-${state.chatBg}`);
+    }
+    buildChatBgGrid();
+  }
+
+  function initChatBg() {
+    let saved = 'default';
+    try { saved = localStorage.getItem(CHAT_BG_KEY) || 'default'; } catch (_) { /* default */ }
+    if (!CHAT_BG_PRESETS.some((p) => p.id === saved)) saved = 'default';
+    state.chatBg = saved;
+    applyChatBg(state.chatBg, false);
   }
 
   // -------------------------------------------------------------------------
@@ -690,7 +743,8 @@
       const av = document.createElement('span');
       av.className = 'room-item-avatar' + (isFree ? '' : ' team');
       av.setAttribute('aria-hidden', 'true');
-      av.textContent = isFree ? '💬' : initialOf(room.name || '팀');
+      if (isFree) av.innerHTML = window.SUDA ? window.SUDA.icon('room', 20) : '';
+      else av.textContent = initialOf(room.name || '팀');
 
       const body = document.createElement('span');
       body.className = 'room-item-body';
@@ -707,7 +761,7 @@
       const preview = document.createElement('span');
       preview.className = 'room-item-preview';
       preview.textContent = entry.lastMessage && entry.lastMessage.text
-        ? entry.lastMessage.text
+        ? textToPlain(entry.lastMessage.text)
         : (room.description || (isFree ? '누구나 바로 들어와 실시간으로 이야기해요' : '팀 채팅방'));
       body.appendChild(top);
       body.appendChild(preview);
@@ -870,7 +924,7 @@
     if (avatar && avatar.type === 'preset') {
       const preset = AVATAR_PRESETS.find((p) => p.id === avatar.id);
       if (preset) {
-        node.textContent = preset.emoji;
+        node.innerHTML = window.SUDA ? window.SUDA.avatarSvg(preset.id, 44) : '';
         node.style.background = preset.bg;
         if (name) node.title = String(name);
         return;
@@ -1550,11 +1604,11 @@
       tile.className = 'avatar-tile' + (selected ? ' selected' : '');
       tile.setAttribute('role', 'radio');
       tile.setAttribute('aria-checked', selected ? 'true' : 'false');
-      tile.setAttribute('aria-label', `기본 아바타 ${preset.id}`);
-      tile.title = preset.emoji;
+      tile.setAttribute('aria-label', `기본 아바타 ${preset.label}`);
+      tile.title = preset.label;
       const av = document.createElement('span');
       av.className = 'avatar';
-      fillAvatar(av, { type: 'preset', id: preset.id }, preset.emoji, preset.id);
+      fillAvatar(av, { type: 'preset', id: preset.id }, preset.label, preset.id);
       tile.appendChild(av);
       tile.addEventListener('click', () => {
         state.profileDraft = { type: 'preset', id: preset.id };
@@ -1798,7 +1852,7 @@
     wrap.className = 'empty-state';
     const emoji = document.createElement('span');
     emoji.className = 'empty-emoji';
-    emoji.textContent = '👋';
+    emoji.innerHTML = window.SUDA ? window.SUDA.icon('chat', 34) : '';
     const p = document.createElement('p');
     p.textContent = room && room.isFree
       ? '아직 메시지가 없어요.\n첫 번째 인사를 건네 보세요!'
@@ -1814,6 +1868,8 @@
   function applyWallpaper(wp) {
     const el = els.messagesWrap;
     el.classList.remove(...WALLPAPER_CLASSES);
+    for (const preset of CHAT_BG_PRESETS) el.classList.remove(`chat-bg-${preset.id}`);
+    if (state.chatBg !== 'default') el.classList.add(`chat-bg-${state.chatBg}`);
     el.style.removeProperty('--custom-bg');
     el.style.removeProperty('--custom-image');
 
@@ -1849,7 +1905,8 @@
     document.title = `${r.name} · 수다방`;
 
     if (els.chatRoomIcon) {
-      els.chatRoomIcon.textContent = r.isFree ? '💬' : initialOf(r.name);
+      if (r.isFree) els.chatRoomIcon.innerHTML = window.SUDA ? window.SUDA.icon('room', 19) : '';
+      else els.chatRoomIcon.textContent = initialOf(r.name);
       els.chatRoomIcon.classList.toggle('free', Boolean(r.isFree));
     }
     if (els.chatRoomSubtitle) {
@@ -1922,6 +1979,14 @@
       const seq = Number(p.lastReadSeq) || 0;
       state.readState.set(p.id, Math.max(state.readState.get(p.id) || 0, seq));
     }
+    if (Array.isArray(payload.reads)) {
+      // The server's `reads` list is authoritative for who is in the audience now.
+      const next = new Map();
+      for (const r of payload.reads) {
+        if (r && r.userId) next.set(r.userId, Number(r.lastReadSeq) || 0);
+      }
+      state.readers = next;
+    }
     rememberPeople(list);
     if (state.navTab === 'friends') renderFriends();
     els.participantsList.textContent = '';
@@ -1944,15 +2009,36 @@
   // -------------------------------------------------------------------------
   // Rendering messages
   // -------------------------------------------------------------------------
-  function isEmojiOnly(text) {
-    try {
-      const cleaned = String(text || '').replace(/\s/g, '');
-      if (!cleaned) return false;
-      if (/[A-Za-z0-9#*]/.test(cleaned)) return false;
-      if (Array.from(cleaned).length > 12) return false;
-      return /^[\p{Emoji}\p{Emoji_Component}\p{Emoji_Modifier}\p{Emoji_Presentation}\u200d\ufe0f]+$/u.test(cleaned);
-    } catch (_) {
-      return false;
+  function isStickerOnly(text) {
+    const m = STICKER_ONLY_RE.exec(String(text || '').trim());
+    return Boolean(m && stickerById(m[1]));
+  }
+
+  // Render message text with inline SVG stickers in place of [[sticker:id]] tokens.
+  function renderTextWithStickers(container, text) {
+    const raw = String(text || '');
+    let last = 0;
+    let match;
+    STICKER_TOKEN_RE.lastIndex = 0;
+    while ((match = STICKER_TOKEN_RE.exec(raw))) {
+      if (match.index > last) {
+        const span = document.createElement('span');
+        span.textContent = raw.slice(last, match.index);
+        container.appendChild(span);
+      }
+      const st = stickerById(match[1]);
+      if (st && window.SUDA) {
+        const wrap = document.createElement('span');
+        wrap.className = 'sticker-inline';
+        wrap.innerHTML = window.SUDA.stickerSvg(match[1], 30);
+        container.appendChild(wrap);
+      }
+      last = match.index + match[0].length;
+    }
+    if (last < raw.length) {
+      const span = document.createElement('span');
+      span.textContent = raw.slice(last);
+      container.appendChild(span);
     }
   }
 
@@ -2002,10 +2088,29 @@
     return `${(size / 1024 / 1024).toFixed(2)}MB`;
   }
 
+  // Sticker tokens are stored in message text as [[sticker:id]].
+  const STICKER_TOKEN_RE = /\[\[sticker:([a-z0-9_-]+)\]\]/g;
+  const STICKER_ONLY_RE = /^\[\[sticker:([a-z0-9_-]+)\]\]$/;
+
+  function stickerById(id) {
+    return window.SUDA && window.SUDA.STICKERS ? window.SUDA.STICKERS[id] : null;
+  }
+
+  function stickerToken(id) {
+    return `[[sticker:${id}]]`;
+  }
+
+  function textToPlain(text) {
+    return String(text || '').replace(STICKER_TOKEN_RE, (m, id) => {
+      const st = stickerById(id);
+      return st ? `[스티커] ${st.label}` : '';
+    });
+  }
+
   function messagePreviewText(msg) {
     if (!msg) return '';
-    if (msg.text) return msg.text;
-    if (msg.attachment) return msg.attachment.kind === 'image' ? '📷 사진' : `📎 ${msg.attachment.name || '파일'}`;
+    if (msg.text) return textToPlain(msg.text);
+    if (msg.attachment) return msg.attachment.kind === 'image' ? '사진' : `파일: ${msg.attachment.name || '파일'}`;
     return '';
   }
 
@@ -2020,7 +2125,8 @@
 
   function renderBubbleContent(bubble, msg) {
     bubble.textContent = '';
-    bubble.classList.toggle('emoji-only', !msg.attachment && isEmojiOnly(msg.text));
+    const stickerOnly = !msg.attachment && isStickerOnly(msg.text);
+    bubble.classList.toggle('emoji-only', stickerOnly);
 
     if (msg.reply_to) {
       const quote = document.createElement('button');
@@ -2030,7 +2136,7 @@
       const author = document.createElement('strong');
       author.textContent = `${msg.reply_to.nickname || '익명'}님에게 답장`;
       const summary = document.createElement('span');
-      summary.textContent = msg.reply_to.text || '';
+      summary.textContent = textToPlain(msg.reply_to.text || '');
       quote.appendChild(author);
       quote.appendChild(summary);
       quote.addEventListener('click', (event) => {
@@ -2068,7 +2174,7 @@
         link.addEventListener('click', (event) => event.stopPropagation());
         const icon = document.createElement('span');
         icon.className = 'msg-file-icon';
-        icon.textContent = '📎';
+        icon.innerHTML = window.SUDA ? window.SUDA.icon('paperclip', 16) : '';
         const info = document.createElement('span');
         info.className = 'msg-file-info';
         const nameEl = document.createElement('span');
@@ -2092,7 +2198,12 @@
     if (msg.text) {
       const textEl = document.createElement('span');
       textEl.className = 'msg-text';
-      textEl.textContent = msg.text;
+      if (stickerOnly) {
+        const m = STICKER_ONLY_RE.exec(msg.text.trim());
+        textEl.innerHTML = window.SUDA ? window.SUDA.stickerSvg(m[1], 88) : '';
+      } else {
+        renderTextWithStickers(textEl, msg.text);
+      }
       bubble.appendChild(textEl);
     }
 
@@ -2121,10 +2232,13 @@
       btn.className = 'reaction-badge' + (me && users.includes(me) ? ' mine' : '');
       btn.dataset.emoji = emoji;
       btn.dataset.messageId = msg.id;
-      btn.setAttribute('aria-label', `${emoji} 공감 ${users.length}명`);
+      const label = REACTION_LABELS[emoji] || '공감';
+      btn.setAttribute('aria-label', `${label} 공감 ${users.length}명`);
       btn.title = '공감 추가/취소';
       const e = document.createElement('span');
-      e.textContent = emoji;
+      e.className = 'reaction-icon';
+      e.innerHTML = window.SUDA ? window.SUDA.reactionSvg(emoji, 16) : '';
+      if (!e.innerHTML) e.textContent = label;
       const c = document.createElement('span');
       c.className = 'reaction-count';
       c.textContent = String(users.length);
@@ -2155,28 +2269,45 @@
     renderReactions(box, msg);
   }
 
+  // Read receipts only count what the server reports in `reads` (room members +
+  // sockets actually inside the room). Being logged in or on the home screen is
+  // not enough — a member's lastReadSeq moves only when they really enter the room.
+  // If nobody else is in the audience yet, the message stays unconfirmed ("1").
   function updateReadIndicators() {
     const rows = els.messages.querySelectorAll('.msg-row');
+    const audience = new Map(state.readers);
+    for (const p of state.participants) {
+      if (!p || !p.id) continue;
+      const seq = Number(p.lastReadSeq) || 0;
+      audience.set(p.id, Math.max(audience.get(p.id) || 0, seq));
+    }
     for (const row of rows) {
       const msg = state.messages.get(row.dataset.messageId);
       const readEl = row.querySelector('.msg-read');
       if (!msg || !readEl) continue;
       const seq = Number(msg.seq) || 0;
       let unread = 0;
-      for (const p of state.participants) {
-        if (!p || !p.id) continue;
-        if (p.id === msg.senderId) continue;
-        const readSeq = state.readState.has(p.id) ? state.readState.get(p.id) : (Number(p.lastReadSeq) || 0);
-        if (readSeq < seq) unread += 1;
+      let others = 0;
+      for (const [uid, readSeq] of audience) {
+        if (uid === msg.senderId) continue;
+        others += 1;
+        if ((Number(readSeq) || 0) < seq) unread += 1;
+      }
+      if (others === 0) {
+        // 아직 이 방을 실제로 열어본 다른 사람이 없음 — 미확인 상태
+        unread = 1;
+        readEl.title = '아직 확인한 사람이 없어요';
+      } else if (unread > 0) {
+        readEl.title = `${unread}명이 아직 읽지 않았어요`;
+      } else {
+        readEl.title = '상대가 이 방에 들어가 읽었어요';
       }
       if (unread > 0) {
         readEl.textContent = String(unread);
         readEl.classList.add('unread');
-        readEl.title = `${unread}명이 아직 읽지 않았어요`;
       } else {
         readEl.textContent = '읽음';
         readEl.classList.remove('unread');
-        readEl.title = '모두 읽었어요';
       }
     }
   }
@@ -2212,6 +2343,9 @@
 
   function maybeSendRead(force) {
     if (!state.joined || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    // Only a visible room screen counts as "actually in the room".
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (!els.chatView || els.chatView.hidden) return;
     if (!force && !isNearBottom()) return;
     let maxSeq = 0;
     for (const msg of state.messages.values()) {
@@ -2378,15 +2512,15 @@
 
     const cat = EMOTICON_CATEGORIES[state.pickerCategory];
     els.pickerGrid.textContent = '';
-    els.pickerGrid.classList.toggle('kaomoji', cat.type === 'kaomoji');
     for (const item of cat.items) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'picker-item';
-      btn.textContent = item;
-      btn.title = item;
-      btn.setAttribute('aria-label', item);
-      btn.addEventListener('click', () => insertEmoticon(item));
+      btn.dataset.sticker = item.id;
+      btn.innerHTML = item.svg;
+      btn.title = item.label;
+      btn.setAttribute('aria-label', `${item.label} 스티커`);
+      btn.addEventListener('click', () => insertEmoticon(item.token));
       els.pickerGrid.appendChild(btn);
     }
   }
@@ -2549,6 +2683,12 @@
           state.editing = null;
           state.lastSentReadSeq = 0;
           state.readState = new Map();
+          state.readers = new Map();
+          if (Array.isArray(msg.reads)) {
+            for (const r of msg.reads) {
+              if (r && r.userId) state.readers.set(r.userId, Number(r.lastReadSeq) || 0);
+            }
+          }
           if (els.replyPreview) els.replyPreview.hidden = true;
           if (els.editPreview) els.editPreview.hidden = true;
           cancelPendingAttachment();
@@ -2642,6 +2782,7 @@
           if (msg.userId) {
             const prev = state.readState.get(msg.userId) || 0;
             state.readState.set(msg.userId, Math.max(prev, Number(msg.lastReadSeq) || 0));
+            state.readers.set(msg.userId, Math.max(state.readers.get(msg.userId) || 0, Number(msg.lastReadSeq) || 0));
             for (const p of state.participants) {
               if (p && p.id === msg.userId) p.lastReadSeq = Math.max(Number(p.lastReadSeq) || 0, Number(msg.lastReadSeq) || 0);
             }
@@ -2827,6 +2968,8 @@
     state.replyTarget = null;
     state.editing = null;
     state.participants = [];
+    state.readers = new Map();
+    state.readState = new Map();
     if (els.replyPreview) els.replyPreview.hidden = true;
     if (els.editPreview) els.editPreview.hidden = true;
     cancelPendingAttachment();
@@ -3146,7 +3289,7 @@
         size: file.size,
         data
       };
-      els.attachPreviewKind.textContent = kind === 'image' ? '📷 사진' : '📎 파일';
+      els.attachPreviewKind.textContent = kind === 'image' ? '사진' : '파일';
       els.attachPreviewName.textContent = name;
       els.attachPreviewSize.textContent = formatBytes(file.size);
       if (kind === 'image') {
@@ -3446,7 +3589,7 @@
   els.copyCodeBtn.addEventListener('click', async () => {
     const code = els.successCode.textContent;
     const ok = await copyText(code);
-    els.copyCodeBtn.textContent = ok ? '복사됨 ✓' : '복사 실패';
+    els.copyCodeBtn.textContent = ok ? '복사됨' : '복사 실패';
     showToast(ok ? '팀 코드를 복사했어요.' : '복사하지 못했어요. 코드를 길게 눌러 복사해 주세요.');
     window.setTimeout(() => { els.copyCodeBtn.textContent = '코드 복사'; }, 1600);
   });
@@ -3522,12 +3665,24 @@
 
   els.presencePill.addEventListener('click', () => toggleInfoPanel());
 
-  // Redesign wiring: dark mode, rail tabs, list search, chat header tools
-  if (els.darkToggle) {
-    els.darkToggle.addEventListener('click', () => {
-      applyDarkMode(!state.dark, true);
-      showToast(state.dark ? '다크 모드로 바꿨어요 🌙' : '라이트 모드로 바꿨어요 ☀️');
+  // Settings: theme (light/dark) + personal chat background
+  if (els.themeOptionLight) {
+    els.themeOptionLight.addEventListener('click', () => {
+      if (!state.dark) return;
+      applyDarkMode(false, true);
+      showToast('라이트 테마로 바꿨어요.');
     });
+  }
+  if (els.themeOptionDark) {
+    els.themeOptionDark.addEventListener('click', () => {
+      if (state.dark) return;
+      applyDarkMode(true, true);
+      showToast('다크 테마로 바꿨어요.');
+    });
+  }
+  for (const pick of document.querySelectorAll('#msg-menu-reactions .reaction-pick')) {
+    const key = pick.dataset.emoji;
+    pick.innerHTML = window.SUDA ? window.SUDA.reactionSvg(key, 22) : '';
   }
   if (els.navChat) els.navChat.addEventListener('click', () => switchNavTab('chat'));
   if (els.navFriends) els.navFriends.addEventListener('click', () => switchNavTab('friends'));
@@ -3717,6 +3872,7 @@
   setupViewport();
   setupDragDrop();
   initTheme();
+  initChatBg();
   switchNavTab('chat');
   refreshProfileCard();
   renderRecentRooms();

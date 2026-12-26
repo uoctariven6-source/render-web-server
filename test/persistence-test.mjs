@@ -203,8 +203,8 @@ try {
   check('health/status 응답에 DB 주소·비밀번호가 노출되지 않음',
     !/neon\.tech|postgres(?:ql)?:\/\//i.test(srv1.health.text));
   const status1 = await (await fetch(`${BASE}/api/status`)).json();
-  check('GET /api/status -> version 3.0.0, storage postgres, dbConnected true',
-    status1.version === '3.0.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
+  check('GET /api/status -> version 3.1.0, storage postgres, dbConnected true',
+    status1.version === '3.1.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
   check('자유채팅 room row가 DB에 생성됨',
     (await sql("SELECT COUNT(*)::int AS n FROM rooms WHERE code = 'free' AND is_free = TRUE"))[0].n === 1);
   check('messages 테이블에 기존 + v3 컬럼(reply_to, reactions, edited_at)이 있음',
@@ -287,9 +287,9 @@ try {
   const v3msg1 = await sendAndWait(v1, 'v3 원본 메시지');
   const v3reply = await sendAndWait(v2, 'v3 답장 메시지', { replyTo: v3msg1.id });
   check('답장 메시지에 reply_to 요약 포함', v3reply.reply_to && v3reply.reply_to.id === v3msg1.id && v3reply.reply_to.nickname === '브이원' && v3reply.reply_to.text === 'v3 원본 메시지', JSON.stringify(v3reply.reply_to));
-  v2.send({ type: 'reaction', messageId: v3msg1.id, emoji: '👍' });
+  v2.send({ type: 'reaction', messageId: v3msg1.id, emoji: 'like' });
   const v3react = await v2.waitFor((m) => m.type === 'reaction-update' && m.messageId === v3msg1.id, 8000, 'v3 reaction');
-  check('공감 표시 브로드캐스트(👍)', Array.isArray(v3react.reactions['👍']) && v3react.reactions['👍'].includes(vj2.you.id) && v3react.reactions['👍'].length === 1, JSON.stringify(v3react.reactions));
+  check('공감 표시 브로드캐스트(like SVG 리액션)', Array.isArray(v3react.reactions['like']) && v3react.reactions['like'].includes(vj2.you.id) && v3react.reactions['like'].length === 1, JSON.stringify(v3react.reactions));
   v1.send({ type: 'edit', messageId: v3msg1.id, text: 'v3 원본 메시지 (수정)' });
   const v3edited = await v1.waitFor((m) => m.type === 'message-edited' && m.id === v3msg1.id, 8000, 'v3 edited');
   check('수정 브로드캐스트 + editedAt', v3edited.text === 'v3 원본 메시지 (수정)' && Boolean(v3edited.editedAt), JSON.stringify(v3edited));
@@ -306,7 +306,7 @@ try {
   const v3AttId = v3attJson.message && v3attJson.message.attachment ? v3attJson.message.attachment.id : null;
   await sleep(800);
   const v3db = (await sql("SELECT text, reply_to, reactions, edited_at FROM messages WHERE id = $1", [v3msg1.id]))[0];
-  check('DB: 수정한 text·edited_at·reactions 저장됨', Boolean(v3db) && v3db.text === 'v3 원본 메시지 (수정)' && Boolean(v3db.edited_at) && v3db.reactions && Array.isArray(v3db.reactions['👍']) && v3db.reactions['👍'].length === 1, JSON.stringify(v3db));
+  check('DB: 수정한 text·edited_at·reactions 저장됨', Boolean(v3db) && v3db.text === 'v3 원본 메시지 (수정)' && Boolean(v3db.edited_at) && v3db.reactions && Array.isArray(v3db.reactions['like']) && v3db.reactions['like'].length === 1, JSON.stringify(v3db));
   const v3replyRow = (await sql('SELECT reply_to FROM messages WHERE id = $1', [v3reply.id]))[0];
   check('DB: reply_to JSONB 저장됨', Boolean(v3replyRow) && v3replyRow.reply_to && v3replyRow.reply_to.id === v3msg1.id, JSON.stringify(v3replyRow));
   const v3attRows = (await sql('SELECT COUNT(*)::int AS n FROM attachments WHERE id = $1', [v3AttId]))[0].n;
@@ -400,7 +400,7 @@ try {
   const restoredOrig = v3aj.history.find((m) => m.id === v3msg1.id);
   const restoredReply = v3aj.history.find((m) => m.id === v3reply.id);
   const restoredAtt = v3aj.history.find((m) => m.id === v3attJson.message.id);
-  check('재시작 후: 수정 본문·editedAt·공감 복원', Boolean(restoredOrig) && restoredOrig.text === 'v3 원본 메시지 (수정)' && Boolean(restoredOrig.editedAt) && restoredOrig.reactions && restoredOrig.reactions['👍'] && restoredOrig.reactions['👍'].length === 1, JSON.stringify(restoredOrig));
+  check('재시작 후: 수정 본문·editedAt·공감 복원', Boolean(restoredOrig) && restoredOrig.text === 'v3 원본 메시지 (수정)' && Boolean(restoredOrig.editedAt) && restoredOrig.reactions && restoredOrig.reactions['like'] && restoredOrig.reactions['like'].length === 1, JSON.stringify(restoredOrig));
   check('재시작 후: 답장(reply_to) 복원', Boolean(restoredReply) && restoredReply.reply_to && restoredReply.reply_to.id === v3msg1.id, JSON.stringify(restoredReply));
   check('재시작 후: 첨부 메타(id/kind/name/size) 복원', Boolean(restoredAtt) && restoredAtt.attachment && restoredAtt.attachment.id === v3AttId && restoredAtt.attachment.kind === 'image' && restoredAtt.attachment.name === 'persist.png' && restoredAtt.attachment.size > 0, JSON.stringify(restoredAtt && restoredAtt.attachment));
   const v3attRes = await fetch(`${BASE}/api/attachments/${v3AttId}`);

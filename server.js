@@ -29,9 +29,35 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.4.0';
+const APP_VERSION = '3.5.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
+
+// ── 구름 공간 (Cloud Space) ─────────────────────────────────────────────────
+// A shared floating world (1600×1000 world coordinates). Everyone spawns at a
+// random position, drifts around, whispers to themselves (혼잣말) and talks to
+// people near them. Positions/bubbles are synced over the existing WebSocket.
+const CLOUD_WORLD = { width: 1600, height: 1000 };
+const CLOUD_SPAWN_MARGIN = { x: 150, y: 170 };
+const CLOUD_HEARING_RADIUS = 520; // world units — client fades bubbles past this
+const MAX_CLOUD_TEXT_LENGTH = 200;
+const MAX_CLOUD_BUBBLE_LOG = 40;
+const CLOUD_BUBBLE_TTL_MS = 10 * 60 * 1000;
+const CLOUD_AVATAR_SPEC = {
+  body: ['fairy', 'round', 'star', 'moon'],
+  theme: ['sky', 'peach', 'mint', 'lilac', 'sunset', 'ocean', 'rose', 'midnight'],
+  eyes: ['happy', 'sparkle', 'wink', 'sleepy', 'surprised', 'closed'],
+  hair: ['none', 'tuft', 'bangs', 'twin', 'bun'],
+  accessory: ['none', 'sunglasses', 'headphones', 'ribbon', 'crown', 'hat', 'flower', 'halo'],
+  pedestal: ['none', 'puff', 'rainbow', 'starlight', 'ring'],
+  aura: ['none', 'glow', 'sparkles', 'orbit']
+};
+const CLOUD_AVATAR_DEFAULTS = {
+  v: 1, body: 'fairy', theme: 'sky', eyes: 'happy', hair: 'none', accessory: 'none', pedestal: 'puff', aura: 'none'
+};
+const MAX_FRIEND_ID_LENGTH = 80;
+const MAX_FRIENDS_PER_ACCOUNT = 200;
+
 // Reaction keys rendered as hand-drawn SVG icons on the client (no unicode emoji).
 const REACTION_EMOJIS = ['heart', 'like', 'laugh', 'wow', 'sad', 'check'];
 const MAX_REPLY_SUMMARY_LENGTH = 120;
@@ -249,6 +275,24 @@ function validateAvatar(raw) {
   return { error: '프로필 사진 설정이 올바르지 않아요.' };
 }
 
+// 구름 공간 입체 아바타: only whitelisted builder parts are kept; missing or
+// unknown parts fall back to the default cloud fairy. `null` means 'no avatar
+// chosen yet' so the caller can decide whether to load the saved one.
+function validateCloudAvatar(raw) {
+  if (raw === undefined || raw === null || raw === '') return { value: null };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { error: '구름 아바타 설정이 올바르지 않아요.' };
+  const out = { ...CLOUD_AVATAR_DEFAULTS };
+  for (const key of Object.keys(CLOUD_AVATAR_SPEC)) {
+    const val = raw[key];
+    if (val === undefined || val === null) continue;
+    if (typeof val !== 'string' || !CLOUD_AVATAR_SPEC[key].includes(val)) {
+      return { error: '구름 아바타 구성 요소가 올바르지 않아요.' };
+    }
+    out[key] = val;
+  }
+  return { value: out };
+}
+
 function clientIp(req) {
   const forwarded = req.headers['x-forwarded-for'];
   return (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '') ||
@@ -426,7 +470,21 @@ const SCHEMA_SQL = [
     last_read_seq BIGINT NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (room_code, user_id)
-  )`
+  )`,
+  `CREATE TABLE IF NOT EXISTS cloud_avatars (
+    username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE,
+    avatar JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS friends (
+    username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+    friend_id TEXT NOT NULL,
+    nickname TEXT NOT NULL DEFAULT '',
+    cloud_avatar JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (username, friend_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS friends_username_idx ON friends (username)`
 ];
 
 function roomRowToRoom(row) {
@@ -631,6 +689,155 @@ async function listAccountRoomCodes(username) {
     return res.rows.map((r) => r.room_code);
   }
   return Array.from(memoryAccountRooms.get(username) || []).reverse();
+}
+
+// ---------------------------------------------------------------------------
+// Cloud Space (구름 공간): avatars, friends and live floating presence
+// ---------------------------------------------------------------------------
+const memoryCloudAvatars = new Map(); // username -> cloud avatar config (memory mode)
+const memoryFriends = new Map(); // username -> Map(friendId -> friend record) (memory mode)
+const cloudClients = new Set(); // live sockets currently floating in the cloud space
+const cloudBubbles = []; // recent bubbles (talk / think) for the mini log + late joiners
+
+function cloudParticipantOf(client) {
+  return {
+    id: client.id,
+    nickname: client.nickname,
+    cloudAvatar: client.cloudAvatar || null,
+    x: Number(client.cloudX) || 0,
+    y: Number(client.cloudY) || 0,
+    joinedAt: client.cloudJoinedAt || null
+  };
+}
+
+function cloudParticipantsList() {
+  return Array.from(cloudClients, cloudParticipantOf);
+}
+
+function cloudClientIds() {
+  return new Set(Array.from(cloudClients, (c) => c.id));
+}
+
+function pruneCloudBubbles() {
+  const cutoff = Date.now() - CLOUD_BUBBLE_TTL_MS;
+  while (cloudBubbles.length && (cloudBubbles.length > MAX_CLOUD_BUBBLE_LOG || Date.parse(cloudBubbles[0].createdAt) < cutoff)) {
+    cloudBubbles.shift();
+  }
+}
+
+function cloudBroadcast(payload, { except = null } = {}) {
+  const data = JSON.stringify(payload);
+  for (const client of cloudClients) {
+    if (client === except) continue;
+    if (client.ws.readyState === client.ws.OPEN) {
+      try { client.ws.send(data); } catch (_) { /* ignore broken socket */ }
+    }
+  }
+}
+
+// Deliver a payload to every open socket belonging to a user id (acct:<name> or
+// a guest's per-socket id). Used for realtime cloud chat-room invites.
+function sendToUserId(userId, payload, { except = null } = {}) {
+  if (!userId) return false;
+  let delivered = false;
+  for (const client of liveClients) {
+    if (client === except) continue;
+    if (client.id !== userId) continue;
+    if (client.ws.readyState !== client.ws.OPEN) continue;
+    safeSend(client.ws, payload);
+    delivered = true;
+  }
+  return delivered;
+}
+
+async function loadCloudAvatarFor(username) {
+  if (!username) return null;
+  if (db.pool) {
+    try {
+      const res = await dbQuery('SELECT avatar FROM cloud_avatars WHERE username = $1', [username]);
+      if (!res.rows[0]) return null;
+      const checked = validateCloudAvatar(res.rows[0].avatar);
+      return checked.value || null;
+    } catch (err) {
+      reportDbError('loadCloudAvatar', err);
+      return null;
+    }
+  }
+  return memoryCloudAvatars.get(username) || null;
+}
+
+async function saveCloudAvatarFor(username, avatar) {
+  if (!username || !avatar) return;
+  if (db.pool) {
+    try {
+      await dbQuery(
+        `INSERT INTO cloud_avatars (username, avatar, updated_at) VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (username) DO UPDATE SET avatar = EXCLUDED.avatar, updated_at = NOW()`,
+        [username, JSON.stringify(avatar)]
+      );
+    } catch (err) {
+      reportDbError('saveCloudAvatar', err);
+    }
+    return;
+  }
+  memoryCloudAvatars.set(username, avatar);
+}
+
+function friendRowToFriend(row) {
+  return {
+    friendId: row.friend_id,
+    nickname: row.nickname || '',
+    cloudAvatar: row.cloud_avatar || null,
+    createdAt: isoString(row.created_at) || new Date().toISOString()
+  };
+}
+
+async function listFriendsFor(username) {
+  if (!username) return [];
+  if (db.pool) {
+    const res = await dbQuery(
+      'SELECT friend_id, nickname, cloud_avatar, created_at FROM friends WHERE username = $1 ORDER BY created_at DESC',
+      [username]
+    );
+    return res.rows.map(friendRowToFriend);
+  }
+  return Array.from((memoryFriends.get(username) || new Map()).values()).reverse();
+}
+
+async function upsertFriendFor(username, friend) {
+  if (!username || !friend || !friend.friendId) return null;
+  const record = {
+    friendId: friend.friendId,
+    nickname: friend.nickname || '',
+    cloudAvatar: friend.cloudAvatar || null,
+    createdAt: new Date().toISOString()
+  };
+  if (db.pool) {
+    const res = await dbQuery(
+      `INSERT INTO friends (username, friend_id, nickname, cloud_avatar, created_at)
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (username, friend_id) DO UPDATE SET nickname = EXCLUDED.nickname, cloud_avatar = EXCLUDED.cloud_avatar
+       RETURNING friend_id, nickname, cloud_avatar, created_at`,
+      [username, record.friendId, record.nickname, record.cloudAvatar ? JSON.stringify(record.cloudAvatar) : null]
+    );
+    return friendRowToFriend(res.rows[0]);
+  }
+  if (!memoryFriends.has(username)) memoryFriends.set(username, new Map());
+  const map = memoryFriends.get(username);
+  const prev = map.get(record.friendId);
+  if (prev) record.createdAt = prev.createdAt;
+  map.set(record.friendId, record);
+  return record;
+}
+
+async function deleteFriendFor(username, friendId) {
+  if (!username || !friendId) return;
+  if (db.pool) {
+    await dbQuery('DELETE FROM friends WHERE username = $1 AND friend_id = $2', [username, friendId]);
+    return;
+  }
+  const map = memoryFriends.get(username);
+  if (map) map.delete(friendId);
 }
 
 async function loadReadState(room, userId) {
@@ -1587,6 +1794,7 @@ app.get('/api/status', (req, res) => {
     freeOnlineCount: freeRoom ? freeRoom.clients.size : 0,
     teamRoomCount: teamRoomCount(),
     teamOnlineCount,
+    cloudOnlineCount: cloudClients.size,
     totalRoomsCreated,
     totalMessages,
     freeHistoryCount: freeRoom ? freeRoom.history.length : 0
@@ -1942,6 +2150,126 @@ app.get('/api/attachments/:id', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// HTTP API — 구름 공간 (Cloud Space) & friends
+// ---------------------------------------------------------------------------
+app.get('/api/cloud/info', (req, res) => {
+  pruneCloudBubbles();
+  res.json({
+    ok: true,
+    world: CLOUD_WORLD,
+    hearingRadius: CLOUD_HEARING_RADIUS,
+    count: cloudClients.size,
+    participants: cloudParticipantsList(),
+    bubbles: cloudBubbles.slice(-MAX_CLOUD_BUBBLE_LOG)
+  });
+});
+
+app.get('/api/cloud/avatar', async (req, res, next) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.json({ ok: true, guest: true, cloudAvatar: null });
+    const cloudAvatar = await loadCloudAvatarFor(account.username);
+    res.json({ ok: true, guest: false, cloudAvatar });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/cloud/avatar', async (req, res, next) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const checked = validateCloudAvatar(body.cloudAvatar);
+    if (checked.error) return res.status(400).json({ ok: false, code: 'invalid_cloud_avatar', error: checked.error });
+    const cloudAvatar = checked.value || { ...CLOUD_AVATAR_DEFAULTS };
+    await saveCloudAvatarFor(account.username, cloudAvatar);
+    res.json({ ok: true, cloudAvatar });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud avatar save', err);
+    next(err);
+  }
+});
+
+function cleanFriendId(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value || value.length > MAX_FRIEND_ID_LENGTH) return '';
+  if (/[\u0000-\u001f\u007f\s]/.test(value)) return '';
+  return value;
+}
+
+app.get('/api/friends', async (req, res, next) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const friends = await listFriendsFor(account.username);
+    const online = cloudClientIds();
+    res.json({
+      ok: true,
+      friends: friends.map((f) => ({ ...f, online: online.has(f.friendId) }))
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'friends list', err);
+    next(err);
+  }
+});
+
+app.post('/api/friends', async (req, res, next) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const friendId = cleanFriendId(body.friendId);
+    if (!friendId) return res.status(400).json({ ok: false, code: 'invalid_friend', error: '친구 정보가 올바르지 않아요.' });
+    if (friendId === `acct:${account.username}`) {
+      return res.status(400).json({ ok: false, code: 'self_friend', error: '나 자신은 친구로 추가할 수 없어요.' });
+    }
+    const existing = await listFriendsFor(account.username);
+    if (!existing.some((f) => f.friendId === friendId) && existing.length >= MAX_FRIENDS_PER_ACCOUNT) {
+      return res.status(400).json({ ok: false, code: 'friend_limit', error: '친구는 최대 200명까지 추가할 수 있어요.' });
+    }
+    const av = validateCloudAvatar(body.cloudAvatar);
+    if (av.error) return res.status(400).json({ ok: false, code: 'invalid_cloud_avatar', error: av.error });
+    const friend = await upsertFriendFor(account.username, {
+      friendId,
+      nickname: cleanSingleLine(body.nickname, MAX_NICKNAME_LENGTH),
+      cloudAvatar: av.value
+    });
+    res.status(201).json({ ok: true, friend: { ...friend, online: cloudClientIds().has(friendId) } });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'friend add', err);
+    next(err);
+  }
+});
+
+app.delete('/api/friends/:friendId', async (req, res, next) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const friendId = cleanFriendId(decodeURIComponent(String(req.params.friendId || '')));
+    if (!friendId) return res.status(400).json({ ok: false, code: 'invalid_friend', error: '친구 정보가 올바르지 않아요.' });
+    await deleteFriendFor(account.username, friendId);
+    res.json({ ok: true, friendId });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'friend delete', err);
+    next(err);
+  }
+});
+
 // Public room info (name/description/settings) for a team code.
 app.get('/api/rooms/:code', (req, res) => {
   const code = String(req.params.code || '').toUpperCase();
@@ -2098,6 +2426,11 @@ async function handleSubscribeRooms(client, msg) {
     } catch (err) {
       reportDbError('ws subscribe account', err);
     }
+  }
+  // Let logged-in accounts on the list screen receive invites/bubbles addressed to their user id.
+  if (!client.joined && client.account) {
+    client.id = `acct:${client.account.username}`;
+    if (!client.nickname) client.nickname = client.account.nickname || client.account.username;
   }
   let accountRooms = null;
   if (client.account) {
@@ -2599,6 +2932,233 @@ function leaveRoom(client) {
   broadcastPresence(room);
 }
 
+// ---------------------------------------------------------------------------
+// Cloud Space WebSocket messages (구름 공간)
+//   cloud-join   → cloud-joined (+ cloud-peer-joined to others)
+//   cloud-move   → cloud-move broadcast
+//   cloud-say    → cloud-say broadcast (mode: 'talk' | 'think')
+//   cloud-avatar → cloud-avatar broadcast + persisted for accounts
+//   cloud-invite → cloud-invite forwarded to the target user's sockets
+//   cloud-leave  → cloud-left broadcast
+// ---------------------------------------------------------------------------
+function cloudNicknameFor(raw, account) {
+  let nickname = cleanSingleLine(raw, MAX_NICKNAME_LENGTH);
+  if (!nickname && account) nickname = account.nickname || account.username;
+  if (!nickname) nickname = `손님${1000 + crypto.randomInt(0, 9000)}`;
+  const taken = new Set(Array.from(cloudClients, (c) => c.nickname));
+  if (taken.has(nickname)) {
+    for (let n = 2; n < 100; n += 1) {
+      const suffix = ` (${n})`;
+      const candidate = nickname.slice(0, MAX_NICKNAME_LENGTH - suffix.length) + suffix;
+      if (!taken.has(candidate)) return candidate;
+    }
+  }
+  return nickname;
+}
+
+function randomCloudSpawn() {
+  const minX = CLOUD_SPAWN_MARGIN.x;
+  const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
+  const minY = CLOUD_SPAWN_MARGIN.y;
+  const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    const x = crypto.randomInt(minX, maxX + 1);
+    const y = crypto.randomInt(minY, maxY + 1);
+    let tooClose = false;
+    for (const c of cloudClients) {
+      if (Math.hypot((Number(c.cloudX) || 0) - x, (Number(c.cloudY) || 0) - y) < 180) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) return { x, y };
+  }
+  return { x: crypto.randomInt(minX, maxX + 1), y: crypto.randomInt(minY, maxY + 1) };
+}
+
+function clampCloudX(v) {
+  return Math.max(60, Math.min(CLOUD_WORLD.width - 60, Number(v) || 0));
+}
+
+function clampCloudY(v) {
+  return Math.max(110, Math.min(CLOUD_WORLD.height - 70, Number(v) || 0));
+}
+
+async function handleCloudJoin(client, msg) {
+  if (client.cloudJoined || client.cloudJoining) return;
+  client.cloudJoining = true;
+  try {
+    // One socket, one place: entering the cloud leaves any chat room first.
+    if (client.joined) leaveRoom(client);
+
+    let account = null;
+    if (client.sessionToken) {
+      try {
+        account = await findAccountBySessionToken(client.sessionToken);
+      } catch (err) {
+        reportDbError('ws cloud session lookup', err);
+        account = null;
+      }
+      if (client.closed || client.ws.readyState !== client.ws.OPEN) return;
+      if (account && account.is_banned) {
+        safeSend(client.ws, { type: 'cloud-error', code: 'account_banned', message: '관리자에 의해 차단된 계정이라 구름 공간에 들어갈 수 없어요.' });
+        return;
+      }
+    }
+
+    let cloudAvatar = null;
+    let providedAvatar = false;
+    if (msg.cloudAvatar !== undefined && msg.cloudAvatar !== null && msg.cloudAvatar !== '') {
+      const checked = validateCloudAvatar(msg.cloudAvatar);
+      if (checked.error) {
+        safeSend(client.ws, { type: 'cloud-error', code: 'invalid_cloud_avatar', message: checked.error });
+        return;
+      }
+      cloudAvatar = checked.value;
+      providedAvatar = Boolean(cloudAvatar);
+    }
+    if (!cloudAvatar && account) cloudAvatar = await loadCloudAvatarFor(account.username);
+    if (!cloudAvatar) cloudAvatar = { ...CLOUD_AVATAR_DEFAULTS };
+    if (client.closed || client.ws.readyState !== client.ws.OPEN) return;
+
+    client.id = account ? `acct:${account.username}` : crypto.randomUUID();
+    client.account = account;
+    client.nickname = cloudNicknameFor(msg.nickname, account);
+    client.cloudAvatar = cloudAvatar;
+    client.cloudJoined = true;
+    client.cloudJoinedAt = new Date().toISOString();
+    client.cloudRecent = [];
+    const spawn = randomCloudSpawn();
+    client.cloudX = spawn.x;
+    client.cloudY = spawn.y;
+    client.cloudLastMoveAt = 0;
+    cloudClients.add(client);
+
+    if (account && providedAvatar) {
+      saveCloudAvatarFor(account.username, cloudAvatar).catch((err) => reportDbError('cloud avatar save', err));
+    }
+
+    pruneCloudBubbles();
+    safeSend(client.ws, {
+      type: 'cloud-joined',
+      you: {
+        id: client.id,
+        nickname: client.nickname,
+        cloudAvatar: client.cloudAvatar,
+        x: spawn.x,
+        y: spawn.y,
+        account: account ? publicAccount(account) : null
+      },
+      world: CLOUD_WORLD,
+      hearingRadius: CLOUD_HEARING_RADIUS,
+      count: cloudClients.size,
+      participants: cloudParticipantsList(),
+      recent: cloudBubbles.slice(-20),
+      serverTime: new Date().toISOString()
+    });
+    cloudBroadcast({ type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudClients.size }, { except: client });
+  } finally {
+    client.cloudJoining = false;
+  }
+}
+
+function handleCloudMove(client, msg) {
+  if (!client.cloudJoined) return;
+  const x = Number(msg.x);
+  const y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const now = Date.now();
+  if (client.cloudLastMoveAt && now - client.cloudLastMoveAt < 25) return; // flood guard
+  client.cloudLastMoveAt = now;
+  client.cloudX = clampCloudX(x);
+  client.cloudY = clampCloudY(y);
+  cloudBroadcast({ type: 'cloud-move', id: client.id, x: client.cloudX, y: client.cloudY }, { except: client });
+}
+
+function handleCloudSay(client, msg) {
+  if (!client.cloudJoined) return;
+  if (client.account && client.account.is_banned) return;
+  const mode = msg.mode === 'think' ? 'think' : 'talk';
+  let text = typeof msg.text === 'string'
+    ? msg.text.replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+    : '';
+  if (!text) return;
+  const chars = Array.from(text);
+  if (chars.length > MAX_CLOUD_TEXT_LENGTH) text = chars.slice(0, MAX_CLOUD_TEXT_LENGTH).join('');
+
+  const now = Date.now();
+  client.cloudRecent = (client.cloudRecent || []).filter((t) => now - t < RATE_WINDOW_MS);
+  if (client.cloudRecent.length >= RATE_MAX_MESSAGES) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'rate_limited', message: '너무 빠르게 말하고 있어요. 잠시 후 다시 시도해 주세요.' });
+    return;
+  }
+  client.cloudRecent.push(now);
+
+  const bubble = {
+    id: crypto.randomUUID(),
+    senderId: client.id,
+    nickname: client.nickname,
+    cloudAvatar: client.cloudAvatar || null,
+    mode,
+    text,
+    x: client.cloudX,
+    y: client.cloudY,
+    createdAt: new Date(now).toISOString()
+  };
+  cloudBubbles.push(bubble);
+  pruneCloudBubbles();
+  cloudBroadcast({ type: 'cloud-say', bubble });
+}
+
+async function handleCloudAvatar(client, msg) {
+  const checked = validateCloudAvatar(msg.cloudAvatar);
+  if (checked.error || !checked.value) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'invalid_cloud_avatar', message: checked.error || '구름 아바타 설정이 올바르지 않아요.' });
+    return;
+  }
+  const avatar = checked.value;
+  client.cloudAvatar = avatar;
+  if (client.account) {
+    try { await saveCloudAvatarFor(client.account.username, avatar); } catch (err) { reportDbError('cloud avatar save', err); }
+  }
+  if (client.cloudJoined) {
+    cloudBroadcast({ type: 'cloud-avatar', id: client.id, cloudAvatar: avatar });
+    safeSend(client.ws, { type: 'cloud-avatar-saved', cloudAvatar: avatar, persisted: Boolean(client.account) });
+  } else {
+    safeSend(client.ws, { type: 'cloud-avatar-saved', cloudAvatar: avatar, persisted: Boolean(client.account) });
+  }
+}
+
+function handleCloudInvite(client, msg) {
+  const targetId = typeof msg.targetId === 'string' ? msg.targetId.trim() : '';
+  const rawCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim().toUpperCase() : '';
+  const room = CODE_PATTERN.test(rawCode) ? rooms.get(rawCode) : null;
+  if (!client.id || !targetId || !room || room.isFree) {
+    safeSend(client.ws, { type: 'cloud-invite-sent', ok: false, code: 'invalid_invite', roomCode: rawCode || null });
+    return;
+  }
+  if (targetId === client.id) {
+    safeSend(client.ws, { type: 'cloud-invite-sent', ok: false, code: 'self_invite', roomCode: rawCode });
+    return;
+  }
+  const fromNickname = client.nickname || (client.account ? (client.account.nickname || client.account.username) : '친구');
+  const delivered = sendToUserId(targetId, {
+    type: 'cloud-invite',
+    from: { id: client.id, nickname: fromNickname },
+    roomCode: rawCode,
+    roomName: room.name,
+    createdAt: new Date().toISOString()
+  }, { except: client });
+  safeSend(client.ws, { type: 'cloud-invite-sent', ok: true, delivered, roomCode: rawCode });
+}
+
+function leaveCloud(client) {
+  if (!client.cloudJoined) return;
+  client.cloudJoined = false;
+  cloudClients.delete(client);
+  cloudBroadcast({ type: 'cloud-left', id: client.id, count: cloudClients.size });
+}
+
 wss.on('connection', (ws, req) => {
   const client = {
     ws,
@@ -2615,7 +3175,15 @@ wss.on('connection', (ws, req) => {
     recentMessages: [],
     uploadToken: null,
     lastReadSeq: 0,
-    subscribedRooms: new Set()
+    subscribedRooms: new Set(),
+    cloudJoined: false,
+    cloudJoining: false,
+    cloudAvatar: null,
+    cloudX: 0,
+    cloudY: 0,
+    cloudJoinedAt: null,
+    cloudLastMoveAt: 0,
+    cloudRecent: []
   };
   clientByWs.set(ws, client);
   liveClients.add(client);
@@ -2677,8 +3245,31 @@ wss.on('connection', (ws, req) => {
           console.error('[chat] leave-room handling failed:', redactError(err));
         });
         break;
+      case 'cloud-join':
+        handleCloudJoin(client, msg).catch((err) => {
+          console.error('[cloud] join handling failed:', redactError(err));
+        });
+        break;
+      case 'cloud-move':
+        handleCloudMove(client, msg);
+        break;
+      case 'cloud-say':
+        handleCloudSay(client, msg);
+        break;
+      case 'cloud-avatar':
+        handleCloudAvatar(client, msg).catch((err) => {
+          console.error('[cloud] avatar handling failed:', redactError(err));
+        });
+        break;
+      case 'cloud-invite':
+        handleCloudInvite(client, msg);
+        break;
+      case 'cloud-leave':
+        leaveCloud(client);
+        break;
       case 'leave':
         leaveRoom(client);
+        leaveCloud(client);
         closeSocketSoon(ws, 1000, 'leave');
         break;
       default:
@@ -2690,6 +3281,7 @@ wss.on('connection', (ws, req) => {
     client.closed = true;
     liveClients.delete(client);
     leaveRoom(client);
+    leaveCloud(client);
   });
 
   ws.on('error', () => {

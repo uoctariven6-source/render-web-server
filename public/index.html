@@ -36,6 +36,10 @@
           <span class="rail-item-icon ico-slot" data-icon="users" data-size="20" aria-hidden="true"></span>
           <span>친구</span>
         </button>
+        <button type="button" class="rail-item" id="nav-cloud" data-tab="cloud">
+          <span class="rail-item-icon ico-slot" data-icon="cloud" data-size="20" aria-hidden="true"></span>
+          <span>구름 공간</span>
+        </button>
         <button type="button" class="rail-item" id="nav-settings" data-tab="settings">
           <span class="rail-item-icon ico-slot" data-icon="settings" data-size="20" aria-hidden="true"></span>
           <span>설정</span>
@@ -171,6 +175,15 @@
                 <span class="notify-permission-status" id="notify-permission-status">상태 확인 중…</span>
               </div>
               <button type="button" class="btn secondary small" id="notify-permission-btn">알림 허용</button>
+            </div>
+          </div>
+
+          <div class="settings-card" id="settings-cloud-avatar">
+            <h3><span class="settings-title-ico ico-slot" data-icon="cloud" data-size="15" aria-hidden="true"></span>구름 공간 아바타</h3>
+            <p class="settings-status">구름 공간에서 둥둥 떠다닐 입체 아바타를 꾸며요. 로그인 계정은 계정에 저장되고, 게스트는 이 브라우저에 저장돼요.</p>
+            <div class="settings-actions">
+              <button type="button" class="btn secondary small" id="settings-cloud-avatar-btn">내 구름 아바타 꾸미기</button>
+              <button type="button" class="btn ghost small" id="settings-cloud-enter-btn">구름 공간으로 가기</button>
             </div>
           </div>
 
@@ -359,6 +372,79 @@
           <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
           <input type="file" id="file-file-input" hidden />
         </div>
+      </div>
+    </main>
+
+    <!-- ============================== 구름 공간 (Cloud Space) ============================== -->
+    <main id="cloud-view" class="cloud-pane" hidden aria-label="구름 공간">
+      <header class="cloud-topbar">
+        <div class="cloud-title-wrap">
+          <span class="cloud-title-icon ico-slot" data-icon="cloud" data-size="22" aria-hidden="true"></span>
+          <div class="cloud-title-text">
+            <h2>구름 공간</h2>
+            <p id="cloud-subtitle">둥둥 떠다니며 혼잣말도 하고, 가까이 있는 사람과 입체적으로 대화해요</p>
+          </div>
+        </div>
+        <div class="cloud-top-actions">
+          <span class="cloud-online-pill" id="cloud-online-pill" title="지금 구름 공간에 떠다니는 사람">
+            <span class="online-dot" aria-hidden="true"></span>
+            <span id="cloud-count">0명 떠다니는 중</span>
+          </span>
+          <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-log-toggle" aria-pressed="false" title="최근 대화 로그">
+            <span class="ico-slot" data-icon="chat" data-size="14" aria-hidden="true"></span><span class="cloud-tool-label">대화 로그</span>
+          </button>
+          <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-recenter-btn" title="내 위치로 시점 되돌리기">
+            <span class="ico-slot" data-icon="target" data-size="14" aria-hidden="true"></span><span class="cloud-tool-label">내 위치</span>
+          </button>
+          <button type="button" class="btn primary small" id="cloud-avatar-btn" title="내 구름 아바타 꾸미기">
+            <span class="ico-slot" data-icon="palette" data-size="14" aria-hidden="true"></span><span class="cloud-avatar-btn-label">내 아바타 꾸미기</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="cloud-viewport" class="cloud-viewport">
+        <div class="cloud-sky" aria-hidden="true">
+          <div class="cloud-layer cloud-layer-far" id="cloud-layer-far"></div>
+          <div class="cloud-layer cloud-layer-mid" id="cloud-layer-mid"></div>
+          <div class="cloud-layer cloud-layer-near" id="cloud-layer-near"></div>
+        </div>
+        <div id="cloud-world" class="cloud-world">
+          <div id="cloud-avatars" class="cloud-avatars"></div>
+        </div>
+        <div id="cloud-log" class="cloud-log" hidden aria-label="최근 구름 공간 대화 로그">
+          <div class="cloud-log-head">
+            <strong>최근 대화 로그</strong>
+            <button type="button" class="icon-btn small" id="cloud-log-close" aria-label="대화 로그 닫기">
+              <span class="ico-slot" data-icon="close" data-size="13" aria-hidden="true"></span>
+            </button>
+          </div>
+          <ul id="cloud-log-list" class="cloud-log-list"></ul>
+          <p class="cloud-log-empty" id="cloud-log-empty">아직 대화가 없어요. 인사를 건네 보세요.</p>
+        </div>
+        <div id="cloud-status" class="cloud-status" hidden role="status"></div>
+        <div id="cloud-popover" class="cloud-popover" hidden role="dialog" aria-label="구름 공간 프로필"></div>
+        <div id="cloud-join-hint" class="cloud-join-hint" hidden>
+          <span class="spinner cloud-spinner" aria-hidden="true"></span>
+          <span id="cloud-join-hint-text">구름 위로 올라가는 중…</span>
+        </div>
+      </div>
+
+      <div class="cloud-composer">
+        <div class="cloud-mode-toggle" role="radiogroup" aria-label="말하기 모드">
+          <button type="button" class="cloud-mode-btn active" id="cloud-mode-talk" role="radio" aria-checked="true">
+            <span class="ico-slot" data-icon="chat" data-size="14" aria-hidden="true"></span>일반 대화
+          </button>
+          <button type="button" class="cloud-mode-btn" id="cloud-mode-think" role="radio" aria-checked="false">
+            <span class="ico-slot" data-icon="thought" data-size="14" aria-hidden="true"></span>혼잣말
+          </button>
+        </div>
+        <div class="cloud-input-wrap">
+          <textarea id="cloud-input" rows="1" maxlength="200" placeholder="가까이 있는 사람에게 말을 걸어 보세요…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-form-type="other" enterkeyhint="send" aria-label="구름 공간 메시지 입력"></textarea>
+          <button type="button" class="send-btn" id="cloud-send-btn" aria-label="보내기" title="보내기">
+            <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">가까울수록 또렷하게 들려요 · 멀어지면 작고 흐려져요 · 혼잣말은 생각 풍선이 되어 살며시 퍼져요</p>
       </div>
     </main>
   </div>
@@ -621,6 +707,52 @@
         </section>
       </div>
     </div>
+  </div>
+
+  <!-- ============================== 구름 아바타 꾸미기 모달 ============================== -->
+  <div id="cloud-avatar-modal" class="modal-backdrop" hidden>
+    <div class="modal modal-wide cav-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-avatar-modal-title">
+      <div class="modal-head">
+        <h2 id="cloud-avatar-modal-title">내 구름 아바타 꾸미기</h2>
+        <button type="button" class="icon-btn" id="cloud-avatar-close-btn" aria-label="닫기">
+          <span class="ico-slot" data-icon="close" data-size="16" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="modal-body cav-body">
+        <div class="cav-stage-wrap">
+          <div class="cav-stage" id="cloud-avatar-stage">
+            <div class="cav-preview-float" id="cloud-avatar-preview"></div>
+          </div>
+          <p class="cav-stage-hint">입체 그라데이션과 구름 받침대가 들어간 아바타예요. 구름 공간에서 다른 사람에게도 이렇게 보여요.</p>
+          <div class="cav-stage-actions">
+            <button type="button" class="btn secondary small" id="cloud-avatar-random-btn">
+              <span class="ico-slot" data-icon="dice" data-size="14" aria-hidden="true"></span>랜덤으로 만들기
+            </button>
+            <button type="button" class="btn ghost small" id="cloud-avatar-reset-btn">기본으로</button>
+          </div>
+        </div>
+        <div class="cav-options" id="cloud-avatar-options"></div>
+      </div>
+      <div class="cav-foot">
+        <p class="form-error" id="cloud-avatar-error" role="alert" hidden></p>
+        <span class="actions-spacer"></span>
+        <button type="button" class="btn ghost" id="cloud-avatar-cancel-btn">취소</button>
+        <button type="button" class="btn primary" id="cloud-avatar-save-btn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 구름 공간 초대 배너 ============================== -->
+  <div id="cloud-invite-banner" class="cloud-invite-banner" role="status" aria-live="polite" hidden>
+    <span class="cloud-invite-icon ico-slot" data-icon="cloud" data-size="18" aria-hidden="true"></span>
+    <div class="cloud-invite-text">
+      <strong id="cloud-invite-title">구름 공간 초대</strong>
+      <span id="cloud-invite-body"></span>
+    </div>
+    <button type="button" class="btn primary small" id="cloud-invite-join">지금 합류</button>
+    <button type="button" class="icon-btn small" id="cloud-invite-close" aria-label="초대 닫기">
+      <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+    </button>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

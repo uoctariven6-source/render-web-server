@@ -1,4 +1,4 @@
-// Runs persistence-test.mjs and account-test.mjs inside a temporary Postgres
+// Runs persistence-test.mjs, account-test.mjs and cloud-test.mjs inside a temporary Postgres
 // schema so the shared production data in the `public` schema is never touched.
 //
 // The tests clear the messages table and reset the free-chat notice as part of
@@ -50,7 +50,7 @@ const env = { ...process.env, TEST_DATABASE_URL: isolatedUrl, NEON_DATABASE_URL:
 
 let exitCode = 0;
 try {
-  for (const file of ['test/persistence-test.mjs', 'test/account-test.mjs']) {
+  for (const file of ['test/persistence-test.mjs', 'test/account-test.mjs', 'test/cloud-test.mjs']) {
     console.log(`\n==================== ${file} ====================`);
     const result = spawnSync(process.execPath, [file], {
       cwd: ROOT,

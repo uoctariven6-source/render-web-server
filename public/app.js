@@ -259,7 +259,51 @@
     notifyBannerMain: $('notify-banner-main'),
     notifyBannerRoom: $('notify-banner-room'),
     notifyBannerBody: $('notify-banner-body'),
-    notifyBannerClose: $('notify-banner-close')
+    notifyBannerClose: $('notify-banner-close'),
+
+    // v3.5: 구름 공간 (Cloud Space)
+    navCloud: $('nav-cloud'),
+    cloudView: $('cloud-view'),
+    cloudViewport: $('cloud-viewport'),
+    cloudWorld: $('cloud-world'),
+    cloudAvatars: $('cloud-avatars'),
+    cloudCount: $('cloud-count'),
+    cloudSubtitle: $('cloud-subtitle'),
+    cloudLogToggle: $('cloud-log-toggle'),
+    cloudLog: $('cloud-log'),
+    cloudLogClose: $('cloud-log-close'),
+    cloudLogList: $('cloud-log-list'),
+    cloudLogEmpty: $('cloud-log-empty'),
+    cloudRecenterBtn: $('cloud-recenter-btn'),
+    cloudAvatarBtn: $('cloud-avatar-btn'),
+    cloudModeTalk: $('cloud-mode-talk'),
+    cloudModeThink: $('cloud-mode-think'),
+    cloudInput: $('cloud-input'),
+    cloudSendBtn: $('cloud-send-btn'),
+    cloudComposerHint: $('cloud-composer-hint'),
+    cloudStatus: $('cloud-status'),
+    cloudPopover: $('cloud-popover'),
+    cloudJoinHint: $('cloud-join-hint'),
+    cloudJoinHintText: $('cloud-join-hint-text'),
+    cloudLayerFar: $('cloud-layer-far'),
+    cloudLayerMid: $('cloud-layer-mid'),
+    cloudLayerNear: $('cloud-layer-near'),
+    cloudAvatarModal: $('cloud-avatar-modal'),
+    cloudAvatarCloseBtn: $('cloud-avatar-close-btn'),
+    cloudAvatarPreview: $('cloud-avatar-preview'),
+    cloudAvatarOptions: $('cloud-avatar-options'),
+    cloudAvatarRandomBtn: $('cloud-avatar-random-btn'),
+    cloudAvatarResetBtn: $('cloud-avatar-reset-btn'),
+    cloudAvatarCancelBtn: $('cloud-avatar-cancel-btn'),
+    cloudAvatarSaveBtn: $('cloud-avatar-save-btn'),
+    cloudAvatarError: $('cloud-avatar-error'),
+    cloudInviteBanner: $('cloud-invite-banner'),
+    cloudInviteTitle: $('cloud-invite-title'),
+    cloudInviteBody: $('cloud-invite-body'),
+    cloudInviteJoin: $('cloud-invite-join'),
+    cloudInviteClose: $('cloud-invite-close'),
+    settingsCloudAvatarBtn: $('settings-cloud-avatar-btn'),
+    settingsCloudEnterBtn: $('settings-cloud-enter-btn')
   };
 
   // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
@@ -349,6 +393,9 @@
   const GUEST_ROOMS_KEY = 'sudabang-joined-rooms';
   const NOTIFY_ENABLED_KEY = 'sudabang-notify-enabled';
   const NOTIFY_SOUND_KEY = 'sudabang-notify-sound';
+  const CLOUD_AVATAR_KEY = 'sudabang-cloud-avatar';
+  const CLOUD_FRIENDS_KEY = 'sudabang-friends';
+  const CLOUD_DIRECT_ROOMS_KEY = 'sudabang-cloud-rooms';
 
   // -------------------------------------------------------------------------
   // State — kept in memory only. Team room access is never stored in
@@ -411,7 +458,41 @@
     unreadCounts: new Map(), // room key -> unread message count
     notifyBannerTimer: null,
     notifyBannerCode: null,
-    audioCtx: null
+    audioCtx: null,
+    // v3.5: 구름 공간 (Cloud Space)
+    cloud: {
+      open: false, joining: false, joined: false,
+      ws: null, reconnectTimer: null, rejectedAt: 0,
+      you: null, // { id, nickname, cloudAvatar, x, y }
+      avatar: null, avatarLoaded: false,
+      participants: new Map(), // id -> participant record
+      bubbles: new Map(), // bubble id -> record
+      log: [],
+      mode: 'talk',
+      myPos: { x: 800, y: 500 },
+      myTarget: null,
+      keys: new Set(),
+      raf: null, lastFrame: 0, lastMoveSentAt: 0, lastSent: { x: 0, y: 0 },
+      lastBubbleTick: 0,
+      view: { scale: 1, cx: 800, cy: 500, panX: 0, panY: 0, vw: 0, vh: 0, drag: null, draggingActive: false },
+      popoverId: null,
+      logOpen: false,
+      friends: [], friendsLoaded: false,
+      invite: null, inviteTimer: null,
+      keyBound: false, skyBuilt: false,
+      lastInviteResult: null
+    }
+  };
+
+  // 구름 공간 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤)
+  const CLOUD_WORLD = { width: 1600, height: 1000 };
+  const CLOUD_HEARING_RADIUS = 520;
+  const CLOUD_CLOSE_RADIUS = 120; // world units — full clarity inside this distance
+  const CLOUD_MOVE_SPEED = 330; // world units per second
+  const CLOUD_TALK_BUBBLE_MS = 9000;
+  const CLOUD_THINK_BUBBLE_MS = 7600;
+  const CLOUD_DEFAULT_AVATAR = (window.SUDA && window.SUDA.CLOUD_AVATAR_DEFAULT) || {
+    v: 1, body: 'fairy', theme: 'sky', eyes: 'happy', hair: 'none', accessory: 'none', pedestal: 'puff', aura: 'none'
   };
 
   // -------------------------------------------------------------------------
@@ -852,6 +933,7 @@
       try { msg = JSON.parse(event.data); } catch (_) { return; }
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'room-notify') handleRoomNotify(msg);
+      else if (msg.type === 'cloud-invite') handleCloudInviteReceived(msg);
     };
     ws.onerror = () => {};
     ws.onclose = () => {
@@ -993,19 +1075,31 @@
   // Left rail tabs (채팅 / 친구 / 설정)
   // -------------------------------------------------------------------------
   function switchNavTab(tab) {
-    const next = tab === 'friends' || tab === 'settings' ? tab : 'chat';
+    const next = tab === 'friends' || tab === 'settings' || tab === 'cloud' ? tab : 'chat';
+    if (next !== 'cloud' && state.cloud && state.cloud.open) closeCloudSpace();
     state.navTab = next;
     const panels = { chat: els.panelChat, friends: els.panelFriends, settings: els.panelSettings };
-    const buttons = { chat: els.navChat, friends: els.navFriends, settings: els.navSettings };
+    const buttons = { chat: els.navChat, friends: els.navFriends, cloud: els.navCloud, settings: els.navSettings };
     Object.keys(panels).forEach((key) => {
       if (panels[key]) panels[key].hidden = key !== next;
-      if (buttons[key]) {
-        buttons[key].classList.toggle('active', key === next);
-        if (key === next) buttons[key].setAttribute('aria-current', 'page');
-        else buttons[key].removeAttribute('aria-current');
-      }
     });
-    if (next === 'friends') renderFriends();
+    Object.keys(buttons).forEach((key) => {
+      const btn = buttons[key];
+      if (!btn) return;
+      btn.classList.toggle('active', key === next);
+      if (key === next) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    if (next === 'cloud') {
+      openCloudSpace();
+      return;
+    }
+    if (els.app) els.app.classList.remove('cloud-mode');
+    if (next !== 'chat') ensureNotifySocket();
+    if (next === 'friends') {
+      if (!state.cloud.friendsLoaded) loadFriends();
+      else renderFriends();
+    }
     if (next === 'settings') refreshProfileCard();
   }
 
@@ -1246,34 +1340,101 @@
   function renderFriends() {
     if (!els.friendsList) return;
     els.friendsList.textContent = '';
-    const people = Array.from(state.knownPeople.values());
-    if (els.friendsEmpty) els.friendsEmpty.hidden = people.length > 0;
-    for (const person of people) {
-      const li = document.createElement('li');
-      li.className = 'friend-item';
-      const av = document.createElement('span');
-      av.className = 'avatar';
-      fillAvatar(av, person.avatar, person.nickname, person.id);
-      const info = document.createElement('span');
-      info.className = 'friend-info';
-      const name = document.createElement('span');
-      name.className = 'friend-name';
-      const isMe = state.you && person.id === state.you.id;
-      name.textContent = isMe ? `${person.nickname} (나)` : person.nickname;
-      const status = document.createElement('span');
-      status.className = 'friend-status';
-      status.textContent = state.onlineIds.has(person.id) ? '지금 같은 방에 있어요' : '함께 대화했던 사람';
-      info.appendChild(name);
-      info.appendChild(status);
-      li.appendChild(av);
-      li.appendChild(info);
-      if (state.onlineIds.has(person.id)) {
-        const dot = document.createElement('span');
-        dot.className = 'friend-online';
-        dot.title = '접속 중';
-        li.appendChild(dot);
+    const c = state.cloud;
+    const friends = c && Array.isArray(c.friends) ? c.friends : [];
+    const friendIds = new Set(friends.map((f) => f.friendId));
+    const cloudById = new Map();
+    if (c && c.participants) for (const p of c.participants.values()) cloudById.set(p.id, p);
+    const known = Array.from(state.knownPeople.values()).filter((p) => !friendIds.has(p.id) && !(state.you && p.id === state.you.id));
+
+    if (friends.length) {
+      const title = document.createElement('li');
+      title.className = 'friends-section-title';
+      title.textContent = `내 친구 ${friends.length}`;
+      els.friendsList.appendChild(title);
+      for (const f of friends) {
+        const li = document.createElement('li');
+        li.className = 'friend-item is-friend';
+        li.dataset.friendId = f.friendId;
+        const av = document.createElement('span');
+        av.className = 'friend-avatar-cloud';
+        av.innerHTML = cloudAvatarMarkup(f.cloudAvatar || null, 38);
+        const info = document.createElement('span');
+        info.className = 'friend-info';
+        const name = document.createElement('span');
+        name.className = 'friend-name';
+        name.textContent = f.nickname || '친구';
+        const status = document.createElement('span');
+        const p = cloudById.get(f.friendId);
+        const online = Boolean(p) || Boolean(f.online);
+        status.className = 'friend-status' + (online ? ' online' : '');
+        if (p) status.textContent = `구름 공간에 있어요 · 거리 ${cloudDistanceTo(p)}`;
+        else if (f.online) status.textContent = '구름 공간에 접속 중이에요';
+        else status.textContent = '지금은 오프라인이에요';
+        info.appendChild(name);
+        info.appendChild(status);
+        const actions = document.createElement('span');
+        actions.className = 'friend-actions';
+        const chatBtn = document.createElement('button');
+        chatBtn.type = 'button';
+        chatBtn.className = 'btn secondary small friend-chat-btn';
+        chatBtn.dataset.friendId = f.friendId;
+        chatBtn.textContent = '채팅하기';
+        chatBtn.addEventListener('click', () => startFriendChat(f));
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'icon-btn small friend-remove-btn';
+        delBtn.setAttribute('aria-label', `${f.nickname || '친구'} 친구 삭제`);
+        delBtn.title = '친구 삭제';
+        delBtn.innerHTML = window.SUDA ? window.SUDA.icon('close', 13) : '';
+        delBtn.addEventListener('click', () => removeCloudFriend(f.friendId));
+        actions.appendChild(chatBtn);
+        actions.appendChild(delBtn);
+        li.appendChild(av);
+        li.appendChild(info);
+        li.appendChild(actions);
+        els.friendsList.appendChild(li);
       }
-      els.friendsList.appendChild(li);
+    }
+    if (known.length) {
+      const title = document.createElement('li');
+      title.className = 'friends-section-title';
+      title.textContent = '함께 대화한 사람';
+      els.friendsList.appendChild(title);
+      for (const person of known) {
+        const li = document.createElement('li');
+        li.className = 'friend-item';
+        const av = document.createElement('span');
+        av.className = 'avatar';
+        fillAvatar(av, person.avatar, person.nickname, person.id);
+        const info = document.createElement('span');
+        info.className = 'friend-info';
+        const name = document.createElement('span');
+        name.className = 'friend-name';
+        name.textContent = person.nickname;
+        const status = document.createElement('span');
+        status.className = 'friend-status';
+        status.textContent = state.onlineIds.has(person.id) ? '지금 같은 방에 있어요' : '함께 대화했던 사람';
+        info.appendChild(name);
+        info.appendChild(status);
+        li.appendChild(av);
+        li.appendChild(info);
+        const actions = document.createElement('span');
+        actions.className = 'friend-actions';
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'btn secondary small friend-add-btn';
+        addBtn.dataset.friendId = person.id;
+        addBtn.textContent = '친구 추가';
+        addBtn.addEventListener('click', () => addCloudFriend({ id: person.id, nickname: person.nickname, cloudAvatar: null }));
+        actions.appendChild(addBtn);
+        li.appendChild(actions);
+        els.friendsList.appendChild(li);
+      }
+    }
+    if (els.friendsEmpty) {
+      els.friendsEmpty.hidden = friends.length + known.length > 0;
+      els.friendsEmpty.textContent = '아직 친구가 없어요. 구름 공간에서 마음이 맞는 사람의 아바타를 누르고 친구로 추가해 보세요.';
     }
   }
 
@@ -1439,6 +1600,18 @@
     applyAccountHeader();
     refreshOwnAvatar();
     loadRoomList();
+    // 구름 공간 아바타·친구 목록을 계정에 맞게 다시 불러옴
+    state.cloud.avatarLoaded = false;
+    state.cloud.friendsLoaded = false;
+    ensureCloudAvatarLoaded().then(() => {
+      if (state.cloud.you) {
+        const nextAvatar = state.cloud.avatar || null;
+        state.cloud.you.cloudAvatar = nextAvatar;
+        const me = state.cloud.participants.get(state.cloud.you.id);
+        if (me) { me.cloudAvatar = nextAvatar; renderCloudParticipantArt(me); }
+      }
+    });
+    loadFriends();
   }
 
   function updateAccountFromServer(account) {
@@ -2228,6 +2401,7 @@
   }
 
   function showHomeView() {
+    if (state.cloud && (state.cloud.open || state.cloud.ws) && state.navTab !== 'cloud') closeCloudSpace();
     els.chatView.hidden = true;
     els.homeView.hidden = false;
     if (els.chatPlaceholder) els.chatPlaceholder.hidden = false;
@@ -3210,6 +3384,10 @@
           handleRoomNotify(msg);
           break;
         }
+        case 'cloud-invite': {
+          handleCloudInviteReceived(msg);
+          break;
+        }
         case 'system': {
           if (msg.message && msg.message.text) appendSystemNotice(msg.message.text);
           break;
@@ -3932,6 +4110,7 @@
       const vv = window.visualViewport;
       const h = vv && vv.height ? vv.height : window.innerHeight;
       if (h) root.style.setProperty('--app-height', `${Math.round(h)}px`);
+      if (state.cloud && state.cloud.open) cloudLayout();
       if (!els.chatView.hidden) {
         window.setTimeout(() => scrollToBottom(false), 40);
       }
@@ -3943,6 +4122,1557 @@
     window.addEventListener('resize', apply);
     window.addEventListener('orientationchange', apply);
     apply();
+  }
+
+  // =========================================================================
+  // v3.5 · 구름 공간 (Cloud Space)
+  //   - 1600×1000 월드 좌표계, 랜덤 스폰, float 부유 애니메이션, 패럴랙스 구름
+  //   - 클릭/터치 이동 · WASD/방향키 이동 · 드래그 패닝 · 부드러운 카메라 추종
+  //   - 입체 아바타 빌더(그라데이션·하이라이트·구름 받침대·2.5D 틸트)
+  //   - 혼잣말(생각 풍선) / 거리 기반 입체 말풍선(크기·투명도·블러·응성거림)
+  //   - 아바타 클릭 → 프로필 팝오버 → 친구 추가 · 채팅방 생성/실시간 초대
+  // =========================================================================
+  function cloudNormalizeAvatar(cfg) {
+    if (window.SUDA && typeof window.SUDA.normalizeCloudAvatar === 'function') return window.SUDA.normalizeCloudAvatar(cfg);
+    return { ...CLOUD_DEFAULT_AVATAR };
+  }
+
+  function cloudAvatarMarkup(cfg, size) {
+    if (window.SUDA && typeof window.SUDA.cloudAvatarSvg === 'function') return window.SUDA.cloudAvatarSvg(cloudNormalizeAvatar(cfg), size);
+    return '';
+  }
+
+  function cloudGuestAvatar() {
+    try {
+      const raw = localStorage.getItem(CLOUD_AVATAR_KEY);
+      if (!raw) return null;
+      return cloudNormalizeAvatar(JSON.parse(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveCloudGuestAvatar(cfg) {
+    try { localStorage.setItem(CLOUD_AVATAR_KEY, JSON.stringify(cfg)); } catch (_) { /* storage unavailable */ }
+  }
+
+  function isCloudAccountId(id) {
+    return typeof id === 'string' && id.startsWith('acct:');
+  }
+
+  async function ensureCloudAvatarLoaded(force) {
+    const c = state.cloud;
+    if (c.avatarLoaded && !force) return;
+    c.avatarLoaded = true;
+    if (state.account) {
+      try {
+        const res = await fetch('/api/cloud/avatar', { credentials: 'same-origin' });
+        const data = await res.json();
+        if (data && data.ok) c.avatar = data.cloudAvatar ? cloudNormalizeAvatar(data.cloudAvatar) : null;
+      } catch (_) { /* keep current */ }
+    } else {
+      c.avatar = cloudGuestAvatar();
+    }
+  }
+
+  // ---- 친구 저장소 (계정: Neon friends 테이블 / 게스트: localStorage) ----
+  function loadGuestFriends() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CLOUD_FRIENDS_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((f) => f && f.friendId).map((f) => ({
+        friendId: String(f.friendId).slice(0, 80),
+        nickname: String(f.nickname || '친구').slice(0, 20),
+        cloudAvatar: f.cloudAvatar ? cloudNormalizeAvatar(f.cloudAvatar) : null,
+        createdAt: f.createdAt || new Date().toISOString(),
+        online: false
+      }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveGuestFriends(list) {
+    try { localStorage.setItem(CLOUD_FRIENDS_KEY, JSON.stringify((list || []).slice(0, 200))); } catch (_) { /* storage unavailable */ }
+  }
+
+  async function loadFriends() {
+    const c = state.cloud;
+    if (state.account) {
+      try {
+        const res = await fetch('/api/friends', { credentials: 'same-origin' });
+        const data = await res.json();
+        if (data && data.ok && Array.isArray(data.friends)) {
+          c.friends = data.friends.map((f) => ({ ...f, cloudAvatar: f.cloudAvatar ? cloudNormalizeAvatar(f.cloudAvatar) : null }));
+        }
+      } catch (_) { /* keep list */ }
+    } else {
+      c.friends = loadGuestFriends();
+    }
+    c.friendsLoaded = true;
+    if (state.navTab === 'friends') renderFriends();
+  }
+
+  function isFriendId(friendId) {
+    return state.cloud.friends.some((f) => f.friendId === friendId);
+  }
+
+  function cloudDirectRoomMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(CLOUD_DIRECT_ROOMS_KEY) || '{}');
+      return m && typeof m === 'object' ? m : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function rememberCloudDirectRoom(friendId, code) {
+    try {
+      const m = cloudDirectRoomMap();
+      m[friendId] = code;
+      localStorage.setItem(CLOUD_DIRECT_ROOMS_KEY, JSON.stringify(m));
+    } catch (_) { /* storage unavailable */ }
+  }
+
+  async function addCloudFriend(p) {
+    const c = state.cloud;
+    if (!p || !p.id || isFriendId(p.id)) return;
+    const record = {
+      friendId: String(p.id).slice(0, 80),
+      nickname: String(p.nickname || '친구').slice(0, 20),
+      cloudAvatar: p.cloudAvatar ? cloudNormalizeAvatar(p.cloudAvatar) : null,
+      createdAt: new Date().toISOString(),
+      online: Boolean(c.participants && c.participants.has(p.id))
+    };
+    if (state.account) {
+      try {
+        const res = await fetch('/api/friends', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ friendId: record.friendId, nickname: record.nickname, cloudAvatar: record.cloudAvatar })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || !data.ok || !data.friend) {
+          showToast((data && data.error) || '친구를 추가하지 못했어요.');
+          return;
+        }
+        record.createdAt = data.friend.createdAt || record.createdAt;
+        record.online = Boolean(data.friend.online);
+      } catch (_) {
+        showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      c.friends = [record, ...c.friends.filter((f) => f.friendId !== record.friendId)];
+    } else {
+      const list = loadGuestFriends().filter((f) => f.friendId !== record.friendId);
+      list.unshift(record);
+      saveGuestFriends(list);
+      c.friends = list;
+    }
+    c.friendsLoaded = true;
+    if (c.popoverId) renderCloudPopoverContent();
+    if (state.navTab === 'friends') renderFriends();
+    showToast(`${record.nickname}님을 친구로 추가했어요. 친구 탭에서 볼 수 있어요.`);
+  }
+
+  async function removeCloudFriend(friendId) {
+    const c = state.cloud;
+    if (state.account) {
+      try {
+        const res = await fetch(`/api/friends/${encodeURIComponent(friendId)}`, { method: 'DELETE', credentials: 'same-origin' });
+        if (!res.ok) { showToast('친구를 삭제하지 못했어요.'); return; }
+      } catch (_) {
+        showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      c.friends = c.friends.filter((f) => f.friendId !== friendId);
+    } else {
+      const list = loadGuestFriends().filter((f) => f.friendId !== friendId);
+      saveGuestFriends(list);
+      c.friends = list;
+    }
+    if (c.popoverId) renderCloudPopoverContent();
+    if (state.navTab === 'friends') renderFriends();
+    showToast('친구를 삭제했어요.');
+  }
+
+  // ---- 1:1 팀 채팅방 생성 · 실시간 초대 ----
+  async function createDirectRoomWith(target) {
+    const myNick = nicknameForJoin() || '손님';
+    const name = `${myNick} · ${(target && target.nickname) || '친구'}`.slice(0, 40);
+    try {
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          name,
+          description: `${myNick}님이 함께 채팅하자고 만든 1:1 팀 채팅방이에요.`,
+          wallpaper: { kind: 'preset', value: 'sky' },
+          tag: '친구·모임',
+          showJoinLeave: true
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data || !data.ok || !data.room) {
+        showToast((data && data.error) || '채팅방을 만들지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return null;
+      }
+      return data.room;
+    } catch (_) {
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+      return null;
+    }
+  }
+
+  function sendCloudInviteFor(roomCode, targetId) {
+    return new Promise((resolve) => {
+      const c = state.cloud;
+      const pick = [c.ws, state.ws, state.notifyWs].find((s) => s && s.readyState === WebSocket.OPEN);
+      if (!pick || !targetId || !roomCode) return resolve(false);
+      let done = false;
+      const onMsg = (event) => {
+        try {
+          const m = JSON.parse(event.data);
+          if (m && m.type === 'cloud-invite-sent' && m.roomCode === roomCode) finish(Boolean(m.delivered));
+        } catch (_) { /* ignore */ }
+      };
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        pick.removeEventListener('message', onMsg);
+        resolve(val);
+      };
+      const timer = window.setTimeout(() => finish(false), 1200);
+      pick.addEventListener('message', onMsg);
+      try {
+        pick.send(JSON.stringify({ type: 'cloud-invite', targetId, roomCode }));
+      } catch (_) {
+        finish(false);
+      }
+    });
+  }
+
+  function joinTeamRoomFromCloud(code) {
+    if (!code || !/^[A-Z0-9]{6}$/.test(code)) return;
+    if (state.joining) return;
+    switchNavTab('chat');
+    connect({ roomKey: code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'team' });
+  }
+
+  async function createChatWith(p, btn) {
+    const c = state.cloud;
+    if (!p) return;
+    if (btn) btn.disabled = true;
+    const room = await createDirectRoomWith(p);
+    if (btn) btn.disabled = false;
+    if (!room) return;
+    rememberCloudDirectRoom(p.id, room.code);
+    await sendCloudInviteFor(room.code, p.id);
+    closeCloudPopover();
+    joinTeamRoomFromCloud(room.code);
+  }
+
+  async function startFriendChat(f) {
+    if (!f || state.joining) return;
+    let code = cloudDirectRoomMap()[f.friendId] || null;
+    if (code && !/^[A-Z0-9]{6}$/.test(code)) code = null;
+    if (code) {
+      try {
+        const res = await fetch(`/api/rooms/${code}`);
+        if (!res.ok) code = null;
+      } catch (_) { /* try creating a fresh one */ }
+    }
+    if (!code) {
+      const room = await createDirectRoomWith(f);
+      if (!room) return;
+      code = room.code;
+      rememberCloudDirectRoom(f.friendId, code);
+      await sendCloudInviteFor(code, f.friendId);
+    }
+    state.unreadCounts.delete(code);
+    joinTeamRoomFromCloud(code);
+  }
+
+  function handleCloudInviteReceived(msg) {
+    if (!msg || !msg.roomCode) return;
+    const code = String(msg.roomCode).toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) return;
+    const fromName = (msg.from && msg.from.nickname) || '친구';
+    const roomName = msg.roomName || '팀 채팅방';
+    state.cloud.invite = { roomCode: code, roomName, fromName };
+    els.cloudInviteTitle.textContent = `${fromName}님의 채팅방 초대`;
+    els.cloudInviteBody.textContent = `[${roomName}] 함께 채팅하자고 초대했어요 · 코드 ${code}`;
+    els.cloudInviteBanner.hidden = false;
+    els.cloudInviteBanner.style.animation = 'none';
+    void els.cloudInviteBanner.offsetWidth;
+    els.cloudInviteBanner.style.animation = '';
+    window.clearTimeout(state.cloud.inviteTimer);
+    state.cloud.inviteTimer = window.setTimeout(() => hideCloudInvite(), 15000);
+    if (state.notifySound) {
+      cloudPlayVoiceSound(0, 0.7, 'invite');
+      try { if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate([50, 40, 50]); } catch (_) {}
+    }
+  }
+
+  function hideCloudInvite() {
+    window.clearTimeout(state.cloud.inviteTimer);
+    state.cloud.inviteTimer = null;
+    if (els.cloudInviteBanner) els.cloudInviteBanner.hidden = true;
+  }
+
+  function joinCloudInvite() {
+    const inv = state.cloud.invite;
+    hideCloudInvite();
+    if (!inv) return;
+    state.unreadCounts.delete(inv.roomCode);
+    joinTeamRoomFromCloud(inv.roomCode);
+  }
+
+  // ---- 상태 표시 ----
+  function showCloudStatus(text, withReconnect) {
+    if (!els.cloudStatus) return;
+    els.cloudStatus.textContent = '';
+    const span = document.createElement('span');
+    span.textContent = text;
+    els.cloudStatus.appendChild(span);
+    if (withReconnect) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn secondary small';
+      btn.id = 'cloud-reconnect-btn';
+      btn.textContent = '다시 연결';
+      els.cloudStatus.appendChild(btn);
+    }
+    els.cloudStatus.hidden = false;
+  }
+
+  function hideCloudStatus() {
+    if (els.cloudStatus) els.cloudStatus.hidden = true;
+  }
+
+  // ---- 소리: 좌우 거리감이 있는 미세 팝 (StereoPannerNode, 알림음 설정 존중) ----
+  function cloudPlayVoiceSound(pan, amp, kind) {
+    if (!state.notifySound) return;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (typeof AudioCtor !== 'function') return;
+    try {
+      if (!state.audioCtx) state.audioCtx = new AudioCtor();
+      const ctx = state.audioCtx;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') { try { ctx.resume(); } catch (_) {} }
+      const isThink = kind === 'think';
+      const isInvite = kind === 'invite';
+      const t0 = ctx.currentTime + 0.01;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isThink ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(isInvite ? 740 : isThink ? 300 : 520, t0);
+      if (typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+        osc.frequency.exponentialRampToValueAtTime(isInvite ? 990 : isThink ? 260 : 670, t0 + 0.06);
+      }
+      const level = Math.max(0.02, Math.min(0.14, 0.11 * amp));
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(level, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + (isThink ? 0.22 : 0.14));
+      osc.connect(gain);
+      let out = gain;
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        if (panner.pan && typeof panner.pan.setValueAtTime === 'function') panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t0);
+        gain.connect(panner);
+        out = panner;
+      }
+      out.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    } catch (_) { /* audio unavailable: silent */ }
+  }
+
+  // ---- 구름 배경 (다층 패럴랙스) ----
+  function cloudPuffSvg(fill, shade) {
+    return `<svg viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">` +
+      `<g fill="${fill}"><ellipse cx="60" cy="66" rx="48" ry="24"/><ellipse cx="104" cy="52" rx="44" ry="30"/><ellipse cx="146" cy="66" rx="40" ry="22"/><ellipse cx="100" cy="74" rx="78" ry="18"/></g>` +
+      `<g fill="${shade}" opacity="0.5"><ellipse cx="100" cy="86" rx="70" ry="8"/></g></svg>`;
+  }
+
+  function buildCloudSky() {
+    const c = state.cloud;
+    if (c.skyBuilt || !els.cloudLayerFar) return;
+    c.skyBuilt = true;
+    const layers = [
+      { el: els.cloudLayerFar, fill: '#ffffff', shade: '#c9dcf7', puffs: [[4, 8, 210, 108], [34, 46, 170, 88], [62, 20, 230, 118], [88, 60, 190, 96], [16, 74, 150, 78]] },
+      { el: els.cloudLayerMid, fill: '#ffffff', shade: '#bcd3f2', puffs: [[-6, 26, 280, 136], [26, 66, 230, 112], [56, 6, 260, 126], [84, 40, 250, 120], [40, 82, 200, 96]] },
+      { el: els.cloudLayerNear, fill: '#f7fbff', shade: '#a9c4ea', puffs: [[-10, 52, 360, 170], [30, 16, 320, 150], [66, 70, 380, 180], [90, 12, 300, 140]] }
+    ];
+    for (const layer of layers) {
+      if (!layer.el) continue;
+      layer.el.textContent = '';
+      layer.puffs.forEach((p, i) => {
+        const div = document.createElement('div');
+        div.className = 'cloud-puff';
+        div.style.left = `${p[0]}%`;
+        div.style.top = `${p[1]}%`;
+        div.style.width = `${p[2]}px`;
+        div.style.height = `${p[3]}px`;
+        div.style.setProperty('--drift', `${14 + (i % 4) * 4}s`);
+        div.style.setProperty('--drift-delay', `${-i * 2.3}s`);
+        div.style.setProperty('--drift-x', `${18 + (i % 3) * 12}px`);
+        div.innerHTML = cloudPuffSvg(layer.fill, layer.shade);
+        layer.el.appendChild(div);
+      });
+    }
+  }
+
+  // ---- 참가자 / 말풍선 ----
+  function makeCloudParticipant(p) {
+    const x = Number(p.x) || 0;
+    const y = Number(p.y) || 0;
+    return {
+      id: p.id,
+      nickname: p.nickname || '손님',
+      cloudAvatar: p.cloudAvatar ? cloudNormalizeAvatar(p.cloudAvatar) : null,
+      x, y, dx: x, dy: y,
+      el: null, innerEl: null, artEl: null, bubbleSlot: null, nameEl: null,
+      bubbleEl: null, lastBubble: null, lastBubbleAt: 0,
+      floatDur: (4.8 + Math.random() * 1.8).toFixed(2),
+      floatDelay: (-(Math.random() * 5)).toFixed(2)
+    };
+  }
+
+  function cloudIsMe(id) {
+    return Boolean(state.cloud.you && id === state.cloud.you.id);
+  }
+
+  function buildCloudParticipantDom(p) {
+    const el = document.createElement('div');
+    el.className = 'cloud-avatar' + (cloudIsMe(p.id) ? ' me' : '');
+    el.dataset.id = p.id;
+    el.dataset.me = cloudIsMe(p.id) ? '1' : '0';
+    const inner = document.createElement('div');
+    inner.className = 'cloud-avatar-inner';
+    inner.style.setProperty('--float-dur', `${p.floatDur}s`);
+    inner.style.setProperty('--float-delay', `${p.floatDelay}s`);
+    const slot = document.createElement('div');
+    slot.className = 'cloud-bubble-slot';
+    const art = document.createElement('div');
+    art.className = 'cloud-avatar-art';
+    art.setAttribute('role', 'button');
+    art.setAttribute('tabindex', '0');
+    const shadow = document.createElement('div');
+    shadow.className = 'cloud-avatar-shadow';
+    const name = document.createElement('div');
+    name.className = 'cloud-avatar-name';
+    inner.appendChild(slot);
+    inner.appendChild(art);
+    inner.appendChild(shadow);
+    inner.appendChild(name);
+    el.appendChild(inner);
+    els.cloudAvatars.appendChild(el);
+    p.el = el; p.innerEl = inner; p.artEl = art; p.bubbleSlot = slot; p.nameEl = name;
+    art.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (cloudIsMe(p.id)) {
+        openCloudAvatarModal();
+      } else {
+        openCloudPopover(p.id);
+      }
+    });
+    art.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      art.click();
+    });
+  }
+
+  function renderCloudParticipantArt(p) {
+    if (!p || !p.artEl) return;
+    p.artEl.innerHTML = cloudAvatarMarkup(p.cloudAvatar || null, 120);
+    const label = cloudIsMe(p.id) ? `나 (${p.nickname})` : p.nickname;
+    if (p.nameEl) p.nameEl.textContent = label;
+    if (p.artEl) {
+      p.artEl.setAttribute('aria-label', cloudIsMe(p.id) ? '내 구름 아바타 꾸미기' : `${p.nickname} 프로필 보기`);
+      p.artEl.dataset.nickname = p.nickname;
+    }
+  }
+
+  function updateCloudParticipantDom(p) {
+    if (!p || !p.el) return;
+    const x = cloudIsMe(p.id) ? state.cloud.myPos.x : p.dx;
+    const y = cloudIsMe(p.id) ? state.cloud.myPos.y : p.dy;
+    p.el.style.left = `${x.toFixed(1)}px`;
+    p.el.style.top = `${y.toFixed(1)}px`;
+  }
+
+  function renderCloudParticipants() {
+    const c = state.cloud;
+    if (!els.cloudAvatars) return;
+    for (const el of Array.from(els.cloudAvatars.children)) {
+      if (!c.participants.has(el.dataset.id)) el.remove();
+    }
+    for (const p of c.participants.values()) {
+      if (!p.el) buildCloudParticipantDom(p);
+      renderCloudParticipantArt(p);
+      updateCloudParticipantDom(p);
+      if (p.lastBubble && p.lastBubble.el) {
+        // re-attach an existing bubble after a full rebuild
+        if (p.bubbleSlot && p.bubbleEl !== p.lastBubble.el && p.bubbleEl === null) {
+          p.bubbleSlot.appendChild(p.lastBubble.el);
+          p.bubbleEl = p.lastBubble.el;
+        }
+      }
+    }
+  }
+
+  function updateCloudCount(n) {
+    const count = Number(n) || 0;
+    if (els.cloudCount) els.cloudCount.textContent = `${count}명 떠다니는 중`;
+    if (state.navTab === 'friends') renderFriends();
+  }
+
+  function attachCloudBubbleDom(record, p) {
+    const c = state.cloud;
+    if (!p || !p.bubbleSlot) return;
+    if (p.bubbleEl && p.bubbleEl.record && p.bubbleEl.record.id !== record.id) {
+      removeCloudBubble(p.bubbleEl.record.id, { keepLog: true });
+    }
+    const el = document.createElement('div');
+    el.className = `cloud-bubble ${record.mode === 'think' ? 'cloud-bubble-think' : 'cloud-bubble-talk pop'}`;
+    el.dataset.bubbleId = record.id;
+    el.dataset.senderId = record.senderId;
+    el.dataset.mode = record.mode;
+    const textEl = document.createElement('span');
+    textEl.className = 'cloud-bubble-text';
+    textEl.dataset.full = record.text;
+    textEl.textContent = record.text;
+    el.appendChild(textEl);
+    p.bubbleSlot.appendChild(el);
+    p.bubbleEl = el;
+    p.lastBubble = record;
+    p.lastBubbleAt = Date.now();
+    record.el = el;
+    record.participant = p;
+    if (c.popoverId === p.id) renderCloudPopoverContent();
+  }
+
+  function removeCloudBubble(id, opts = {}) {
+    const c = state.cloud;
+    const record = c.bubbles.get(id);
+    if (!record) return;
+    window.clearTimeout(record.timer);
+    c.bubbles.delete(id);
+    const p = record.participant;
+    if (record.el) {
+      if (record.mode === 'think') {
+        record.el.classList.add('is-fading');
+        const el = record.el;
+        window.setTimeout(() => { try { el.remove(); } catch (_) {} }, 240);
+      } else {
+        record.el.remove();
+      }
+    }
+    if (p && p.bubbleEl === record.el) p.bubbleEl = null;
+    if (!opts.keepLog && els.cloudLog) renderCloudLog();
+  }
+
+  function addCloudBubble(bubble, opts = {}) {
+    const c = state.cloud;
+    if (!bubble || !bubble.id || c.bubbles.has(bubble.id)) return;
+    const record = {
+      id: bubble.id,
+      senderId: bubble.senderId || null,
+      nickname: bubble.nickname || '손님',
+      mode: bubble.mode === 'think' ? 'think' : 'talk',
+      text: String(bubble.text || ''),
+      createdAt: bubble.createdAt || new Date().toISOString()
+    };
+    if (!record.text) return;
+    const created = Date.parse(record.createdAt) || Date.now();
+    const age = Date.now() - created;
+    const ttl = record.mode === 'think' ? CLOUD_THINK_BUBBLE_MS : CLOUD_TALK_BUBBLE_MS;
+    if (age > ttl) return;
+    c.bubbles.set(record.id, record);
+    c.log.push(record);
+    if (c.log.length > 40) c.log.shift();
+    const p = c.participants.get(record.senderId);
+    if (p) attachCloudBubbleDom(record, p);
+    record.timer = window.setTimeout(() => removeCloudBubble(record.id), Math.max(400, ttl - age));
+    renderCloudLog();
+    if (!opts.fromHistory && record.senderId !== (c.you && c.you.id)) {
+      const sender = c.participants.get(record.senderId);
+      if (sender) {
+        const relX = sender.dx - c.myPos.x;
+        const d = Math.hypot(relX, sender.dy - c.myPos.y);
+        const pan = Math.max(-1, Math.min(1, relX / 380));
+        if (record.mode === 'talk') {
+          if (d < CLOUD_HEARING_RADIUS) cloudPlayVoiceSound(pan, 0.2 + 0.8 * (1 - d / CLOUD_HEARING_RADIUS), 'talk');
+        } else if (d < CLOUD_HEARING_RADIUS * 0.9) {
+          cloudPlayVoiceSound(pan, 0.15 + 0.4 * (1 - d / CLOUD_HEARING_RADIUS), 'think');
+        }
+      }
+    }
+    updateCloudBubbleDistances(true);
+  }
+
+  function updateCloudBubbleDistances(force) {
+    const c = state.cloud;
+    const now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (!force && now - c.lastBubbleTick < 80) return;
+    c.lastBubbleTick = now;
+    const myId = c.you && c.you.id;
+    for (const record of c.bubbles.values()) {
+      const el = record.el;
+      const p = record.participant;
+      if (!el || !p) continue;
+      const isMine = record.senderId === myId;
+      const d = isMine ? 0 : Math.hypot(p.dx - c.myPos.x, p.dy - c.myPos.y);
+      el.dataset.dist = String(Math.round(d));
+      if (record.mode === 'think') {
+        const t = Math.max(0, Math.min(1, (d - CLOUD_CLOSE_RADIUS) / (CLOUD_HEARING_RADIUS - CLOUD_CLOSE_RADIUS)));
+        const thinkBlur = 1.4 * t;
+        el.style.setProperty('--bd-scale', (0.86 + 0.14 * (1 - t)).toFixed(3));
+        el.style.setProperty('--bd-filter', thinkBlur > 0.03 ? `blur(${thinkBlur.toFixed(2)}px)` : 'none');
+        continue;
+      }
+      const textEl = el.querySelector('.cloud-bubble-text');
+      if (isMine) {
+        el.style.setProperty('--bd-scale', '1');
+        el.style.setProperty('--bd-opacity', '1');
+        el.style.setProperty('--bd-filter', 'none');
+        el.classList.remove('murmur');
+        if (textEl) textEl.textContent = textEl.dataset.full || record.text;
+        continue;
+      }
+      const t = Math.max(0, Math.min(1, (d - CLOUD_CLOSE_RADIUS) / (CLOUD_HEARING_RADIUS - CLOUD_CLOSE_RADIUS)));
+      const outOfRange = d > CLOUD_HEARING_RADIUS;
+      const scale = 1 - 0.4 * t;
+      const opacity = outOfRange ? (d > CLOUD_HEARING_RADIUS * 1.5 ? 0 : 0.3) : 1 - 0.68 * t;
+      const blur = outOfRange ? 2.6 : 2.4 * t;
+      el.style.setProperty('--bd-scale', scale.toFixed(3));
+      el.style.setProperty('--bd-opacity', opacity.toFixed(3));
+      el.style.setProperty('--bd-filter', blur > 0.03 ? `blur(${blur.toFixed(2)}px)` : 'none');
+      if (outOfRange) {
+        el.classList.add('murmur');
+        if (textEl) textEl.textContent = '···';
+      } else {
+        el.classList.remove('murmur');
+        if (textEl) textEl.textContent = textEl.dataset.full || record.text;
+      }
+    }
+  }
+
+  function renderCloudLog() {
+    const c = state.cloud;
+    if (!els.cloudLogList) return;
+    els.cloudLogList.textContent = '';
+    const items = c.log.slice(-30);
+    if (els.cloudLogEmpty) els.cloudLogEmpty.hidden = items.length > 0;
+    for (const b of items) {
+      const li = document.createElement('li');
+      li.className = 'cloud-log-item' + (b.mode === 'think' ? ' think' : '');
+      li.dataset.bubbleId = b.id;
+      const top = document.createElement('div');
+      top.className = 'cloud-log-item-top';
+      const name = document.createElement('span');
+      name.className = 'cloud-log-item-name';
+      name.textContent = b.nickname;
+      const badge = document.createElement('span');
+      badge.className = 'cloud-log-item-badge';
+      badge.textContent = b.mode === 'think' ? '혼잣말' : '대화';
+      top.appendChild(name);
+      top.appendChild(badge);
+      const text = document.createElement('div');
+      text.className = 'cloud-log-item-text';
+      text.textContent = b.text;
+      li.appendChild(top);
+      li.appendChild(text);
+      els.cloudLogList.appendChild(li);
+    }
+    els.cloudLogList.scrollTop = els.cloudLogList.scrollHeight;
+  }
+
+  function toggleCloudLog(force) {
+    const c = state.cloud;
+    const open = typeof force === 'boolean' ? force : !c.logOpen;
+    c.logOpen = open;
+    if (els.cloudLog) els.cloudLog.hidden = !open;
+    if (els.cloudLogToggle) els.cloudLogToggle.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) renderCloudLog();
+  }
+
+  // ---- 카메라 · 이동 ----
+  function cloudViewportSize() {
+    const rect = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : { width: 0, height: 0 };
+    return { vw: Math.max(1, Math.round(rect.width || 0)), vh: Math.max(1, Math.round(rect.height || 0)) };
+  }
+
+  function cloudCameraBounds() {
+    const { vw, vh, scale } = state.cloud.view;
+    // World bigger than the viewport: the camera centre may travel all the way to
+    // the world edges (showing a little soft sky beyond), so my own avatar stays
+    // in view even when spawned right at an edge (important on narrow phones).
+    // World smaller than the viewport on an axis: keep that axis centred.
+    const fitsX = CLOUD_WORLD.width * scale <= vw;
+    const fitsY = CLOUD_WORLD.height * scale <= vh;
+    const minX = fitsX ? CLOUD_WORLD.width / 2 : 0;
+    const maxX = fitsX ? CLOUD_WORLD.width / 2 : CLOUD_WORLD.width;
+    const minY = fitsY ? CLOUD_WORLD.height / 2 : 0;
+    const maxY = fitsY ? CLOUD_WORLD.height / 2 : CLOUD_WORLD.height;
+    return { minX, maxX, minY, maxY };
+  }
+
+  function cloudLayout() {
+    const c = state.cloud;
+    if (!els.cloudViewport) return;
+    const { vw, vh } = cloudViewportSize();
+    c.view.vw = vw;
+    c.view.vh = vh;
+    const compact = vw <= 720;
+    const fit = Math.min(vw / CLOUD_WORLD.width, vh / CLOUD_WORLD.height);
+    const scale = compact ? Math.max(0.5, Math.min(0.8, vw / 620)) : Math.max(0.6, Math.min(1.05, fit * 1.16));
+    c.view.scale = scale;
+    clampCloudCamera(true);
+    applyCloudCamera();
+  }
+
+  function clampCloudCamera(snap) {
+    const c = state.cloud;
+    const { vw, vh, scale } = c.view;
+    if (!vw || !vh || !scale) return;
+    const { minX, maxX, minY, maxY } = cloudCameraBounds();
+    const tx = c.view.draggingActive ? c.view.cx : c.myPos.x + c.view.panX;
+    const ty = c.view.draggingActive ? c.view.cy : c.myPos.y + c.view.panY;
+    const clampedX = Math.max(minX, Math.min(maxX, tx));
+    const clampedY = Math.max(minY, Math.min(maxY, ty));
+    if (snap) {
+      c.view.cx = clampedX;
+      c.view.cy = clampedY;
+      return;
+    }
+    c.view.cx += (clampedX - c.view.cx) * 0.14;
+    c.view.cy += (clampedY - c.view.cy) * 0.14;
+  }
+
+  function applyCloudCamera() {
+    const c = state.cloud;
+    const { vw, vh, scale, cx, cy } = c.view;
+    if (!els.cloudWorld) return;
+    const tx = vw / 2 - cx * scale;
+    const ty = vh / 2 - cy * scale;
+    els.cloudWorld.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+    const ox = (CLOUD_WORLD.width / 2 - cx) / CLOUD_WORLD.width;
+    const oy = (CLOUD_WORLD.height / 2 - cy) / CLOUD_WORLD.height;
+    if (els.cloudLayerFar) els.cloudLayerFar.style.transform = `translate3d(${(ox * 46).toFixed(1)}px, ${(oy * 26).toFixed(1)}px, 0)`;
+    if (els.cloudLayerMid) els.cloudLayerMid.style.transform = `translate3d(${(ox * 96).toFixed(1)}px, ${(oy * 54).toFixed(1)}px, 0)`;
+    if (els.cloudLayerNear) els.cloudLayerNear.style.transform = `translate3d(${(ox * 160).toFixed(1)}px, ${(oy * 90).toFixed(1)}px, 0)`;
+  }
+
+  function cloudWorldToScreen(wx, wy) {
+    const { vw, vh, scale, cx, cy } = state.cloud.view;
+    return { x: (wx - cx) * scale + vw / 2, y: (wy - cy) * scale + vh / 2 };
+  }
+
+  function cloudScreenToWorld(sx, sy) {
+    const { vw, vh, scale, cx, cy } = state.cloud.view;
+    return { x: (sx - vw / 2) / scale + cx, y: (sy - vh / 2) / scale + cy };
+  }
+
+  function startCloudLoop() {
+    const c = state.cloud;
+    if (c.raf) return;
+    c.lastFrame = 0;
+    const step = (ts) => {
+      if (!c.open) { c.raf = null; return; }
+      const dt = c.lastFrame ? Math.min(0.05, (ts - c.lastFrame) / 1000) : 0.016;
+      c.lastFrame = ts;
+      cloudFrame(dt, ts);
+      c.raf = window.requestAnimationFrame(step);
+    };
+    c.raf = window.requestAnimationFrame(step);
+  }
+
+  function stopCloudLoop() {
+    const c = state.cloud;
+    if (c.raf) { window.cancelAnimationFrame(c.raf); c.raf = null; }
+  }
+
+  function cloudFrame(dt, ts) {
+    const c = state.cloud;
+    if (!c.open || !els.cloudViewport) return;
+    const my = c.myPos;
+    if (c.keys.size) {
+      let dx = 0;
+      let dy = 0;
+      if (c.keys.has('left')) dx -= 1;
+      if (c.keys.has('right')) dx += 1;
+      if (c.keys.has('up')) dy -= 1;
+      if (c.keys.has('down')) dy += 1;
+      if (dx || dy) {
+        const len = Math.hypot(dx, dy) || 1;
+        my.x += (dx / len) * CLOUD_MOVE_SPEED * dt;
+        my.y += (dy / len) * CLOUD_MOVE_SPEED * dt;
+        c.myTarget = null;
+      }
+    } else if (c.myTarget) {
+      const ddx = c.myTarget.x - my.x;
+      const ddy = c.myTarget.y - my.y;
+      const dist = Math.hypot(ddx, ddy);
+      if (dist < 3) {
+        my.x = c.myTarget.x;
+        my.y = c.myTarget.y;
+        c.myTarget = null;
+      } else {
+        const stepLen = Math.min(dist, CLOUD_MOVE_SPEED * 1.08 * dt);
+        my.x += (ddx / dist) * stepLen;
+        my.y += (ddy / dist) * stepLen;
+      }
+    }
+    my.x = Math.max(60, Math.min(CLOUD_WORLD.width - 60, my.x));
+    my.y = Math.max(110, Math.min(CLOUD_WORLD.height - 70, my.y));
+
+    if (c.joined && c.ws && c.ws.readyState === WebSocket.OPEN) {
+      const now = ts || 0;
+      const moved = Math.hypot(my.x - c.lastSent.x, my.y - c.lastSent.y) > 1.5;
+      if (moved && now - c.lastMoveSentAt > 80) {
+        c.lastMoveSentAt = now;
+        c.lastSent.x = my.x;
+        c.lastSent.y = my.y;
+        try { c.ws.send(JSON.stringify({ type: 'cloud-move', x: Math.round(my.x), y: Math.round(my.y) })); } catch (_) {}
+      }
+    }
+    if (c.you) {
+      c.you.x = my.x;
+      c.you.y = my.y;
+      const me = c.participants.get(c.you.id);
+      if (me) {
+        me.x = my.x;
+        me.y = my.y;
+        me.dx = my.x;
+        me.dy = my.y;
+        updateCloudParticipantDom(me);
+      }
+    }
+
+    const k = Math.min(1, dt * 9);
+    for (const p of c.participants.values()) {
+      if (cloudIsMe(p.id)) continue;
+      if (Math.abs(p.x - p.dx) > 0.05 || Math.abs(p.y - p.dy) > 0.05) {
+        p.dx += (p.x - p.dx) * k;
+        p.dy += (p.y - p.dy) * k;
+        updateCloudParticipantDom(p);
+      }
+    }
+
+    if (!c.view.draggingActive) clampCloudCamera(false);
+    applyCloudCamera();
+    updateCloudBubbleDistances(false);
+    if (c.popoverId) positionCloudPopover();
+  }
+
+  function cloudKeyName(event) {
+    const key = event.key;
+    if (!key) return null;
+    if (key === 'ArrowLeft' || key === 'a' || key === 'A') return 'left';
+    if (key === 'ArrowRight' || key === 'd' || key === 'D') return 'right';
+    if (key === 'ArrowUp' || key === 'w' || key === 'W') return 'up';
+    if (key === 'ArrowDown' || key === 's' || key === 'S') return 'down';
+    return null;
+  }
+
+  function cloudTypingTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName ? target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    return Boolean(target.isContentEditable);
+  }
+
+  function cloudModalOpen() {
+    return Boolean(
+      (els.cloudAvatarModal && !els.cloudAvatarModal.hidden) ||
+      (els.authModal && !els.authModal.hidden) ||
+      (els.adminModal && !els.adminModal.hidden) ||
+      (els.createModal && !els.createModal.hidden) ||
+      (els.profileModal && !els.profileModal.hidden) ||
+      (els.teamCodeModal && !els.teamCodeModal.hidden)
+    );
+  }
+
+  function bindCloudKeys() {
+    const c = state.cloud;
+    if (c.keyBound) return;
+    c.keyBound = true;
+    window.addEventListener('keydown', (event) => {
+      if (!c.open || !c.joined) return;
+      if (cloudModalOpen()) return;
+      if (cloudTypingTarget(event.target)) return;
+      const name = cloudKeyName(event);
+      if (!name) return;
+      event.preventDefault();
+      c.keys.add(name);
+      c.view.panX = 0;
+      c.view.panY = 0;
+      c.myTarget = null;
+    });
+    window.addEventListener('keyup', (event) => {
+      const name = cloudKeyName(event);
+      if (name) c.keys.delete(name);
+    });
+    window.addEventListener('blur', () => { c.keys.clear(); });
+  }
+
+  function bindCloudPointer() {
+    const vp = els.cloudViewport;
+    if (!vp || vp.dataset.bound === '1') return;
+    vp.dataset.bound = '1';
+    vp.addEventListener('pointerdown', (event) => {
+      const c = state.cloud;
+      if (!c.open) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      const target = event.target;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status'))) return;
+      if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
+        try { document.activeElement.blur(); } catch (_) {}
+      }
+      c.view.drag = {
+        pointerId: event.pointerId,
+        startX: event.clientX, startY: event.clientY,
+        lastX: event.clientX, lastY: event.clientY,
+        moved: false
+      };
+      try { vp.setPointerCapture(event.pointerId); } catch (_) {}
+    });
+    vp.addEventListener('pointermove', (event) => {
+      const c = state.cloud;
+      const drag = c.view.drag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const dx = event.clientX - drag.lastX;
+      const dy = event.clientY - drag.lastY;
+      drag.lastX = event.clientX;
+      drag.lastY = event.clientY;
+      if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 6) {
+        drag.moved = true;
+        c.view.draggingActive = true;
+        vp.classList.add('is-dragging');
+        closeCloudPopover();
+      }
+      if (drag.moved) {
+        const scale = c.view.scale || 1;
+        const { minX, maxX, minY, maxY } = cloudCameraBounds();
+        c.view.cx = Math.max(minX, Math.min(maxX, c.view.cx - dx / scale));
+        c.view.cy = Math.max(minY, Math.min(maxY, c.view.cy - dy / scale));
+        applyCloudCamera();
+      }
+    });
+    const endDrag = (event) => {
+      const c = state.cloud;
+      const drag = c.view.drag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      c.view.drag = null;
+      try { vp.releasePointerCapture(event.pointerId); } catch (_) {}
+      if (drag.moved) {
+        c.view.draggingActive = false;
+        vp.classList.remove('is-dragging');
+        c.view.panX = c.view.cx - c.myPos.x;
+        c.view.panY = c.view.cy - c.myPos.y;
+        return;
+      }
+      if (event.type === 'pointerup' && c.joined) {
+        const rect = vp.getBoundingClientRect();
+        const world = cloudScreenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+        c.myTarget = {
+          x: Math.max(70, Math.min(CLOUD_WORLD.width - 70, world.x)),
+          y: Math.max(120, Math.min(CLOUD_WORLD.height - 60, world.y))
+        };
+        closeCloudPopover();
+      }
+    };
+    vp.addEventListener('pointerup', endDrag);
+    vp.addEventListener('pointercancel', endDrag);
+  }
+
+  // ---- 프로필 팝오버 (아바타 클릭) ----
+  function cloudDistanceTo(p) {
+    const c = state.cloud;
+    return Math.round(Math.hypot(p.dx - c.myPos.x, p.dy - c.myPos.y));
+  }
+
+  function openCloudPopover(id) {
+    const c = state.cloud;
+    const p = c.participants.get(id);
+    if (!p || cloudIsMe(id)) return;
+    c.popoverId = id;
+    els.cloudPopover.hidden = false;
+    renderCloudPopoverContent();
+    positionCloudPopover();
+  }
+
+  function closeCloudPopover() {
+    const c = state.cloud;
+    if (!c.popoverId) return;
+    c.popoverId = null;
+    if (els.cloudPopover) els.cloudPopover.hidden = true;
+  }
+
+  function renderCloudPopoverContent() {
+    const c = state.cloud;
+    if (!c.popoverId) return;
+    const p = c.participants.get(c.popoverId);
+    if (!p) { closeCloudPopover(); return; }
+    const el = els.cloudPopover;
+    el.textContent = '';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-btn small cloud-popover-close';
+    close.setAttribute('aria-label', '프로필 닫기');
+    close.innerHTML = window.SUDA ? window.SUDA.icon('close', 13) : '';
+    close.addEventListener('click', (event) => { event.stopPropagation(); closeCloudPopover(); });
+    el.appendChild(close);
+
+    const head = document.createElement('div');
+    head.className = 'cloud-popover-head';
+    const av = document.createElement('div');
+    av.className = 'cloud-popover-avatar';
+    av.innerHTML = cloudAvatarMarkup(p.cloudAvatar || null, 70);
+    const idWrap = document.createElement('div');
+    idWrap.className = 'cloud-popover-id';
+    const name = document.createElement('div');
+    name.className = 'cloud-popover-name';
+    name.textContent = p.nickname;
+    const dist = document.createElement('div');
+    dist.className = 'cloud-popover-dist';
+    dist.id = 'cloud-popover-dist';
+    dist.textContent = `나와 거리 ${cloudDistanceTo(p)}`;
+    const role = document.createElement('div');
+    role.className = 'cloud-popover-role';
+    role.textContent = isCloudAccountId(p.id) ? '로그인 계정' : '게스트';
+    idWrap.appendChild(name);
+    idWrap.appendChild(dist);
+    idWrap.appendChild(role);
+    head.appendChild(av);
+    head.appendChild(idWrap);
+    el.appendChild(head);
+
+    const status = document.createElement('div');
+    status.className = 'cloud-popover-status';
+    status.id = 'cloud-popover-status';
+    if (p.lastBubble && Date.now() - p.lastBubbleAt < 60000) {
+      status.textContent = p.lastBubble.mode === 'think' ? `최근 혼잣말: ${p.lastBubble.text}` : `최근 한 말: ${p.lastBubble.text}`;
+    } else {
+      status.textContent = '지금 둥둥 떠다니는 중이에요.';
+    }
+    el.appendChild(status);
+
+    const actions = document.createElement('div');
+    actions.className = 'cloud-popover-actions';
+    const friendBtn = document.createElement('button');
+    friendBtn.type = 'button';
+    friendBtn.id = 'cloud-popover-friend-btn';
+    const already = isFriendId(p.id);
+    friendBtn.className = 'btn small ' + (already ? 'secondary' : 'primary');
+    friendBtn.innerHTML = (window.SUDA ? window.SUDA.icon(already ? 'userCheck' : 'userPlus', 14) : '') + `<span>${already ? '친구 추가됨' : '친구 추가'}</span>`;
+    if (already) friendBtn.disabled = true;
+    else friendBtn.addEventListener('click', (event) => { event.stopPropagation(); addCloudFriend(p); });
+    const roomBtn = document.createElement('button');
+    roomBtn.type = 'button';
+    roomBtn.id = 'cloud-popover-room-btn';
+    roomBtn.className = 'btn secondary small';
+    roomBtn.innerHTML = (window.SUDA ? window.SUDA.icon('team', 14) : '') + '<span>채팅방 만들기</span>';
+    roomBtn.addEventListener('click', (event) => { event.stopPropagation(); createChatWith(p, roomBtn); });
+    actions.appendChild(friendBtn);
+    actions.appendChild(roomBtn);
+    el.appendChild(actions);
+  }
+
+  function positionCloudPopover() {
+    const c = state.cloud;
+    if (!c.popoverId || !els.cloudPopover || els.cloudPopover.hidden) return;
+    const p = c.participants.get(c.popoverId);
+    if (!p) return;
+    const screen = cloudWorldToScreen(p.dx, p.dy);
+    const vw = c.view.vw;
+    const vh = c.view.vh;
+    const popW = els.cloudPopover.offsetWidth || 244;
+    const popH = els.cloudPopover.offsetHeight || 190;
+    let left = screen.x - popW / 2;
+    let top = screen.y - 92 * c.view.scale - popH - 14;
+    if (top < 8) top = screen.y + 76 * c.view.scale + 12;
+    left = Math.max(8, Math.min(vw - popW - 8, left));
+    top = Math.max(8, Math.min(vh - popH - 8, top));
+    els.cloudPopover.style.left = `${Math.round(left)}px`;
+    els.cloudPopover.style.top = `${Math.round(top)}px`;
+    const distEl = document.getElementById('cloud-popover-dist');
+    if (distEl) distEl.textContent = `나와 거리 ${cloudDistanceTo(p)}`;
+  }
+
+  // ---- 입체 아바타 꾸미기 모달 ----
+  let cloudAvatarDraft = null;
+
+  function cloudAvatarError(message) {
+    if (!els.cloudAvatarError) return;
+    els.cloudAvatarError.textContent = message || '';
+    els.cloudAvatarError.hidden = !message;
+  }
+
+  function renderCloudAvatarModal() {
+    if (!cloudAvatarDraft) return;
+    els.cloudAvatarPreview.innerHTML = cloudAvatarMarkup(cloudAvatarDraft, 156);
+    els.cloudAvatarOptions.textContent = '';
+    const options = (window.SUDA && window.SUDA.CLOUD_AVATAR_OPTIONS) || {};
+    const groups = [
+      { key: 'body', title: '체형·스타일' },
+      { key: 'theme', title: '컬러 테마' },
+      { key: 'eyes', title: '표정·눈' },
+      { key: 'hair', title: '헤어' },
+      { key: 'accessory', title: '모자·액세서리' },
+      { key: 'pedestal', title: '구름 받침대' },
+      { key: 'aura', title: '오라 효과' }
+    ];
+    for (const g of groups) {
+      const list = options[g.key] || [];
+      const wrap = document.createElement('div');
+      wrap.className = 'cav-group';
+      wrap.dataset.group = g.key;
+      const title = document.createElement('h3');
+      title.className = 'cav-group-title';
+      title.textContent = g.title;
+      const selected = list.find((o) => o.id === cloudAvatarDraft[g.key]);
+      if (selected) {
+        const span = document.createElement('span');
+        span.textContent = selected.label;
+        title.appendChild(span);
+      }
+      const chips = document.createElement('div');
+      chips.className = 'cav-chips';
+      chips.setAttribute('role', 'radiogroup');
+      chips.setAttribute('aria-label', g.title);
+      for (const opt of list) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cav-chip' + (cloudAvatarDraft[g.key] === opt.id ? ' selected' : '');
+        btn.dataset.group = g.key;
+        btn.dataset.value = opt.id;
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', cloudAvatarDraft[g.key] === opt.id ? 'true' : 'false');
+        if (g.key === 'theme' && opt.swatch) {
+          const sw = document.createElement('span');
+          sw.className = 'cav-swatch';
+          sw.style.background = opt.swatch;
+          btn.appendChild(sw);
+        }
+        btn.appendChild(document.createTextNode(opt.label));
+        btn.addEventListener('click', () => {
+          cloudAvatarDraft[g.key] = opt.id;
+          cloudAvatarError('');
+          renderCloudAvatarModal();
+        });
+        chips.appendChild(btn);
+      }
+      wrap.appendChild(title);
+      wrap.appendChild(chips);
+      els.cloudAvatarOptions.appendChild(wrap);
+    }
+  }
+
+  function openCloudAvatarModal() {
+    const c = state.cloud;
+    if (c.open && !c.avatarLoaded) ensureCloudAvatarLoaded();
+    cloudAvatarDraft = cloudNormalizeAvatar(c.avatar || null);
+    cloudAvatarError('');
+    renderCloudAvatarModal();
+    els.cloudAvatarModal.hidden = false;
+    try { els.cloudAvatarSaveBtn.focus(); } catch (_) {}
+  }
+
+  function closeCloudAvatarModal() {
+    if (els.cloudAvatarModal) els.cloudAvatarModal.hidden = true;
+    cloudAvatarDraft = null;
+  }
+
+  async function saveCloudAvatar() {
+    const c = state.cloud;
+    if (!cloudAvatarDraft) return;
+    const next = cloudNormalizeAvatar(cloudAvatarDraft);
+    c.avatar = next;
+    c.avatarLoaded = true;
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-avatar', cloudAvatar: next })); } catch (_) {}
+    }
+    if (state.account) {
+      try {
+        const res = await fetch('/api/cloud/avatar', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ cloudAvatar: next })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || !data.ok) {
+          cloudAvatarError((data && data.error) || '아바타를 저장하지 못했어요.');
+          return;
+        }
+      } catch (_) {
+        if (!(c.ws && c.ws.readyState === WebSocket.OPEN)) {
+          cloudAvatarError('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+      }
+    } else {
+      saveCloudGuestAvatar(next);
+    }
+    if (c.you) {
+      c.you.cloudAvatar = next;
+      const me = c.participants.get(c.you.id);
+      if (me) {
+        me.cloudAvatar = next;
+        renderCloudParticipantArt(me);
+      }
+    }
+    if (state.navTab === 'friends') renderFriends();
+    closeCloudAvatarModal();
+    showToast(state.account ? '구름 아바타를 저장했어요. 계정에 이어져요.' : '구름 아바타를 저장했어요.');
+  }
+
+  // ---- 구름 공간 연결 ----
+  function closeCloudSocket() {
+    const c = state.cloud;
+    if (!c.ws) return;
+    const ws = c.ws;
+    c.ws = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onclose = null;
+    ws.onerror = () => {};
+    try { ws.close(); } catch (_) {}
+  }
+
+  function closeCloudSpace(opts = {}) {
+    const c = state.cloud;
+    if (!c.open && !c.ws && !c.joined) return;
+    c.open = false;
+    c.joined = false;
+    c.joining = false;
+    window.clearTimeout(c.reconnectTimer);
+    c.reconnectTimer = null;
+    stopCloudLoop();
+    if (c.ws) {
+      const ws = c.ws;
+      const openState = ws.readyState === WebSocket.OPEN;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = () => {};
+      if (openState) { try { ws.send(JSON.stringify({ type: 'cloud-leave' })); } catch (_) {} }
+      try { ws.close(); } catch (_) {}
+      c.ws = null;
+    }
+    for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
+    c.bubbles.clear();
+    c.participants.clear();
+    c.log = [];
+    c.you = null;
+    c.myTarget = null;
+    c.keys.clear();
+    c.view.drag = null;
+    c.view.draggingActive = false;
+    c.view.panX = 0;
+    c.view.panY = 0;
+    c.popoverId = null;
+    if (els.cloudPopover) els.cloudPopover.hidden = true;
+    if (els.cloudAvatars) els.cloudAvatars.textContent = '';
+    if (els.cloudLogList) els.cloudLogList.textContent = '';
+    if (els.cloudViewport) els.cloudViewport.classList.remove('is-dragging');
+    if (els.cloudLog) els.cloudLog.hidden = true;
+    if (els.cloudModeTalk) { /* keep mode */ }
+    c.logOpen = false;
+    if (els.cloudLogToggle) els.cloudLogToggle.setAttribute('aria-pressed', 'false');
+    if (els.cloudView) els.cloudView.hidden = true;
+    if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
+    if (els.cloudAvatarModal) els.cloudAvatarModal.hidden = true;
+    cloudAvatarDraft = null;
+    hideCloudStatus();
+    if (els.app) els.app.classList.remove('cloud-mode');
+    if (els.cloudCount) els.cloudCount.textContent = '0명 떠다니는 중';
+    if (!opts.keepNotify) ensureNotifySocket();
+  }
+
+  async function openCloudSpace() {
+    const c = state.cloud;
+    if (c.open) return;
+    if (state.joined || state.joining) leaveChat(false);
+    c.open = true;
+    closeNotifySocket();
+    if (els.app) els.app.classList.add('cloud-mode');
+    els.cloudView.hidden = false;
+    els.cloudPopover.hidden = true;
+    buildCloudSky();
+    bindCloudKeys();
+    bindCloudPointer();
+    await ensureCloudAvatarLoaded();
+    if (!c.open) return;
+    connectCloud();
+    window.requestAnimationFrame(() => { if (c.open) cloudLayout(); });
+  }
+
+  function connectCloud() {
+    const c = state.cloud;
+    if (!c.open) return;
+    window.clearTimeout(c.reconnectTimer);
+    closeCloudSocket();
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl());
+    } catch (_) {
+      showCloudStatus('연결할 수 없어요. 잠시 후 다시 시도해 주세요.', true);
+      return;
+    }
+    c.ws = ws;
+    c.joining = true;
+    c.joined = false;
+    if (els.cloudJoinHint) els.cloudJoinHint.hidden = false;
+    if (els.cloudJoinHintText) els.cloudJoinHintText.textContent = '구름 위로 올라가는 중…';
+    hideCloudStatus();
+
+    const joinTimer = window.setTimeout(() => {
+      if (c.ws !== ws || c.joined) return;
+      c.joining = false;
+      if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
+      showCloudStatus('서버 응답이 없어요.', true);
+    }, 12000);
+
+    ws.onopen = () => {
+      if (c.ws !== ws) return;
+      try {
+        ws.send(JSON.stringify({ type: 'cloud-join', nickname: nicknameForJoin(), cloudAvatar: c.avatar || null }));
+      } catch (_) {}
+    };
+    ws.onmessage = (event) => {
+      if (c.ws !== ws) return;
+      if (!pageAlive()) return;
+      let msg;
+      try { msg = JSON.parse(event.data); } catch (_) { return; }
+      if (!msg || typeof msg !== 'object') return;
+      handleCloudMessage(ws, joinTimer, msg);
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      window.clearTimeout(joinTimer);
+      if (c.ws !== ws) return;
+      c.ws = null;
+      c.joining = false;
+      const wasJoined = c.joined;
+      c.joined = false;
+      if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
+      if (!c.open) return;
+      if (c.rejectedAt && Date.now() - c.rejectedAt < 5000) return; // rejected join: do not loop
+      if (wasJoined) showCloudStatus('구름 공간 연결이 끊어졌어요.', true);
+      else showCloudStatus('연결이 끊어졌어요. 다시 연결하는 중…', false);
+      window.clearTimeout(c.reconnectTimer);
+      c.reconnectTimer = window.setTimeout(() => { if (c.open && !c.ws) connectCloud(); }, 2600);
+    };
+  }
+
+  function handleCloudMessage(ws, joinTimer, msg) {
+    const c = state.cloud;
+    switch (msg.type) {
+      case 'cloud-joined': {
+        window.clearTimeout(joinTimer);
+        c.joining = false;
+        c.joined = true;
+        c.rejectedAt = 0;
+        if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
+        hideCloudStatus();
+        const you = msg.you || {};
+        c.you = {
+          id: you.id,
+          nickname: you.nickname || '손님',
+          cloudAvatar: you.cloudAvatar ? cloudNormalizeAvatar(you.cloudAvatar) : null,
+          x: Number(you.x) || 800,
+          y: Number(you.y) || 500
+        };
+        if (you.account) { state.account = you.account; applyAccountHeader(); }
+        c.myPos.x = c.you.x;
+        c.myPos.y = c.you.y;
+        c.myTarget = null;
+        c.lastSent.x = c.myPos.x;
+        c.lastSent.y = c.myPos.y;
+        c.participants.clear();
+        const list = Array.isArray(msg.participants) ? msg.participants : [];
+        for (const p of list) {
+          if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
+        }
+        if (!c.participants.has(c.you.id)) {
+          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y }));
+        }
+        renderCloudParticipants();
+        for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
+        c.bubbles.clear();
+        c.log = [];
+        if (Array.isArray(msg.recent)) {
+          for (const b of msg.recent) addCloudBubble(b, { fromHistory: true });
+        }
+        renderCloudLog();
+        updateCloudCount(msg.count != null ? msg.count : c.participants.size);
+        cloudLayout();
+        c.view.panX = 0;
+        c.view.panY = 0;
+        c.view.cx = c.myPos.x;
+        c.view.cy = c.myPos.y;
+        clampCloudCamera(true);
+        applyCloudCamera();
+        startCloudLoop();
+        break;
+      }
+      case 'cloud-peer-joined': {
+        if (msg.participant && msg.participant.id) {
+          c.participants.set(msg.participant.id, makeCloudParticipant(msg.participant));
+          renderCloudParticipants();
+        }
+        updateCloudCount(msg.count != null ? msg.count : c.participants.size);
+        break;
+      }
+      case 'cloud-move': {
+        const p = c.participants.get(msg.id);
+        if (p) {
+          p.x = Number(msg.x) || p.x;
+          p.y = Number(msg.y) || p.y;
+        }
+        break;
+      }
+      case 'cloud-say': {
+        if (msg.bubble) addCloudBubble(msg.bubble);
+        break;
+      }
+      case 'cloud-avatar': {
+        if (msg.id && msg.cloudAvatar) {
+          const p = c.participants.get(msg.id);
+          if (p) {
+            p.cloudAvatar = cloudNormalizeAvatar(msg.cloudAvatar);
+            renderCloudParticipantArt(p);
+          }
+          if (c.popoverId === msg.id) renderCloudPopoverContent();
+          if (state.navTab === 'friends') renderFriends();
+        }
+        break;
+      }
+      case 'cloud-avatar-saved': {
+        if (msg.cloudAvatar) {
+          c.avatar = cloudNormalizeAvatar(msg.cloudAvatar);
+          if (c.you) {
+            c.you.cloudAvatar = c.avatar;
+            const me = c.participants.get(c.you.id);
+            if (me) {
+              me.cloudAvatar = c.avatar;
+              renderCloudParticipantArt(me);
+            }
+          }
+        }
+        break;
+      }
+      case 'cloud-left': {
+        if (msg.id) {
+          const p = c.participants.get(msg.id);
+          if (p) {
+            if (c.popoverId === msg.id) closeCloudPopover();
+            if (p.bubbleEl && p.bubbleEl.record) removeCloudBubble(p.bubbleEl.record.id, { keepLog: true });
+            if (p.el) p.el.remove();
+            c.participants.delete(msg.id);
+          }
+        }
+        updateCloudCount(msg.count != null ? msg.count : c.participants.size);
+        break;
+      }
+      case 'cloud-invite-sent': {
+        c.lastInviteResult = msg;
+        if (!msg.ok && msg.code !== 'invalid_invite') showToast('초대를 보내지 못했어요.');
+        break;
+      }
+      case 'cloud-invite': {
+        handleCloudInviteReceived(msg);
+        break;
+      }
+      case 'cloud-error': {
+        const text = msg.message || '구름 공간에 문제가 생겼어요.';
+        if (c.joining) {
+          c.joining = false;
+          c.rejectedAt = Date.now();
+          window.clearTimeout(joinTimer);
+          if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
+          showCloudStatus(text, true);
+          showToast(text);
+          closeCloudSocket();
+        } else {
+          showToast(text);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function setCloudMode(mode) {
+    const c = state.cloud;
+    c.mode = mode === 'think' ? 'think' : 'talk';
+    const think = c.mode === 'think';
+    if (els.cloudModeTalk) {
+      els.cloudModeTalk.classList.toggle('active', !think);
+      els.cloudModeTalk.setAttribute('aria-checked', think ? 'false' : 'true');
+    }
+    if (els.cloudModeThink) {
+      els.cloudModeThink.classList.toggle('active', think);
+      els.cloudModeThink.classList.toggle('think-mode', think);
+      els.cloudModeThink.setAttribute('aria-checked', think ? 'true' : 'false');
+    }
+    if (els.cloudInput) {
+      els.cloudInput.placeholder = think ? '혼자 중얼거릴 말을 적어 보세요… (생각 풍선으로 살며시 떠요)' : '가까이 있는 사람에게 말을 걸어 보세요…';
+    }
+    if (els.cloudComposerHint) {
+      els.cloudComposerHint.textContent = think
+        ? '혼잣말은 아바타 위에 몽글몽글한 생각 풍선으로 떠 있다가 잠시 뒤 서서히 사라져요'
+        : '가까울수록 또렷하게 들려요 · 멀어지면 작고 흐려져요 · 반경 밖이면 ··· 로 들려요 · 클릭/드래그 이동, WASD·방향키 이동';
+    }
+  }
+
+  function autoGrowCloudInput() {
+    const input = els.cloudInput;
+    if (!input) return;
+    input.style.height = 'auto';
+    const measured = Number(input.scrollHeight) || 0;
+    const next = Math.min(Math.max(measured, 32), 84);
+    input.style.height = `${next}px`;
+  }
+
+  function sendCloudMessage() {
+    const c = state.cloud;
+    const input = els.cloudInput;
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    if (!c.joined || !c.ws || c.ws.readyState !== WebSocket.OPEN) {
+      showToast('구름 공간에 연결되는 중이에요. 잠시만 기다려 주세요.');
+      return;
+    }
+    if (text.length > 200) {
+      showToast('메시지는 200자 이하로 입력해 주세요.');
+      return;
+    }
+    try { c.ws.send(JSON.stringify({ type: 'cloud-say', mode: c.mode, text })); } catch (_) { return; }
+    input.value = '';
+    autoGrowCloudInput();
+    try { input.focus(); } catch (_) {}
+  }
+
+  function recenterCloudCamera() {
+    const c = state.cloud;
+    c.view.panX = 0;
+    c.view.panY = 0;
+    if (c.you) {
+      c.view.cx = c.myPos.x;
+      c.view.cy = c.myPos.y;
+    }
+    clampCloudCamera(true);
+    applyCloudCamera();
   }
 
   // -------------------------------------------------------------------------
@@ -4193,7 +5923,59 @@
   });
   if (els.navChat) els.navChat.addEventListener('click', () => switchNavTab('chat'));
   if (els.navFriends) els.navFriends.addEventListener('click', () => switchNavTab('friends'));
+  if (els.navCloud) els.navCloud.addEventListener('click', () => switchNavTab('cloud'));
   if (els.navSettings) els.navSettings.addEventListener('click', () => switchNavTab('settings'));
+
+  // v3.5: 구름 공간 (Cloud Space) wiring
+  if (els.cloudAvatarBtn) els.cloudAvatarBtn.addEventListener('click', openCloudAvatarModal);
+  if (els.settingsCloudAvatarBtn) els.settingsCloudAvatarBtn.addEventListener('click', openCloudAvatarModal);
+  if (els.settingsCloudEnterBtn) els.settingsCloudEnterBtn.addEventListener('click', () => switchNavTab('cloud'));
+  if (els.cloudLogToggle) els.cloudLogToggle.addEventListener('click', () => toggleCloudLog());
+  if (els.cloudLogClose) els.cloudLogClose.addEventListener('click', () => toggleCloudLog(false));
+  if (els.cloudRecenterBtn) els.cloudRecenterBtn.addEventListener('click', recenterCloudCamera);
+  if (els.cloudModeTalk) els.cloudModeTalk.addEventListener('click', () => setCloudMode('talk'));
+  if (els.cloudModeThink) els.cloudModeThink.addEventListener('click', () => setCloudMode('think'));
+  if (els.cloudSendBtn) els.cloudSendBtn.addEventListener('click', sendCloudMessage);
+  if (els.cloudInput) {
+    els.cloudInput.addEventListener('input', autoGrowCloudInput);
+    els.cloudInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      sendCloudMessage();
+    });
+  }
+  if (els.cloudAvatarCloseBtn) els.cloudAvatarCloseBtn.addEventListener('click', closeCloudAvatarModal);
+  if (els.cloudAvatarCancelBtn) els.cloudAvatarCancelBtn.addEventListener('click', closeCloudAvatarModal);
+  if (els.cloudAvatarSaveBtn) els.cloudAvatarSaveBtn.addEventListener('click', saveCloudAvatar);
+  if (els.cloudAvatarRandomBtn) els.cloudAvatarRandomBtn.addEventListener('click', () => {
+    if (!window.SUDA || typeof window.SUDA.randomCloudAvatar !== 'function') return;
+    cloudAvatarDraft = cloudNormalizeAvatar(window.SUDA.randomCloudAvatar());
+    cloudAvatarError('');
+    renderCloudAvatarModal();
+  });
+  if (els.cloudAvatarResetBtn) els.cloudAvatarResetBtn.addEventListener('click', () => {
+    cloudAvatarDraft = cloudNormalizeAvatar(null);
+    cloudAvatarError('');
+    renderCloudAvatarModal();
+  });
+  if (els.cloudAvatarModal) els.cloudAvatarModal.addEventListener('click', (event) => {
+    if (event.target === els.cloudAvatarModal) closeCloudAvatarModal();
+  });
+  if (els.cloudInviteJoin) els.cloudInviteJoin.addEventListener('click', joinCloudInvite);
+  if (els.cloudInviteClose) els.cloudInviteClose.addEventListener('click', hideCloudInvite);
+  if (els.cloudStatus) {
+    els.cloudStatus.addEventListener('click', (event) => {
+      if (event.target && event.target.id === 'cloud-reconnect-btn' && state.cloud.open) connectCloud();
+    });
+  }
+  if (els.cloudViewport) {
+    els.cloudViewport.addEventListener('pointerdown', (event) => {
+      const target = event.target;
+      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status'))) return;
+      if (state.cloud.popoverId) closeCloudPopover();
+    }, true);
+  }
   if (els.roomSearch) els.roomSearch.addEventListener('input', applyRoomSearch);
   if (els.listNewRoomBtn) els.listNewRoomBtn.addEventListener('click', openCreateModal);
   if (els.pillCreateRoom) els.pillCreateRoom.addEventListener('click', openCreateModal);
@@ -4330,6 +6112,14 @@
     if (event.key !== 'Escape') return;
     if (els.lightbox && !els.lightbox.hidden) {
       closeLightbox();
+      return;
+    }
+    if (els.cloudAvatarModal && !els.cloudAvatarModal.hidden) {
+      closeCloudAvatarModal();
+      return;
+    }
+    if (state.cloud && state.cloud.popoverId) {
+      closeCloudPopover();
       return;
     }
     if (els.msgMenu && !els.msgMenu.hidden) {

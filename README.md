@@ -1,11 +1,16 @@
 # render-web-server · 수다방 💬
 
-누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**, 그리고 **아이디·비밀번호 계정(회원가입/로그인)**과 **관리자 모드**를 제공하는 실시간 채팅 사이트입니다.
-Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방·대화 기록·계정·세션은 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
+누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**, **아이디·비밀번호 계정(회원가입/로그인)**과 **관리자 모드**, 그리고 사람들이 둥둥 떠다니며 입체 아바타로 대화하는 **구름 공간(Cloud Space)**을 제공하는 실시간 채팅 사이트입니다.
+Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방·대화 기록·계정·세션·구름 아바타·친구는 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
 서버가 잠들거나 재시작·재배포되어도 방 설정·대화 기록·계정이 그대로 유지됩니다.
 
 ## 기능
 
+- **v3.5.0 — 구름 공간(Cloud Space) · 입체 아바타 · 입체 대화**
+  - **구름 공간 탭**: 데스크톱 왼쪽 레일과 모바일 하단 탭에 `구름 공간` 탭 추가(직접 그린 SVG 구름 아이콘). 1600×1000 월드 좌표계 위의 2.5D 부유 공간으로, 입장하면 **랜덤 위치에 스폰**되어 가만히 있어도 `float` 애니메이션(위아래·좌우 살랑살랑 + 미세 회전)으로 둥둥 떠다닙니다. 3겹 패럴랙스 구름 배경(`cloud-drift`)·구름 그림자로 깊이감을 주고, 반응형 뷰포트에 **부드러운 카메라 추종** + 드래그 패닝 + `내 위치` 되돌리기, **클릭/터치 이동**과 **WASD/방향키 이동**, WebSocket 실시간 위치·상태 동기화를 지원합니다.
+  - **입체 아바타 빌더**: 구름 공간 상단(또는 설정)의 `내 아바타 꾸미기` 모달. 입체 그라데이션·스페큘러 하이라이트·림 섀도·2.5D 원근 틸트가 들어간 **커스텀 SVG 구름 아바타**를 조합합니다 — 체형(구름 요정·둥근 구름·별구름·달구름), 컬러 테마 8종, 표정·눈 6종, 헤어 5종, 모자·액세서리 8종(선글라스·헤드폰·리본·왕관·구름 모자·꽃·후광 등), 구름 받침대 5종(뽀송·무지개·별빛·고리 구름), 오라 효과 4종 + 랜덤/기본으로. **로그인 계정은 `cloud_avatars` 테이블에**, 게스트는 `localStorage`에 저장되고 저장 즉시 실시간으로 다른 사람에게 반영됩니다.
+  - **혼잣말 & 거리 기반 입체 대화**: 하단 입력창의 `일반 대화 / 혼잣말` 토글. **혼잣말**은 아바타 위에 몽글몽글한 구름 생각 풍선(점점 작아지는 꼬리 방울, `think-drift` 모션)으로 떠 있다가 약 7.6초 뒤 서서히 사라집니다. **입체적 대화**는 아바타 간 거리에 따라 말풍선의 크기·투명도·블러가 달라집니다(가까움 ≤120 = 100% 또렷·큼 → 멀어질수록 작고 흐릿 → 청취 반경 520 밖이면 웅성거림 `···` 또는 안 들림). 알림음 설정을 존중해 가까운 말풍선에는 Web Audio `StereoPannerNode`로 좌우 거리감 있는 미세 팝 소리를 냅니다. `대화 로그` 미니 패널로 최근 말·혼잣말 흐름을 확인할 수 있습니다.
+  - **아바타 클릭 → 친구 추가 · 채팅방 바로 만들기**: 다른 사람 아바타를 클릭/터치하면 입체 아바타·닉네임·거리·최근 상태가 담긴 미니 프로필 팝오버가 뜨고, `친구 추가`로 친구 목록에 담습니다(계정은 DB `friends` 테이블, 게스트는 `localStorage`). `친구` 탭에서 친구 목록·상태 확인·바로 `채팅하기`·삭제를 지원합니다. `채팅방 만들기`는 6자리 코드의 1:1 팀 채팅방을 즉시 생성해 내 방 목록에 추가하고 그 방으로 이동하며, 상대가 접속 중이면 **실시간 초대 배너**(`cloud-invite`, 알림음·진동)를 보내 `지금 합류`로 바로 들어올 수 있게 합니다.
 - **v3.4.0 — 화면 전환·액션 애니메이션 (자연스러운 앱 모션)**
   - **화면 전환**: 모바일(≤880px) 채팅 목록 → 채팅방 진입 시 채팅 패널이 오른쪽에서 슬라이드 인(`chat-slide-in`), 뒤로가기 시 오른쪽으로 빠지며 목록이 왼쪽에서 따라 들어옴(`chat-slide-out` + `list-slide-in`, 220ms). 하단 탭(채팅·친구·설정) 전환은 페이드+미세 슬라이드(`view-enter-mobile`). 데스크톱은 탭 전환·방 전환 시 콘텐츠 영역 페이드+미세 리프트(`view-enter`: `translateY(4px) → 0`, 200ms `cubic-bezier(0.22,1,0.36,1)`)
   - **메시지 액션**: 새로 전송/수신된 말풍선에만 등장 모션(`msg-in`: `translateY(8px) scale(0.985) → 1`, 200ms `cubic-bezier(0.22,1,0.36,1)`, `.msg-enter`). 초기 히스토리 대량 렌더(`renderHistory`)에는 붙이지 않아 산만하지 않음. 공감 리액션 배지는 추가·토글 시 탄성 `pop`(`reaction-pop`). 입력창 위 배너(답장/수정/첨부 프리뷰)는 슬라이드-업+페이드(`banner-up`). 새 메시지 스크롤 필·인앱 알림 배너·토스트는 위·아래에서 부드럽게 진입/퇴장(Web Animations API 퇴장 모션, `prefers-reduced-motion`·미지원 환경에서는 즉시)
@@ -83,7 +88,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.4.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.5.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
@@ -115,6 +120,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/rooms/browse` — body `{ codes: [...] }` — 게스트가 가진 팀 코드들의 방 정보·마지막 메시지·없는 코드(`missing`)·자유채팅 미리보기 조회
   - `POST /api/attachments` — body `{ room, senderId, uploadToken, kind: 'image'|'file', name, mime, data(base64), text?, replyTo? }` → 첨부 메시지 생성·브로드캐스트 (사진 3MB·파일 2MB 제한, 채팅방 접속 토큰 검증)
   - `GET /api/attachments/:id` — 첨부 파일 제공(이미지는 inline, 파일은 `application/octet-stream` 첨부 다운로드)
+- **구름 공간 · 친구 API (v3.5)**
+  - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 1600, height: 1000 }, hearingRadius: 520, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
+  - `GET /api/cloud/avatar` — 내 구름 아바타 조회 `{ ok, guest, cloudAvatar }` (로그인 계정은 `cloud_avatars`에서, 게스트는 `null`)
+  - `PUT /api/cloud/avatar` — 로그인 필요, body `{ cloudAvatar }` → `{ ok, cloudAvatar }` (`400 invalid_cloud_avatar`, 미로그인 `401 login_required`)
+  - `GET /api/friends` — 로그인 필요, 계정 친구 목록 `{ ok, friends: [{ friendId, nickname, cloudAvatar, createdAt, online }] }`
+  - `POST /api/friends` — 로그인 필요, body `{ friendId, nickname, cloudAvatar? }` → `201 { ok, friend }` (`400 self_friend`, `400 invalid_friend`, `400 friend_limit`)
+  - `DELETE /api/friends/:friendId` — 로그인 필요 → `{ ok, friendId }`
 - **v3 WebSocket 메시지**
   - `{ type: "join" }` 응답의 `you.uploadToken`, `you.lastReadSeq`, `participants[].lastReadSeq`, `reads[]`(방 멤버·현재 입장 소켓의 `{ userId, lastReadSeq }`) 추가. `presence`에도 `reads[]` 포함
   - `{ type: "read", seq }` → `read-update` — 실제로 방에 입장한 소켓이 방에 존재하는 최대 seq까지만 읽음 처리(그 이상은 무시). 방 밖/홈 화면/`account_rooms` 참여만으로는 읽음이 바뀌지 않음
@@ -124,6 +136,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `{ type: "delete", messageId }` → `message-deleted` (본인 또는 관리자)
   - `{ type: "read", seq }` → `read-update`
   - `{ type: "leave-room" }` — 명시적 방 나가기(계정이면 `account_rooms`에서 제거, `room-left` 응답). `{ type: "leave" }`/소켓 종료는 참여 유지
+- **구름 공간 WebSocket 메시지 (v3.5)**
+  - `{ type: "cloud-join", nickname?, cloudAvatar? }` → `cloud-joined` `{ you: { id, nickname, cloudAvatar, x, y, account }, world, hearingRadius, count, participants[], recent[] }`. 1600×1000 안의 랜덤 위치에 스폰되며, 로그인 계정은 저장된 구름 아바타가 자동으로 적용됩니다. 다른 사람에게는 `cloud-peer-joined` 브로드캐스트
+  - `{ type: "cloud-move", x, y }` → `cloud-move { id, x, y }` (월드 경계로 클램프, 초당 ~40회 가드)
+  - `{ type: "cloud-say", mode: "talk"|"think", text }` → `cloud-say { bubble: { id, senderId, nickname, cloudAvatar, mode, text, x, y, createdAt } }` (최대 200자, 최근 40개 로그 보관)
+  - `{ type: "cloud-avatar", cloudAvatar }` → 클라우드 참가자에게 `cloud-avatar { id, cloudAvatar }` + 본인에게 `cloud-avatar-saved` (계정이면 `cloud_avatars` 저장)
+  - `{ type: "cloud-invite", targetId, roomCode }` → 대상 사용자의 소켓에 `cloud-invite { from: { id, nickname }, roomCode, roomName }` 전달, 보낸 이에게 `cloud-invite-sent { ok, delivered, roomCode }`
+  - `{ type: "cloud-leave" }` → `cloud-left { id, count }` (소켓 종료 시 자동)
 - `WS /ws` — 실시간 채팅 WebSocket
   - `{ type: "join", room: "free" | "6자리 코드", nickname?, avatar? }`
   - `{ type: "message", text }` — 최대 500자, 5초에 10개까지
@@ -139,6 +158,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - 업로드 이미지: `data:image/(png|jpeg|webp);base64,...` 형식, 최대 40KB
 - 이미지 URL: `https://`만 허용 (최대 500자)
 - WebSocket 최대 페이로드: 64KB (`MAX_PAYLOAD_BYTES`)
+- 구름 아바타 구성(모두 화이트리스트 검증, 알 수 없는 값은 `400 invalid_cloud_avatar`): `body: fairy|round|star|moon`, `theme: sky|peach|mint|lilac|sunset|ocean|rose|midnight`, `eyes: happy|sparkle|wink|sleepy|surprised|closed`, `hair: none|tuft|bangs|twin|bun`, `accessory: none|sunglasses|headphones|ribbon|crown|hat|flower|halo`, `pedestal: none|puff|rainbow|starlight|ring`, `aura: none|glow|sparkles|orbit`
+- 구름 공간 월드: 1600×1000, 청취 반경 520, 말풍선 최대 200자
 
 ## 데이터 영구 저장 (Neon Postgres)
 
@@ -153,6 +174,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - **room_reads** — `room_code`(→ rooms.code, ON DELETE CASCADE), `user_id`, `last_read_seq`, `updated_at` — 방별 읽음 위치
 - **accounts** — `id`(PK), `username`(UNIQUE, 소문자 정규화), `password_hash`(scrypt: `scrypt$<salt hex>$<hash hex>`), `nickname`, `avatar`(JSONB), `role`(`user` | `admin`), `is_banned`(기본 FALSE), `created_at`, `updated_at`
 - **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일)
+- **cloud_avatars** (v3.5) — `username`(PK, → accounts.username, ON DELETE CASCADE), `avatar`(JSONB: 구름 아바타 구성), `updated_at`
+- **friends** (v3.5) — `username`(→ accounts.username, ON DELETE CASCADE), `friend_id`(친구 사용자 id: `acct:<username>` 또는 게스트 소켓 id), `nickname`, `cloud_avatar`(JSONB), `created_at`, PK(`username`, `friend_id`). 게스트의 친구 목록은 브라우저 `localStorage`(`sudabang-friends`)에 저장됩니다.
 - 방별 최근 `chat` 메시지 최대 100건(`MAX_HISTORY`)을 입장 시 히스토리로 복원합니다. 입장/퇴장 시스템 알림은 `type = 'system'`으로 기록되지만 히스토리로는 되돌리지 않습니다.
 - 메시지는 브로드캐스트 전에 DB에 저장을 시도하고, DB 오류가 나도 메시지 전달은 계속됩니다(오류는 로그와 `/api/health`의 `db` 상태로만 보고).
 
@@ -183,11 +206,15 @@ DATABASE_URL='postgresql://...' npm start
 PORT=3100 node server.js &   # 별도 터미널
 node ../chat-verify-v2.mjs ws://127.0.0.1:3100/ws http://127.0.0.1:3100
 
-# 2) Neon 영구 저장 + 계정/관리자 E2E 테스트 (격리 스키마에서 실행)
+# 3) Neon 영구 저장 + 계정/관리자 + 구름 공간 E2E 테스트 (격리 스키마에서 실행)
 NEON_DATABASE_URL='postgresql://...' npm test
 #   = node test/run-isolated.mjs
-#     → 임시 스키마를 만들어 그 안에서 persistence-test.mjs 와 account-test.mjs 를 실행하고 끝나면 스키마를 삭제합니다.
+#     → 임시 스키마를 만들어 그 안에서 persistence-test.mjs · account-test.mjs · cloud-test.mjs 를 실행하고 끝나면 스키마를 삭제합니다.
 #       실제 서비스 데이터가 들어 있는 public 스키마(대화 기록·계정)는 건드리지 않습니다.
+
+# 4) 구름 공간 전용 브라우저 검증 (Playwright, 로컬은 임시 스키마 서버 자동 실행)
+node cloud-verify.mjs
+#   라이브: BASE=https://sudabang-chat-i9y7.onrender.com/ node cloud-verify.mjs
 ```
 
 `test/run-isolated.mjs`는 연결 문자열의 `options=-c search_path=<임시 스키마>`를 붙여 테스트와 테스트가 띄우는 서버를 모두 임시 스키마에 연결하고, 전후 `public` 스키마 스냅샷이 같은지도 확인합니다.
@@ -209,6 +236,7 @@ NEON_DATABASE_URL='postgresql://...' npm test
 
 ## 버전
 
+- 3.5.0 — 구름 공간(Cloud Space): 1600×1000 부유 월드(랜덤 스폰·`float`·패럴랙스 구름·드래그 패닝·카메라 추종·클릭/터치·WASD 이동), 입체 구름 아바타 빌더(계정 `cloud_avatars`·게스트 `localStorage`), 혼잣말 생각 풍선과 거리 기반 입체 말풍선(크기·투명도·블러·`···` 응성거림·StereoPanner 팝 사운드·대화 로그), 아바타 클릭 프로필 팝오버 → 친구 추가(`friends`)·친구 탭·6자리 팀 채팅방 바로 만들기·실시간 초대 배너
 - 3.4.0 — 화면 전환·액션 애니메이션: 모바일 방 진입/뒤로가기 좌우 슬라이드와 탭 페이드-슬라이드, 데스크톱 탭/방 전환 페이드-리프트, 새 말풍선 등장(`msg-in`)·리액션 팝·입력창 배너 슬라이드-업·스크롤 필/인앱 알림 배너/토스트 진입·퇴장, 모달·메뉴·피커 등장 모션, 버튼 눌림 마이크로 모션, `prefers-reduced-motion` 대응
 - 3.3.0 — 소프트 프리미엄 톤업: 6~10px 절제 모서리, 뉴트럴 라이트/차콜 다크 팔레트, 인디고 포인트 컬러 `#3B5BDB`, 얇은 헤어라인 보더, 옅은 앰비언트 그림자, 160ms 마이크로 인터랙션
 - 3.2.0 — 모바일 크롬 자동완성 바 억제(textarea 입력창·Enter 전송), 카톡 스타일 실시간 알림(인앱 배너·브라우저 알림·알림음/진동·안 읽은 배지·설정 토글)

@@ -46,7 +46,15 @@
     adminCog: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>',
     imagePlus: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M4.5 17l4.8-4.8 3.4 3.4 2.6-2.4 4.2 3.8"/><path d="M12 7.5v4M10 9.5h4"/>',
     single: '<circle cx="12" cy="8.2" r="3.6"/><path d="M4.8 20c.5-3.7 3.5-6 7.2-6s6.7 2.3 7.2 6"/>',
-    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.2-3.8-8.5s1.3-6.2 3.8-8.5z"/>'
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.2-3.8-8.5s1.3-6.2 3.8-8.5z"/>',
+    cloud: '<path d="M7.2 18.2h9.6a4.1 4.1 0 0 0 .8-8.12 6.1 6.1 0 0 0-11.6 1.5 3.5 3.5 0 0 0 1.2 6.62z"/><path d="M8.4 14.8h2.2M12 14.8h3.6"/>',
+    thought: '<path d="M5 12.2a3.8 3.8 0 0 1 3.6-3.8 4.8 4.8 0 0 1 9.1 1.1 3.2 3.2 0 0 1 .5 6.3H5.6A3.5 3.5 0 0 1 5 12.2z"/><circle cx="7.4" cy="18.2" r="1"/><circle cx="4.8" cy="20.8" r=".6"/>',
+    userPlus: '<circle cx="10" cy="8.5" r="3.4"/><path d="M3.5 19.5c.4-3.4 3.1-5.4 6.5-5.4 1 0 2 .2 2.8.6"/><path d="M18.5 13.5v6M15.5 16.5h6"/>',
+    userCheck: '<circle cx="10" cy="8.5" r="3.4"/><path d="M3.5 19.5c.4-3.4 3.1-5.4 6.5-5.4 1 0 2 .2 2.8.6"/><path d="M15 17l2.3 2.3L21 15.5"/>',
+    sparkle: '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.2 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    shuffle: '<path d="M4 7h3.5l8 10H20"/><path d="M4 17h3.5l2.2-2.8M14.3 9.8L15.5 7H20"/><path d="M17.8 4.5L20 7l-2.2 2.5M17.8 14.5L20 17l-2.2 2.5"/>',
+    dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none"/>',
+    target: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.6"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>'
   };
 
   function icon(name, size) {
@@ -170,6 +178,252 @@
     return `<svg class="avatar-svg avatar-${id}" viewBox="0 0 64 64" width="${s}" height="${s}" aria-hidden="true" focusable="false">${body}</svg>`;
   }
 
+  // -------------------------------------------------------------------------
+  // Cloud Space (구름 공간) 3D-feel avatar builder
+  //   Every avatar is composed from gradients / highlights / rim shadows /
+  //   perspective tilt and a cloud pedestal — drawn entirely in SVG.
+  // -------------------------------------------------------------------------
+  const CLOUD_AVATAR_OPTIONS = {
+    body: [
+      { id: 'fairy', label: '구름 요정' },
+      { id: 'round', label: '둥근 구름' },
+      { id: 'star', label: '별구름' },
+      { id: 'moon', label: '달구름' }
+    ],
+    theme: [
+      { id: 'sky', label: '하늘', from: '#d9edff', mid: '#8ec5ff', to: '#4f7fe0', deep: '#3554b8', accent: '#3b5bdb', swatch: '#7fb3f5' },
+      { id: 'peach', label: '복숭아', from: '#ffe6d4', mid: '#ffb38f', to: '#f4794f', deep: '#c2552f', accent: '#e8663d', swatch: '#ffa07f' },
+      { id: 'mint', label: '민트', from: '#d6fbe9', mid: '#8fe6c2', to: '#37b48b', deep: '#1e8e6b', accent: '#1e8e6b', swatch: '#7fe0bd' },
+      { id: 'lilac', label: '라일락', from: '#efe4ff', mid: '#c3a6ff', to: '#8b6fe8', deep: '#6347c4', accent: '#6b4fd8', swatch: '#b79bf7' },
+      { id: 'sunset', label: '노을', from: '#fff0c8', mid: '#ffc172', to: '#ff8a4c', deep: '#cc5f2a', accent: '#e8683d', swatch: '#ffb070' },
+      { id: 'ocean', label: '바다', from: '#cdf3fb', mid: '#74cbe9', to: '#2e86c1', deep: '#1b5f8f', accent: '#1f6fa8', swatch: '#65bde0' },
+      { id: 'rose', label: '장미', from: '#ffe1ea', mid: '#ffa3c0', to: '#ef6396', deep: '#bf3c72', accent: '#d8437a', swatch: '#ff9dbb' },
+      { id: 'midnight', label: '미드나잇', from: '#8f9be6', mid: '#5a63b8', to: '#33397e', deep: '#23275e', accent: '#aeb9ff', swatch: '#5a63b8' }
+    ],
+    eyes: [
+      { id: 'happy', label: '웃는 눈' },
+      { id: 'sparkle', label: '반짝눈' },
+      { id: 'wink', label: '윙크' },
+      { id: 'sleepy', label: '졸린 눈' },
+      { id: 'surprised', label: '놀란 눈' },
+      { id: 'closed', label: '감은 눈' }
+    ],
+    hair: [
+      { id: 'none', label: '없음' },
+      { id: 'tuft', label: '삐죽머리' },
+      { id: 'bangs', label: '앞머리' },
+      { id: 'twin', label: '양갈래' },
+      { id: 'bun', label: '동그리' }
+    ],
+    accessory: [
+      { id: 'none', label: '없음' },
+      { id: 'sunglasses', label: '선글라스' },
+      { id: 'headphones', label: '헤드폰' },
+      { id: 'ribbon', label: '리본' },
+      { id: 'crown', label: '왕관' },
+      { id: 'hat', label: '구름 모자' },
+      { id: 'flower', label: '꽃' },
+      { id: 'halo', label: '후광' }
+    ],
+    pedestal: [
+      { id: 'none', label: '없음' },
+      { id: 'puff', label: '뽀송 구름' },
+      { id: 'rainbow', label: '무지개 구름' },
+      { id: 'starlight', label: '별빛 구름' },
+      { id: 'ring', label: '고리 구름' }
+    ],
+    aura: [
+      { id: 'none', label: '없음' },
+      { id: 'glow', label: '은은한 빛' },
+      { id: 'sparkles', label: '반짝별' },
+      { id: 'orbit', label: '궤도 고리' }
+    ]
+  };
+
+  const CLOUD_AVATAR_DEFAULT = {
+    v: 1, body: 'fairy', theme: 'sky', eyes: 'happy', hair: 'none', accessory: 'none', pedestal: 'puff', aura: 'none'
+  };
+  const CLOUD_AVATAR_KEYS = ['body', 'theme', 'eyes', 'hair', 'accessory', 'pedestal', 'aura'];
+
+  function normalizeCloudAvatar(cfg) {
+    const out = { ...CLOUD_AVATAR_DEFAULT };
+    if (cfg && typeof cfg === 'object') {
+      for (const key of CLOUD_AVATAR_KEYS) {
+        const val = cfg[key];
+        if (typeof val === 'string' && CLOUD_AVATAR_OPTIONS[key].some((o) => o.id === val)) out[key] = val;
+      }
+    }
+    return out;
+  }
+
+  function cloudThemeOf(id) {
+    return CLOUD_AVATAR_OPTIONS.theme.find((t) => t.id === id) || CLOUD_AVATAR_OPTIONS.theme[0];
+  }
+
+  let cavUid = 0;
+  function cavStar(cx, cy, r, fill, opacity) {
+    const k = Math.round(r * 0.3 * 100) / 100;
+    return `<path d="M${cx} ${cy - r} Q${cx + k} ${cy - k} ${cx + r} ${cy} Q${cx + k} ${cy + k} ${cx} ${cy + r} Q${cx - k} ${cy + k} ${cx - r} ${cy} Q${cx - k} ${cy - k} ${cx} ${cy - r} Z" fill="${fill}" opacity="${opacity}"/>`;
+  }
+
+  function cloudAvatarSvg(cfg, size) {
+    const c = normalizeCloudAvatar(cfg);
+    const th = cloudThemeOf(c.theme);
+    const s = size || 84;
+    cavUid += 1;
+    const u = `cav${cavUid}`;
+    const face = c.theme === 'midnight' ? '#f3f5ff' : '#2a2f4a';
+    const dark = th.deep;
+    const p = [];
+
+    p.push(`<defs>` +
+      `<linearGradient id="${u}-body" x1="0.15" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="${th.from}"/><stop offset="0.55" stop-color="${th.mid}"/><stop offset="1" stop-color="${th.to}"/></linearGradient>` +
+      `<linearGradient id="${u}-ped" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9d8f2"/></linearGradient>` +
+      `<linearGradient id="${u}-pednight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f8ad6"/><stop offset="1" stop-color="#3b4380"/></linearGradient>` +
+      `<radialGradient id="${u}-glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${th.accent}" stop-opacity="0.55"/><stop offset="1" stop-color="${th.accent}" stop-opacity="0"/></radialGradient>` +
+      `<linearGradient id="${u}-rainbow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff8fa3"/><stop offset="0.25" stop-color="#ffc46b"/><stop offset="0.5" stop-color="#ffe66d"/><stop offset="0.75" stop-color="#7fe0b0"/><stop offset="1" stop-color="#7fb8ff"/></linearGradient>` +
+      `<linearGradient id="${u}-crown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe58a"/><stop offset="1" stop-color="#e8b12c"/></linearGradient>` +
+      `</defs>`);
+
+    // soft contact shadow under the cloud pedestal (depth)
+    p.push(`<ellipse cx="60" cy="132" rx="38" ry="7" fill="#1b2a52" opacity="0.16"/>`);
+
+    // aura behind the body
+    if (c.aura === 'glow') {
+      p.push(`<circle cx="60" cy="74" r="54" fill="url(#${u}-glow)"/>`);
+    } else if (c.aura === 'sparkles') {
+      p.push(`<circle cx="60" cy="74" r="46" fill="url(#${u}-glow)" opacity="0.55"/>` +
+        cavStar(20, 52, 6, '#ffe58a', '.95') + cavStar(101, 46, 5, '#ffffff', '.9') + cavStar(106, 90, 4, '#ffe58a', '.85') + cavStar(16, 96, 4, '#ffffff', '.8') + cavStar(86, 22, 3.5, '#ffe58a', '.9'));
+    } else if (c.aura === 'orbit') {
+      p.push(`<ellipse cx="60" cy="80" rx="52" ry="15" fill="none" stroke="${th.accent}" stroke-width="2" stroke-opacity="0.55" stroke-dasharray="3 6" transform="rotate(-14 60 80)"/>` +
+        `<circle cx="107" cy="68" r="3.5" fill="${th.accent}"/>`);
+    }
+
+    // cloud pedestal
+    if (c.pedestal === 'puff' || c.pedestal === 'rainbow') {
+      if (c.pedestal === 'rainbow') p.push(`<path d="M27 121 A33 30 0 0 1 93 121" fill="none" stroke="url(#${u}-rainbow)" stroke-width="7" stroke-linecap="round"/>`);
+      p.push(`<circle cx="33" cy="124" r="11" fill="url(#${u}-ped)"/><circle cx="52" cy="119" r="13" fill="url(#${u}-ped)"/><circle cx="72" cy="120" r="12" fill="url(#${u}-ped)"/><circle cx="88" cy="125" r="9" fill="url(#${u}-ped)"/>` +
+        `<ellipse cx="60" cy="128" rx="38" ry="8" fill="url(#${u}-ped)"/>` +
+        `<ellipse cx="60" cy="132" rx="34" ry="5" fill="#8fa8d6" opacity="0.35"/>` +
+        `<circle cx="44" cy="115" r="6" fill="#ffffff" opacity="0.75"/>`);
+    } else if (c.pedestal === 'starlight') {
+      p.push(`<circle cx="34" cy="124" r="10" fill="url(#${u}-pednight)"/><circle cx="52" cy="119" r="12" fill="url(#${u}-pednight)"/><circle cx="72" cy="120" r="11" fill="url(#${u}-pednight)"/><circle cx="87" cy="125" r="8" fill="url(#${u}-pednight)"/>` +
+        `<ellipse cx="60" cy="128" rx="37" ry="8" fill="url(#${u}-pednight)"/>` +
+        cavStar(44, 118, 4, '#ffe58a', '.95') + cavStar(70, 121, 3.2, '#ffffff', '.9') + cavStar(84, 126, 2.6, '#ffe58a', '.9'));
+    } else if (c.pedestal === 'ring') {
+      p.push(`<ellipse cx="60" cy="126" rx="38" ry="9" fill="none" stroke="url(#${u}-ped)" stroke-width="8"/>` +
+        `<ellipse cx="60" cy="126" rx="38" ry="9" fill="none" stroke="#9db6e4" stroke-width="1.5" opacity="0.5"/>` +
+        `<circle cx="24" cy="124" r="6" fill="#ffffff"/><circle cx="97" cy="122" r="5" fill="#ffffff"/>`);
+    }
+
+    // wings for the cloud fairy
+    if (c.body === 'fairy') {
+      p.push(`<path d="M30 66 q-16-10-10-24 q14 4 16 16z" fill="${th.from}" opacity="0.92"/><path d="M90 66 q16-10 10-24 q-14 4-16 16z" fill="${th.from}" opacity="0.92"/>`);
+    }
+
+    // body silhouette — gradient fill + specular highlight + rim shadow
+    if (c.body === 'round') {
+      p.push(`<circle cx="60" cy="76" r="31" fill="url(#${u}-body)"/>` +
+        `<path d="M60 45 q1-10 8-10 q-3 4-2 9" fill="none" stroke="${dark}" stroke-width="3" stroke-linecap="round"/>` +
+        `<ellipse cx="43" cy="57" rx="13" ry="7" fill="#ffffff" opacity="0.34" transform="rotate(-24 43 57)"/>` +
+        `<circle cx="38" cy="53" r="3.6" fill="#ffffff" opacity="0.7"/>` +
+        `<path d="M32 92 a30 30 0 0 0 56 0 a36 30 0 0 1-56 0z" fill="#0b1633" opacity="0.16"/>`);
+    } else if (c.body === 'star') {
+      p.push(`<path d="M60 34 L72 58 L98 61 L79 80 L84 106 L60 93 L36 106 L41 80 L22 61 L48 58 Z" fill="url(#${u}-body)" stroke="${th.from}" stroke-width="3" stroke-linejoin="round"/>` +
+        `<ellipse cx="46" cy="56" rx="10" ry="5" fill="#ffffff" opacity="0.35" transform="rotate(-28 46 56)"/>` +
+        `<circle cx="42" cy="53" r="3" fill="#ffffff" opacity="0.75"/>` +
+        `<path d="M42 98 L60 86 L78 98 L74 104 L60 97 L46 104 Z" fill="#0b1633" opacity="0.14"/>`);
+    } else if (c.body === 'moon') {
+      p.push(`<circle cx="60" cy="76" r="31" fill="url(#${u}-body)"/>` +
+        `<path d="M78 50 a31 31 0 0 1 0 52 a26 26 0 0 0 0-52z" fill="#0b1633" opacity="0.18"/>` +
+        `<ellipse cx="44" cy="57" rx="12" ry="6.5" fill="#ffffff" opacity="0.34" transform="rotate(-24 44 57)"/>` +
+        `<circle cx="39" cy="53" r="3.2" fill="#ffffff" opacity="0.7"/>` +
+        `<circle cx="82" cy="93" r="4" fill="#0b1633" opacity="0.1"/><circle cx="72" cy="53" r="2.4" fill="#0b1633" opacity="0.1"/>`);
+    } else {
+      p.push(`<g fill="url(#${u}-body)">` +
+        `<circle cx="60" cy="64" r="27"/><circle cx="36" cy="77" r="17"/><circle cx="84" cy="77" r="17"/><circle cx="46" cy="93" r="15"/><circle cx="74" cy="93" r="15"/><circle cx="60" cy="98" r="14"/>` +
+        `</g>` +
+        `<ellipse cx="45" cy="55" rx="13" ry="7" fill="#ffffff" opacity="0.36" transform="rotate(-24 45 55)"/>` +
+        `<circle cx="39" cy="51" r="3.6" fill="#ffffff" opacity="0.72"/>` +
+        `<path d="M32 92 q10 12 28 12 q18 0 28-12 q-12 10-28 10 q-16 0-28-10z" fill="#0b1633" opacity="0.14"/>`);
+    }
+
+    // eyes / expression
+    const eyeL = 49;
+    const eyeR = 71;
+    const eyeY = 72;
+    if (c.eyes === 'sparkle') {
+      p.push(`<circle cx="${eyeL}" cy="${eyeY}" r="4.6" fill="${face}"/><circle cx="${eyeR}" cy="${eyeY}" r="4.6" fill="${face}"/>` +
+        `<circle cx="${eyeL - 1.5}" cy="${eyeY - 1.6}" r="1.7" fill="#ffffff"/><circle cx="${eyeR - 1.5}" cy="${eyeY - 1.6}" r="1.7" fill="#ffffff"/>` +
+        `<circle cx="${eyeL + 1.6}" cy="${eyeY + 1.6}" r="0.8" fill="#ffffff"/><circle cx="${eyeR + 1.6}" cy="${eyeY + 1.6}" r="0.8" fill="#ffffff"/>`);
+    } else if (c.eyes === 'wink') {
+      p.push(`<circle cx="${eyeL}" cy="${eyeY}" r="4.2" fill="${face}"/><circle cx="${eyeL - 1.4}" cy="${eyeY - 1.4}" r="1.4" fill="#ffffff"/>` +
+        `<path d="M${eyeR - 6} ${eyeY + 1} q6-7 12 0" stroke="${face}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`);
+    } else if (c.eyes === 'sleepy') {
+      p.push(`<path d="M${eyeL - 6} ${eyeY - 1} h12 M${eyeR - 6} ${eyeY - 1} h12" stroke="${face}" stroke-width="3" stroke-linecap="round"/>` +
+        `<path d="M${eyeL - 5} ${eyeY + 1} q5 4 10 0 M${eyeR - 5} ${eyeY + 1} q5 4 10 0" stroke="${face}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`);
+    } else if (c.eyes === 'surprised') {
+      p.push(`<circle cx="${eyeL}" cy="${eyeY}" r="5" fill="#ffffff" stroke="${face}" stroke-width="2.4"/><circle cx="${eyeR}" cy="${eyeY}" r="5" fill="#ffffff" stroke="${face}" stroke-width="2.4"/>` +
+        `<circle cx="${eyeL}" cy="${eyeY}" r="2" fill="${face}"/><circle cx="${eyeR}" cy="${eyeY}" r="2" fill="${face}"/>`);
+    } else if (c.eyes === 'closed') {
+      p.push(`<path d="M${eyeL - 6} ${eyeY} q6 5 12 0 M${eyeR - 6} ${eyeY} q6 5 12 0" stroke="${face}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`);
+    } else {
+      p.push(`<path d="M${eyeL - 6} ${eyeY + 1} q6-7 12 0 M${eyeR - 6} ${eyeY + 1} q6-7 12 0" stroke="${face}" stroke-width="3.2" fill="none" stroke-linecap="round"/>`);
+    }
+    // mouth + blush
+    if (c.eyes === 'surprised') p.push(`<ellipse cx="60" cy="85" rx="3.2" ry="4" fill="${face}"/>`);
+    else if (c.eyes === 'sleepy' || c.eyes === 'closed') p.push(`<path d="M56 84 q4 2.4 8 0" stroke="${face}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`);
+    else p.push(`<path d="M54.5 83 q5.5 5 11 0" stroke="${face}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`);
+    p.push(`<circle cx="39" cy="82" r="4.4" fill="#ff8fa3" opacity="0.45"/><circle cx="81" cy="82" r="4.4" fill="#ff8fa3" opacity="0.45"/>`);
+
+    // hair
+    if (c.hair === 'tuft') p.push(`<path d="M57 44 q0-13 11-14 q-4 5-2 13" fill="none" stroke="${dark}" stroke-width="3.4" stroke-linecap="round"/>`);
+    else if (c.hair === 'bangs') p.push(`<path d="M35 67 q2-22 25-22 q23 0 25 22 q-7-7-13-5 q-4 5-8 0 q-4-5-9 0 q-4 5-8 0 q-5-2-12 5z" fill="${dark}"/>`);
+    else if (c.hair === 'twin') p.push(`<circle cx="26" cy="74" r="10" fill="${th.mid}"/><circle cx="94" cy="74" r="10" fill="${th.mid}"/><circle cx="34" cy="63" r="4.4" fill="${th.accent}"/><circle cx="86" cy="63" r="4.4" fill="${th.accent}"/>`);
+    else if (c.hair === 'bun') p.push(`<circle cx="60" cy="36" r="10" fill="${th.mid}" stroke="${dark}" stroke-width="2.4"/><rect x="53" y="43" width="14" height="4.5" rx="2.2" fill="${th.accent}"/>`);
+
+    // accessory / hat
+    if (c.accessory === 'sunglasses') {
+      p.push(`<rect x="38" y="65" width="19" height="12" rx="5" fill="#1d2238"/><rect x="63" y="65" width="19" height="12" rx="5" fill="#1d2238"/>` +
+        `<path d="M57 69 q3-3 6 0" stroke="#1d2238" stroke-width="3" fill="none"/><path d="M38 67 l-6-2 M82 67 l6-2" stroke="#1d2238" stroke-width="2.6" stroke-linecap="round"/>` +
+        `<path d="M43 68 h4 M67 68 h4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>`);
+    } else if (c.accessory === 'headphones') {
+      p.push(`<path d="M31 72 a29 29 0 0 1 58 0" fill="none" stroke="${th.accent}" stroke-width="5" stroke-linecap="round"/>` +
+        `<rect x="23" y="66" width="13" height="20" rx="6" fill="${th.accent}"/><rect x="84" y="66" width="13" height="20" rx="6" fill="${th.accent}"/>` +
+        `<rect x="26" y="70" width="7" height="12" rx="3.5" fill="#ffffff" opacity="0.35"/><rect x="87" y="70" width="7" height="12" rx="3.5" fill="#ffffff" opacity="0.35"/>`);
+    } else if (c.accessory === 'ribbon') {
+      p.push(`<g transform="rotate(14 80 38)"><path d="M80 38 l-14-8 v16z" fill="#ff7d9c"/><path d="M80 38 l14-8 v16z" fill="#ff7d9c"/><circle cx="80" cy="38" r="4.5" fill="#ffd1dc" stroke="#e8587a" stroke-width="1.5"/></g>`);
+    } else if (c.accessory === 'crown') {
+      p.push(`<path d="M42 44 l3-15 7 9 8-13 8 13 7-9 3 15z" fill="url(#${u}-crown)" stroke="#d9a520" stroke-width="1.8" stroke-linejoin="round"/>` +
+        `<circle cx="60" cy="40" r="2.4" fill="#e5484d"/><circle cx="50" cy="41" r="1.8" fill="#3b5bdb"/><circle cx="70" cy="41" r="1.8" fill="#2e86c1"/>`);
+    } else if (c.accessory === 'hat') {
+      p.push(`<ellipse cx="60" cy="45" rx="23" ry="7" fill="#ffffff"/><circle cx="46" cy="37" r="10" fill="#ffffff"/><circle cx="60" cy="31" r="12" fill="#ffffff"/><circle cx="74" cy="37" r="10" fill="#ffffff"/><ellipse cx="60" cy="46" rx="23" ry="6" fill="#b9cdf0" opacity="0.55"/>`);
+    } else if (c.accessory === 'flower') {
+      p.push(`<g transform="rotate(18 88 48)"><circle cx="88" cy="38" r="6" fill="#ff8fa3"/><circle cx="97" cy="46" r="6" fill="#ff8fa3"/><circle cx="92" cy="56" r="6" fill="#ff8fa3"/><circle cx="82" cy="55" r="6" fill="#ff8fa3"/><circle cx="79" cy="45" r="6" fill="#ff8fa3"/><circle cx="88" cy="47" r="4.5" fill="#ffe066"/></g>`);
+    } else if (c.accessory === 'halo') {
+      p.push(`<ellipse cx="60" cy="27" rx="19" ry="5.5" fill="none" stroke="#ffe066" stroke-width="4"/><ellipse cx="60" cy="27" rx="19" ry="5.5" fill="none" stroke="#fff6c9" stroke-width="1.5"/>`);
+    }
+
+    return `<svg class="cloud-avatar-svg cav-body-${c.body} cav-theme-${c.theme}" viewBox="0 0 120 140" width="${s}" height="${Math.round((s * 140) / 120)}" aria-hidden="true" focusable="false">${p.join('')}</svg>`;
+  }
+
+  function randomCloudAvatar() {
+    const pick = (key) => {
+      const list = CLOUD_AVATAR_OPTIONS[key];
+      return list[Math.floor(Math.random() * list.length)].id;
+    };
+    return {
+      v: 1,
+      body: pick('body'),
+      theme: pick('theme'),
+      eyes: pick('eyes'),
+      hair: pick('hair'),
+      accessory: pick('accessory'),
+      pedestal: pick('pedestal'),
+      aura: pick('aura')
+    };
+  }
+
   window.SUDA = {
     icon,
     ICONS,
@@ -180,6 +434,11 @@
     stickerSvg,
     stickerCategories,
     avatarSvg,
+    cloudAvatarSvg,
+    normalizeCloudAvatar,
+    randomCloudAvatar,
+    CLOUD_AVATAR_OPTIONS,
+    CLOUD_AVATAR_DEFAULT,
     reactionKeys: ['heart', 'like', 'laugh', 'wow', 'sad', 'check']
   };
 })();

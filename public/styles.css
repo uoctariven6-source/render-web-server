@@ -1652,6 +1652,388 @@ html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
 .drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
 /* ==========================================================================
+   v3.5 · 구름 공간 (Cloud Space) · 입체 아바타 · 입체 대화
+   ========================================================================== */
+.cloud-pane {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  overflow: hidden;
+  position: relative;
+}
+.app-shell.cloud-mode #home-view,
+.app-shell.cloud-mode #chat-pane { display: none; }
+
+.cloud-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--header-bg);
+  flex-shrink: 0;
+  z-index: 5;
+}
+.cloud-title-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.cloud-title-icon { color: var(--accent); }
+.cloud-title-text { min-width: 0; }
+.cloud-title-text h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+.cloud-title-text p { margin: 1px 0 0; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cloud-top-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.cloud-top-actions .btn { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cloud-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ---------- 무대(뷰포트) + 구름 배경 패럴랙스 ---------- */
+.cloud-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #e7f1ff 0%, #f3f9ff 40%, #fbf5fc 76%, #fff1e2 100%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.cloud-viewport.is-dragging { cursor: grabbing; }
+html.dark .cloud-viewport { background: linear-gradient(180deg, #131a30 0%, #1a2144 42%, #27224e 78%, #2c2545 100%); }
+.cloud-sky { position: absolute; inset: -6% -8%; pointer-events: none; }
+.cloud-layer { position: absolute; inset: 0; will-change: transform; }
+.cloud-puff {
+  position: absolute;
+  animation: cloud-drift var(--drift, 18s) ease-in-out var(--drift-delay, 0s) infinite alternate;
+  will-change: transform;
+}
+.cloud-puff svg { display: block; width: 100%; height: 100%; }
+@keyframes cloud-drift {
+  from { transform: translateX(calc(var(--drift-x, 26px) * -1)); }
+  to { transform: translateX(var(--drift-x, 26px)); }
+}
+.cloud-layer-far .cloud-puff { opacity: 0.55; }
+.cloud-layer-mid .cloud-puff { opacity: 0.78; }
+.cloud-layer-near .cloud-puff { opacity: 0.92; }
+html.dark .cloud-layer-far .cloud-puff { opacity: 0.16; }
+html.dark .cloud-layer-mid .cloud-puff { opacity: 0.2; }
+html.dark .cloud-layer-near .cloud-puff { opacity: 0.24; }
+
+.cloud-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1600px;
+  height: 1000px;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.cloud-avatars { position: absolute; inset: 0; }
+
+/* ---------- 떠다니는 아바타 ---------- */
+.cloud-avatar { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.cloud-avatar-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  animation: float var(--float-dur, 5.6s) ease-in-out var(--float-delay, 0s) infinite alternate;
+}
+@keyframes float {
+  0% { transform: translate3d(-3px, -1px, 0) rotate(-1.3deg); }
+  50% { transform: translate3d(2px, -8px, 0) rotate(0.5deg); }
+  100% { transform: translate3d(4px, 1px, 0) rotate(1.4deg); }
+}
+.cloud-avatar-shadow {
+  position: absolute;
+  left: -44px;
+  top: 48px;
+  width: 88px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(27, 42, 82, 0.3), transparent 72%);
+  pointer-events: none;
+  transition: transform 300ms ease;
+}
+html.dark .cloud-avatar-shadow { background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent 72%); }
+.cloud-avatar-art {
+  position: absolute;
+  left: -60px;
+  top: -84px;
+  width: 120px;
+  height: 140px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 180ms var(--ease-out);
+  transform-origin: 50% 62%;
+}
+.cloud-avatar-art svg { display: block; width: 100%; height: 100%; transition: transform 220ms var(--ease-out); filter: drop-shadow(0 3px 5px rgba(20, 34, 70, 0.16)); }
+.cloud-avatar-inner:hover .cloud-avatar-art { transform: scale(1.05); }
+.cloud-avatar-inner:hover .cloud-avatar-art svg { transform: perspective(520px) rotateY(-10deg) rotateX(5deg); }
+.cloud-avatar.me .cloud-avatar-art { cursor: pointer; }
+.cloud-avatar-name {
+  position: absolute;
+  left: 0;
+  top: 62px;
+  transform: translateX(-50%);
+  max-width: 150px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.86);
+  color: #242b40;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgba(16, 24, 40, 0.08);
+  pointer-events: none;
+}
+html.dark .cloud-avatar-name { background: rgba(30, 35, 50, 0.88); color: #e9ebf1; border-color: rgba(255, 255, 255, 0.12); }
+.cloud-avatar.me .cloud-avatar-name { background: var(--accent-fill); color: #fff; border-color: transparent; }
+
+/* ---------- 말풍선: 거리 기반 입체감 (크기·투명도·블러) ---------- */
+.cloud-bubble-slot { position: absolute; left: 0; bottom: 58px; width: 0; height: 0; }
+.cloud-bubble {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  transform-origin: 50% 100%;
+  transform: translateX(-50%) scale(var(--bd-scale, 1));
+  opacity: var(--bd-opacity, 1);
+  filter: var(--bd-filter, none);
+  width: max-content;
+  max-width: 240px;
+  pointer-events: none;
+  transition: opacity 140ms linear, filter 140ms linear, transform 160ms ease-out;
+  z-index: 2;
+}
+.cloud-bubble.pop { animation: bubble-pop 280ms var(--ease-out); }
+@keyframes bubble-pop {
+  from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.55); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+.cloud-bubble-talk {
+  position: relative;
+  padding: 7px 11px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+  color: #1f2540;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-shadow: 0 2px 4px rgba(16, 24, 40, 0.08), 0 10px 22px rgba(16, 24, 40, 0.12);
+}
+.cloud-bubble-talk::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  background: #ffffff;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  transform: rotate(45deg);
+  border-radius: 0 0 3px 0;
+}
+html.dark .cloud-bubble-talk { background: #232838; color: #eef1fa; border-color: rgba(255, 255, 255, 0.1); box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), 0 10px 22px rgba(0, 0, 0, 0.35); }
+html.dark .cloud-bubble-talk::after { background: #232838; border-color: rgba(255, 255, 255, 0.1); }
+.cloud-avatar.me .cloud-bubble-talk { background: var(--accent-fill); color: #ffffff; border-color: transparent; }
+.cloud-avatar.me .cloud-bubble-talk::after { background: var(--accent-fill); border-color: transparent; }
+.cloud-bubble.murmur .cloud-bubble-talk {
+  padding: 3px 12px;
+  color: var(--ink-3);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.7);
+}
+html.dark .cloud-bubble.murmur .cloud-bubble-talk { background: rgba(35, 40, 56, 0.7); }
+.cloud-bubble.murmur .cloud-bubble-talk::after { display: none; }
+.cloud-bubble.is-fading { opacity: 0 !important; }
+
+/* 혼잣말: 몽글몽글 구름 생각 풍선이 살며시 떠 있다가 스르르 사라짐 */
+.cloud-bubble-think {
+  position: relative;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed rgba(107, 79, 216, 0.42);
+  background: rgba(255, 255, 255, 0.9);
+  color: #3c3660;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-shadow: 0 6px 18px rgba(107, 79, 216, 0.16);
+  animation: think-drift 7.6s ease forwards;
+}
+html.dark .cloud-bubble-think { background: rgba(36, 33, 62, 0.92); color: #dcd8ff; border-color: rgba(174, 185, 255, 0.45); }
+.cloud-bubble-think::before,
+.cloud-bubble-think::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(107, 79, 216, 0.34);
+}
+html.dark .cloud-bubble-think::before,
+html.dark .cloud-bubble-think::after { background: rgba(50, 46, 86, 0.95); border-color: rgba(174, 185, 255, 0.4); }
+.cloud-bubble-think::before { left: 22%; bottom: -9px; width: 9px; height: 9px; }
+.cloud-bubble-think::after { left: 46%; bottom: -18px; width: 5px; height: 5px; }
+@keyframes think-drift {
+  0% { opacity: 0; translate: 0 8px; }
+  8% { opacity: 0.94; translate: 0 0; }
+  68% { opacity: 0.94; translate: 0 -4px; }
+  100% { opacity: 0; translate: 0 -18px; }
+}
+.cloud-bubble-think .cloud-bubble-text::after { content: ' ···'; opacity: 0.6; letter-spacing: 0.1em; }
+
+/* ---------- 대화 로그 미니 패널 ---------- */
+.cloud-log {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  bottom: 12px;
+  width: 284px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--modal-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  z-index: 20;
+  animation: pop-menu 180ms var(--ease-out);
+}
+.cloud-log-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.cloud-log-list { list-style: none; margin: 0; padding: 8px; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.cloud-log-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+.cloud-log-item.think { border-style: dashed; background: transparent; }
+.cloud-log-item.murmur { opacity: 0.6; }
+.cloud-log-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--ink-3); }
+.cloud-log-item-name { font-weight: 700; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-log-item-text { font-size: 12px; color: var(--ink); line-height: 1.4; word-break: break-word; }
+.cloud-log-item-badge { font-size: 10px; font-weight: 700; color: var(--ink-3); padding: 0 4px; border: 1px solid var(--line); border-radius: var(--r-xs); }
+.cloud-log-empty { margin: 8px 12px 14px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+
+/* ---------- 프로필 팝오버 ---------- */
+.cloud-popover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 244px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--modal-bg);
+  box-shadow: var(--shadow-float);
+  animation: pop-menu 180ms var(--ease-out);
+}
+.cloud-popover-head { display: flex; align-items: center; gap: 10px; }
+.cloud-popover-avatar { width: 82px; height: 96px; display: grid; place-items: center; flex-shrink: 0; border-radius: var(--r); background: linear-gradient(180deg, var(--accent-soft), var(--panel-2)); border: 1px solid var(--line); overflow: hidden; }
+.cloud-popover-avatar svg { width: 70px; height: auto; display: block; filter: drop-shadow(0 3px 4px rgba(20, 34, 70, 0.18)); }
+.cloud-popover-id { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cloud-popover-name { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-popover-dist { font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.cloud-popover-role { font-size: 11px; color: var(--ink-3); }
+.cloud-popover-status { margin: 9px 0 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; color: var(--ink-2); line-height: 1.45; word-break: break-word; }
+.cloud-popover-actions { display: flex; gap: 6px; }
+.cloud-popover-actions .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+.cloud-popover-close { position: absolute; right: 6px; top: 6px; }
+
+/* ---------- 연결 상태 / 로딩 ---------- */
+.cloud-status { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: var(--r); border: 1px solid var(--line-strong); background: var(--modal-bg); box-shadow: var(--shadow-float); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.cloud-status .btn { display: inline-flex; }
+.cloud-join-hint { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(244, 249, 255, 0.72); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+html.dark .cloud-join-hint { background: rgba(19, 26, 48, 0.72); }
+.cloud-spinner { border-color: rgba(59, 91, 219, 0.25); border-top-color: var(--accent); }
+.cloud-hint-toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 22; padding: 6px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--modal-bg); box-shadow: var(--shadow-ambient); font-size: 11.5px; color: var(--ink-2); white-space: nowrap; pointer-events: none; }
+
+/* ---------- 하단 입력창: 일반 대화 / 혼잣말 토글 ---------- */
+.cloud-composer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px 7px; border-top: 1px solid var(--line); background: var(--composer-bg); flex-shrink: 0; }
+.cloud-mode-toggle { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; flex-shrink: 0; }
+.cloud-mode-btn { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px; border: none; background: var(--input-bg); color: var(--ink-3); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color var(--t), color var(--t), transform var(--t); }
+.cloud-mode-btn + .cloud-mode-btn { border-left: 1px solid var(--line-strong); }
+.cloud-mode-btn:hover { background: var(--hover); color: var(--ink); }
+.cloud-mode-btn:active { transform: scale(0.97); }
+.cloud-mode-btn.active { background: var(--accent-fill); color: #fff; }
+.cloud-mode-btn.active.think-mode { background: #6b4fd8; }
+.cloud-input-wrap { flex: 1; min-width: 150px; display: flex; align-items: center; gap: 4px; padding: 2px 3px 2px 10px; border: 1px solid var(--input-border); border-radius: var(--r); background: var(--input-bg); transition: border-color var(--t), box-shadow var(--t); }
+.cloud-input-wrap:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
+.cloud-input-wrap textarea { flex: 1; min-width: 0; border: none; outline: none; background: transparent; resize: none; font-family: inherit; font-size: 13px; color: var(--ink); height: 32px; max-height: 84px; line-height: 1.45; padding: 5px 0; }
+.cloud-input-wrap textarea::placeholder { color: var(--ink-faint); }
+.cloud-composer-hint { flex-basis: 100%; margin: 0; font-size: 10.5px; color: var(--ink-3); order: 4; }
+
+/* ---------- 구름 공간 초대 배너 ---------- */
+.cloud-invite-banner { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 9px; width: min(470px, calc(100vw - 20px)); padding: 9px 10px 9px 12px; border-radius: var(--r-md); border: 1px solid var(--accent-line); background: var(--modal-bg); box-shadow: var(--shadow-float); animation: notify-in 220ms var(--ease-out); }
+.cloud-invite-banner[hidden] { display: none; }
+.cloud-invite-icon { color: var(--accent); flex-shrink: 0; }
+.cloud-invite-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cloud-invite-text strong { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-invite-text span { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 친구 탭: 저장된 친구 + 함께 대화한 사람 ---------- */
+.friends-section-title { margin: 12px 6px 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+.friend-avatar-cloud { width: 42px; height: 46px; display: grid; place-items: center; flex-shrink: 0; }
+.friend-avatar-cloud svg { width: 38px; height: auto; display: block; filter: drop-shadow(0 2px 3px rgba(20, 34, 70, 0.16)); }
+.friend-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.friend-status.online { color: var(--success); font-weight: 600; }
+.friend-item.is-friend { cursor: default; }
+
+/* ---------- 입체 아바타 꾸미기 모달 ---------- */
+.cav-modal { width: min(780px, 100%); }
+.cav-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.cav-stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.cav-stage { position: relative; width: 204px; height: 240px; display: grid; place-items: center; border-radius: var(--r-md); border: 1px solid var(--line); background: linear-gradient(180deg, var(--accent-soft), var(--panel-2)); overflow: hidden; perspective: 620px; }
+.cav-stage::after { content: ''; position: absolute; left: 14%; right: 14%; bottom: 12px; height: 18px; border-radius: 50%; background: radial-gradient(closest-side, rgba(27, 42, 82, 0.24), transparent); }
+.cav-preview-float { position: relative; z-index: 1; animation: float 5.2s ease-in-out infinite alternate; }
+.cav-preview-float svg { display: block; width: 156px; height: auto; transition: transform 220ms var(--ease-out); filter: drop-shadow(0 6px 10px rgba(20, 34, 70, 0.18)); }
+.cav-stage:hover .cav-preview-float svg { transform: perspective(520px) rotateY(-14deg) rotateX(6deg) scale(1.05); }
+.cav-stage-hint { margin: 0; font-size: 11px; color: var(--ink-3); text-align: center; line-height: 1.5; }
+.cav-stage-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.cav-stage-actions .btn { display: inline-flex; align-items: center; gap: 4px; }
+.cav-options { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+.cav-group { min-width: 0; }
+.cav-group-title { margin: 0 0 5px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.cav-group-title span { margin-left: 4px; font-size: 10.5px; font-weight: 500; color: var(--ink-3); }
+.cav-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.cav-chip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--input-bg); color: var(--ink-2); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color var(--t), background-color var(--t), color var(--t), transform var(--t); }
+.cav-chip:hover { border-color: var(--accent); }
+.cav-chip:active { transform: scale(0.97); }
+.cav-chip.selected { border-color: var(--accent); outline: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
+.cav-swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(15, 23, 42, 0.16); flex-shrink: 0; }
+.cav-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.cav-foot .form-error { flex: 1; min-width: 0; }
+
+/* ==========================================================================
    반응형
    ========================================================================== */
 @media (min-width: 881px) {
@@ -1736,6 +2118,28 @@ html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
   .list-top { padding: 10px 10px 8px; }
   .list-scroll { padding: 4px 8px 14px; }
   .avatar-grid { grid-template-columns: repeat(6, 1fr); }
+}
+
+@media (max-width: 880px) {
+  .cloud-pane { position: absolute; inset: 0 0 calc(58px + env(safe-area-inset-bottom)) 0; grid-column: auto; grid-row: auto; }
+  .cloud-topbar { padding: 7px 8px; padding-top: max(7px, env(safe-area-inset-top)); gap: 6px; flex-wrap: wrap; }
+  .cloud-title-text h2 { font-size: 14px; }
+  .cloud-title-text p { display: none; }
+  .cloud-top-actions { gap: 4px; flex: 1 1 auto; justify-content: flex-end; }
+  .cloud-top-actions .btn { height: 28px; padding: 0 7px; font-size: 11px; gap: 3px; }
+  .cloud-top-actions .cloud-tool-label { display: none; }
+  .cloud-online-pill { height: 28px; padding: 0 7px; font-size: 11px; }
+  .cloud-avatar-btn-label { font-size: 11px; }
+  .cloud-composer { padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; }
+  .cloud-mode-btn { padding: 0 8px; font-size: 11.5px; height: 32px; }
+  .cloud-input-wrap { min-width: 120px; }
+  .cloud-composer-hint { display: none; }
+  .cloud-log { right: 8px; top: 8px; bottom: 8px; width: min(270px, calc(100% - 16px)); }
+  .cloud-popover { width: min(232px, calc(100vw - 24px)); }
+  .cav-body { grid-template-columns: 1fr; }
+  .cav-stage { width: 100%; max-width: 240px; height: 220px; margin: 0 auto; }
+  .cav-stage-wrap { position: static; }
+  .toast { z-index: 100; }
 }
 
 @media (max-width: 420px) {

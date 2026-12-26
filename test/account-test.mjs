@@ -243,8 +243,8 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('GET /api/health -> version 3.4.0, storage postgres, db.connected:true',
-    srv.health.body.version === '3.4.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
+  check('GET /api/health -> version 3.5.0, storage postgres, db.connected:true',
+    srv.health.body.version === '3.5.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
     srv.health.text);
   const teamCols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'account_rooms'")).map((r) => r.column_name);
   check('account_rooms 테이블 (username/room_code/joined_at) 생성됨',
@@ -397,7 +397,7 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('재시작 후 health: version 3.4.0, db.connected', srv.health.body.version === '3.4.0' && srv.health.body.db.connected === true);
+  check('재시작 후 health: version 3.5.0, db.connected', srv.health.body.version === '3.5.0' && srv.health.body.db.connected === true);
   const meAfterRestart = await call('GET', '/api/auth/me', { cookie: userCookie2 });
   check('재시작 후에도 저장된 세션 쿠키로 로그인 유지 (/api/auth/me)',
     meAfterRestart.status === 200 && meAfterRestart.json.account && meAfterRestart.json.account.username === TEST_USER &&

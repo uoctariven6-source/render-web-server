@@ -6,6 +6,14 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.3.0 — 소프트 프리미엄 톤업 (부드럽고 고급진 UI)**
+  - **절제된 모서리**: `--r-sm: 6px`, `--r: 8px`, `--r-md: 10px`(모달·팝업 최대) — 둥글둥글한 pill/블롭 없이 정돈된 네모 틀 유지
+  - **라이트 모드**: `#F7F8FA` 캔버스 · `#FFFFFF` 카드 · `#F1F3F6` 보조면, 묵직한 뉴트럴 텍스트(`#161922` / `#646C7A`), 얇은 헤어라인 보더(`rgba(15, 23, 42, 0.08)`), 절제된 인디고 포인트(`#3B5BDB`)
+  - **다크 모드**: 깊이 있는 차콜(`#12141A` / `#191C24` / `#212530`), 은은한 반투명 헤어라인(`rgba(255, 255, 255, 0.07)`), 눈이 편한 대비
+  - **깊이감·모션**: 말풍선·카드·드롭다운·모달에 옅은 앰비언트 그림자(`0 1px 2px rgba(16,24,40,0.04), 0 6px 16px rgba(16,24,40,0.04)`), `160ms` hover/active/focus 전환, 자간 `-0.015em`
+- **v3.2.0 — 모바일 크롬 자동완성 바 억제 · 카톡 스타일 실시간 알림**
+  - 입력창을 `<div id="composer">` + `<textarea rows="1" autocomplete="off" data-form-type="other" enterkeyhint="send">`로 바꿔 키보드 위 크롬 자동완성 바 억제, Enter 전송/Shift+Enter 줄바꿈
+  - 다른 방 메시지가 오면 상단 인앱 배너·방 목록 안 읽은 배지·브라우저 알림·알림음/진동, 설정에서 켜고 끄기(`localStorage`)
 - **v3.1.0 — 플랫 네모 스타일 전면 개편 · 직접 그린 SVG 아이콘/스티커 · 정확한 읽음 기준**
   - **디자인**: 네온·글로우·글래스 블러를 모두 걷어내고 1px 보더와 단색 면으로 된 깔끔한 실제 메신저 앱 스타일. 버튼·입력창·카드·목록·말풍선·모달의 모서리를 **2~6px의 각진 네모**로 통일
   - **테마**: 왼쪽 레일에 있던 다크 모드 스위치를 없애고 **설정 → 테마(라이트/다크)** 로 이동 (`localStorage: sudabang-theme`, 기본은 라이트)
@@ -70,7 +78,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.1.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.3.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
@@ -196,6 +204,8 @@ NEON_DATABASE_URL='postgresql://...' npm test
 
 ## 버전
 
+- 3.3.0 — 소프트 프리미엄 톤업: 6~10px 절제 모서리, 뉴트럴 라이트/차콜 다크 팔레트, 인디고 포인트 컬러 `#3B5BDB`, 얇은 헤어라인 보더, 옅은 앰비언트 그림자, 160ms 마이크로 인터랙션
+- 3.2.0 — 모바일 크롬 자동완성 바 억제(textarea 입력창·Enter 전송), 카톡 스타일 실시간 알림(인앱 배너·브라우저 알림·알림음/진동·안 읽은 배지·설정 토글)
 - 3.1.0 — 플랫 네모 앱 스타일(네온·글래스 제거), 설정 내 테마·채팅 배경 6종, 직접 그린 SVG 아이콘/아바타/리액션/스티커, 답장·첨부 테두리 넘침 수정, 정확한 읽음 기준
 - 3.0.0 — 밤하늘 다크 글래스 통일(기본 다크), 목록 패널 재구성(검색 + 팀 채팅 만들기/팀 코드로 입장 알약 버튼 + 실제 방 목록), 참여 중인 팀방 유지(`account_rooms`·게스트 `localStorage`)와 명시적 방 나가기, 모바일 하단 탭바·전체 화면 채팅·`visualViewport` 키보드 대응, 답장·공감·복사/붙여넣기·수정·삭제·사진/파일 첨부(라이트박스·다운로드)·읽음 표시
 - 2.2.0 (디자인 개편) — 밤하늘 글래스 3단 레이아웃(레일·목록·채팅), 🌙 다크 모드 토글, 채팅방 검색, 친구/설정 탭, 내 팀 채팅방 목록, 대화 검색, `+` 메뉴. 기존 v2.2.0의 모든 기능과 API·DB 스키마는 그대로 유지

@@ -318,8 +318,8 @@
   // Personal chat backgrounds available in Settings (stored in localStorage).
   const CHAT_BG_PRESETS = [
     { id: 'plain', label: '기본 단색', swatch: '#ffffff' },
-    { id: 'cool-gray', label: '쿨 그레이', swatch: '#e9edf2' },
-    { id: 'olive-tint', label: '올리브 틴트', swatch: '#eef1e4' },
+    { id: 'cool-gray', label: '쿨 그레이', swatch: '#eef0f4' },
+    { id: 'olive-tint', label: '올리브 틴트', swatch: '#f0f2e7' },
     { id: 'deep-navy', label: '딥 네이비', swatch: '#182233' },
     {
       id: 'midnight-grid',
@@ -332,8 +332,8 @@
   const CHAT_BG_KEY = 'sudabang-chat-bg';
 
   const AVATAR_COLORS = [
-    '#3B82F6', '#F59E0B', '#10B981', '#EC4899', '#8B5CF6',
-    '#EF4444', '#0EA5E9', '#F97316', '#14B8A6', '#6366F1'
+    '#4c6be0', '#d99a3c', '#3a9d76', '#cf6c96', '#7c6fd6',
+    '#d2645c', '#3f8dbf', '#cc7d4a', '#3a9a94', '#6370d4'
   ];
 
   // Sticker picker categories come from the hand-drawn SVG library (icons.js).

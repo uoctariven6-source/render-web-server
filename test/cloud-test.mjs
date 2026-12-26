@@ -223,6 +223,20 @@ try {
   check('cloud-invite reaches the target account with room name/code/from', inv && inv.roomCode === roomCode && inv.roomName === 'zz_cloud 초대방' && inv.from.id === `acct:${TEST_USER}` && inv.from.nickname === '구름계정');
   check('cloud-invite-sent acknowledges delivery', invAck && invAck.ok === true && invAck.delivered === true && invAck.roomCode === roomCode);
 
+  // --- reconnecting socket (page reload / second tab) replaces the stale one silently
+  const a2 = wsClient('A2', regA.cookie);
+  await a2.open();
+  a2.send({ type: 'cloud-join', nickname: '구름계정' });
+  const joinedA2 = await a2.waitFor((m) => m.type === 'cloud-joined');
+  check('second socket of the same account replaces the stale cloud client (no " (2)" nickname)', joinedA2 && joinedA2.you.nickname === '구름계정', joinedA2 && joinedA2.you.nickname);
+  await sleep(120);
+  const leftForA = await b.waitFor((m) => m.type === 'cloud-left' && m.id === `acct:${TEST_USER}`, 300);
+  check('no stale cloud-left is broadcast for the replaced socket', !leftForA);
+  a.close();
+  await sleep(250);
+  const infoAfterOldClose = await call('GET', '/api/cloud/info');
+  check('closing the replaced old socket keeps the new cloud client online', infoAfterOldClose.json.count === 2 && infoAfterOldClose.json.participants.some((p) => p.id === `acct:${TEST_USER}`), JSON.stringify(infoAfterOldClose.json.count));
+
   // --- friends (account → DB)
   const selfFriend = await call('POST', '/api/friends', { body: { friendId: `acct:${TEST_USER}`, nickname: '나' }, cookie: regA.cookie });
   check('adding myself as a friend is rejected (400 self_friend)', selfFriend.status === 400 && selfFriend.json.code === 'self_friend');
@@ -233,7 +247,7 @@ try {
   const friendsList = await call('GET', '/api/friends', { cookie: regA.cookie });
   check('GET /api/friends lists the friend as online while they float in the cloud', friendsList.json.ok && friendsList.json.friends.length === 1 && friendsList.json.friends[0].friendId === `acct:${TEST_USER_2}` && friendsList.json.friends[0].online === true, JSON.stringify(friendsList.json));
 
-  a.close();
+  a2.close();
   b.close();
   await sleep(300);
   const infoAfter = await call('GET', '/api/cloud/info');

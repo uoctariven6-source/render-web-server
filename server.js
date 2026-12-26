@@ -3023,6 +3023,15 @@ async function handleCloudJoin(client, msg) {
 
     client.id = account ? `acct:${account.username}` : crypto.randomUUID();
     client.account = account;
+    // A reconnecting socket (page reload / second tab) replaces any stale cloud client
+    // of the same user silently, so the old socket's later close does not evict the new one.
+    for (const other of Array.from(cloudClients)) {
+      if (other !== client && other.id === client.id) {
+        other.cloudJoined = false;
+        cloudClients.delete(other);
+        try { closeSocketSoon(other.ws, 4002, 'replaced'); } catch (_) {}
+      }
+    }
     client.nickname = cloudNicknameFor(msg.nickname, account);
     client.cloudAvatar = cloudAvatar;
     client.cloudJoined = true;
@@ -3156,6 +3165,10 @@ function leaveCloud(client) {
   if (!client.cloudJoined) return;
   client.cloudJoined = false;
   cloudClients.delete(client);
+  // Only announce the departure when this user has no other live cloud socket
+  // (a reloading account briefly holds both the old and the new socket).
+  const stillHere = Array.from(cloudClients).some((c) => c.id === client.id);
+  if (stillHere) return;
   cloudBroadcast({ type: 'cloud-left', id: client.id, count: cloudClients.size });
 }
 

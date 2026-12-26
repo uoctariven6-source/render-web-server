@@ -5570,6 +5570,11 @@
         break;
       }
       case 'cloud-left': {
+        // Ignore a stale leave event carrying my own id (e.g. an older socket closing after reload).
+        if (c.you && msg.id === c.you.id) {
+          updateCloudCount(msg.count != null ? msg.count : c.participants.size);
+          break;
+        }
         if (msg.id) {
           const p = c.participants.get(msg.id);
           if (p) {

@@ -6,7 +6,19 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
-- **밤하늘 글래스 디자인 (3단 레이아웃)**
+- **v3.0.0 — 밤하늘 다크 글래스 통일 · 카톡 스타일 기능 · 모바일 탭 개편**
+  - 왼쪽 레일 · 가운데 목록 · 오른쪽 채팅 3단 모두 **어두운 남보라 반투명 글래스**(`rgba(18,22,42,0.72~0.85)`)로 통일. 밤하늘 도시 야경(`night-sky.jpg`)이 은은하게 비치며 **다크 글래스가 기본**(🌙 토글로 라이트 글래스 전환 가능, `localStorage` 저장)
+  - 가운데 목록 패널: `채팅방 검색하기...` 검색창 + 새 방 아이콘 버튼 → 바로 아래 **`팀 채팅 만들기` / `팀 코드로 입장`** 알약 버튼 2개 → 그 아래 **실제 존재하는 방만** 표시(초기 상태에서는 자유채팅 1개)
+  - **참여 중인 팀 채팅방 유지**: 팀 채팅을 만들거나 코드로 입장하면 그 방이 채팅 목록에 계속 남습니다. 로그인 계정은 Neon Postgres `account_rooms(username, room_code, joined_at)`에, 게스트는 `localStorage`(`sudabang-joined-rooms`)에 저장되어 **새로고침·재접속·다른 방 이동**에도 유지됩니다. 목록의 팀방을 누르면 코드 입력 없이 바로 들어가집니다. **방 나가기**를 명시적으로 눌렀을 때만 목록·저장소에서 제거되며 이후 다시 들어가려면 6자리 코드가 필요합니다. 관리자가 방을 강제 삭제(`room-closed`)하면 자동 제거됩니다.
+  - **모바일(≤880px) 하단 탭바(채팅 · 친구 · 설정)**: 각 탭은 해당 화면만 표시. 채팅방에 들어가면 하단 탭바를 숨기고 콤팩트 헤더 + 대화 영역 + 입력바만 전체 화면으로 표시(뒤로가기 버튼은 ‘나가기’가 아니라 목록으로 돌아가기). `<meta name="viewport" ... interactive-widget=resizes-content>`, `100dvh`, `window.visualViewport` 높이 추적(`--app-height`)으로 가상 키보드가 올라와도 대화 영역이 자연스럽게 리사이즈됩니다.
+  - **답장하기**: 메시지 메뉴(⋯ 버튼 · 길게 누르기) 또는 더블클릭 → 입력창 위 답장 미리보기 → 전송 시 말풍선 안에 원본 작성자·요약(`reply_to`) 표시, 클릭하면 원본으로 스크롤/강조
+  - **공감 표시하기**: ❤️ 👍 😂 😮 😢 👏 추가/취소 토글, 공감 수 배지 실시간 표시(`reactions` JSONB)
+  - **복사하기 · 붙여넣기**: 메시지 메뉴 `복사`(클립보드 + 토스트), 입력창에 텍스트·이미지 붙여넣기(`paste`)
+  - **수정하기**: 본인 메시지 메뉴 `수정` → 입력창 수정 모드 → DB 업데이트 + 실시간 브로드캐스트 + `(수정됨)` 표시
+  - **삭제하기**: 본인 메시지 삭제(관리자는 모든 메시지 삭제 유지) → DB·메모리 반영 + 실시간 제거
+  - **사진 · 파일 첨부**: `+` 메뉴(또는 드래그앤드롭·붙여넣기)로 사진(3MB 이하, PNG/JPEG/WebP/GIF)과 일반 파일(2MB 이하) 첨부. 사진은 말풍선 미리보기 + 클릭 시 라이트박스, 파일은 이름·용량·다운로드 버튼. 첨부는 `attachments` 테이블(BYTEA)에 저장되어 새로고침·재접속 후에도 유지
+  - **읽음 표시**: 방별 참여자 읽음 위치(`room_reads.last_read_seq` + 실시간 `read`/`read-update`)를 추적해, 아직 읽지 않은 인원 수(`1` 등) 또는 모두 읽으면 **`읽음`**을 실시간 표시(자유채팅·팀 채팅 모두)
+- **밤하늘 글래스 디자인 (3단 레이아웃, v2.2.0에서 도입)**
   - 노을·밤하늘 도시 야경 배경(`public/night-sky.jpg`, AI 생성 이미지) 위에 반투명 프로스트 글래스 패널을 얹은 데스크톱 3단 레이아웃
   - 왼쪽 내비게이션 레일: 수다방 로고, **채팅 / 친구 / 설정** 메뉴, 하단 **🌙 다크 모드** 스위치와 로그인 계정 상태
   - 가운데 목록 패널: `채팅방 검색하기...` 검색창(목록 실시간 필터), 새 팀방 만들기 버튼, 안내 배너, 프로필·자유채팅·팀 코드 입장·팀 채팅 만들기 카드, 입장/생성한 **내 팀 채팅방** 목록(메모리에만 보관, 코드는 다시 입력해야 입장)
@@ -51,7 +63,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "2.2.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
@@ -77,6 +89,20 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - 응답: `201 { ok: true, room: { code, name, description, wallpaper, notice, showJoinLeave, maxMembers, tag, ... } }`
   - 코드는 `[A-Z0-9]{6}` 중복 없이 생성, IP당 분당 15회로 제한
 - `GET /api/rooms/:code` — 팀 코드로 공개 방 정보 조회 (없으면 404 `room_not_found`)
+- **v3 API 추가**
+  - `GET /api/account/rooms` — 로그인 계정이 참여 중인 팀 채팅방 목록(+ 마지막 메시지 미리보기, 자유채팅 미리보기). 미로그인 `401 login_required`
+  - `POST /api/account/rooms/:code/leave` — 명시적 나가기(HTTP 대체 경로)
+  - `POST /api/rooms/browse` — body `{ codes: [...] }` — 게스트가 가진 팀 코드들의 방 정보·마지막 메시지·없는 코드(`missing`)·자유채팅 미리보기 조회
+  - `POST /api/attachments` — body `{ room, senderId, uploadToken, kind: 'image'|'file', name, mime, data(base64), text?, replyTo? }` → 첨부 메시지 생성·브로드캐스트 (사진 3MB·파일 2MB 제한, 채팅방 접속 토큰 검증)
+  - `GET /api/attachments/:id` — 첨부 파일 제공(이미지는 inline, 파일은 `application/octet-stream` 첨부 다운로드)
+- **v3 WebSocket 메시지**
+  - `{ type: "join" }` 응답의 `you.uploadToken`, `you.lastReadSeq`, `participants[].lastReadSeq` 추가
+  - `{ type: "message", text, replyTo? }` — `reply_to` 요약이 메시지에 포함
+  - `{ type: "reaction", messageId, emoji }` → `reaction-update`
+  - `{ type: "edit", messageId, text }` → `message-edited` (본인만)
+  - `{ type: "delete", messageId }` → `message-deleted` (본인 또는 관리자)
+  - `{ type: "read", seq }` → `read-update`
+  - `{ type: "leave-room" }` — 명시적 방 나가기(계정이면 `account_rooms`에서 제거, `room-left` 응답). `{ type: "leave" }`/소켓 종료는 참여 유지
 - `WS /ws` — 실시간 채팅 WebSocket
   - `{ type: "join", room: "free" | "6자리 코드", nickname?, avatar? }`
   - `{ type: "message", text }` — 최대 500자, 5초에 10개까지
@@ -99,7 +125,10 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - 연결 설정: `pg`의 `Pool` + `ssl: { rejectUnauthorized: false }` (Neon 호환), 연결 문자열의 `sslmode`·`channel_binding` 옵션은 제거 후 사용
 - 스키마는 서버 시작 시 자동 생성(`CREATE TABLE IF NOT EXISTS`)
 - **rooms** — `code`(`'free'` 또는 6자리 팀 코드, PK), `is_free`, `name`, `description`, `wallpaper`(JSONB), `notice`, `show_join_leave`, `max_members`, `tag`, `created_at`
-- **messages** — `seq`(BIGSERIAL, 순서), `id`(PK), `room_code`(→ rooms.code, ON DELETE CASCADE), `sender_id`, `sender`(닉네임), `avatar`(JSONB: 프리셋/업로드 data URL/https URL/null), `text`, `type`(`chat` | `system`), `created_at`
+- **messages** — `seq`(BIGSERIAL, 순서), `id`(PK), `room_code`(→ rooms.code, ON DELETE CASCADE), `sender_id`, `sender`(닉네임), `avatar`(JSONB: 프리셋/업로드 data URL/https URL/null), `text`, `type`(`chat` | `system`), `created_at`, `reply_to`(JSONB), `reactions`(JSONB, 이모지→사용자 id 배열), `edited_at`(TIMESTAMPTZ)
+- **attachments** — `id`(PK), `message_id`(→ messages.id, ON DELETE CASCADE), `room_code`, `kind`(`image`|`file`), `file_name`, `mime`, `size`, `data`(BYTEA), `created_at`
+- **account_rooms** — `username`(→ accounts.username, ON DELETE CASCADE), `room_code`(→ rooms.code, ON DELETE CASCADE), `joined_at` — 로그인 계정이 참여 중인 팀 채팅방
+- **room_reads** — `room_code`(→ rooms.code, ON DELETE CASCADE), `user_id`, `last_read_seq`, `updated_at` — 방별 읽음 위치
 - **accounts** — `id`(PK), `username`(UNIQUE, 소문자 정규화), `password_hash`(scrypt: `scrypt$<salt hex>$<hash hex>`), `nickname`, `avatar`(JSONB), `role`(`user` | `admin`), `is_banned`(기본 FALSE), `created_at`, `updated_at`
 - **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일)
 - 방별 최근 `chat` 메시지 최대 100건(`MAX_HISTORY`)을 입장 시 히스토리로 복원합니다. 입장/퇴장 시스템 알림은 `type = 'system'`으로 기록되지만 히스토리로는 되돌리지 않습니다.
@@ -158,6 +187,7 @@ NEON_DATABASE_URL='postgresql://...' npm test
 
 ## 버전
 
+- 3.0.0 — 밤하늘 다크 글래스 통일(기본 다크), 목록 패널 재구성(검색 + 팀 채팅 만들기/팀 코드로 입장 알약 버튼 + 실제 방 목록), 참여 중인 팀방 유지(`account_rooms`·게스트 `localStorage`)와 명시적 방 나가기, 모바일 하단 탭바·전체 화면 채팅·`visualViewport` 키보드 대응, 답장·공감·복사/붙여넣기·수정·삭제·사진/파일 첨부(라이트박스·다운로드)·읽음 표시
 - 2.2.0 (디자인 개편) — 밤하늘 글래스 3단 레이아웃(레일·목록·채팅), 🌙 다크 모드 토글, 채팅방 검색, 친구/설정 탭, 내 팀 채팅방 목록, 대화 검색, `+` 메뉴. 기존 v2.2.0의 모든 기능과 API·DB 스키마는 그대로 유지
 - 2.2.0 — 아이디·비밀번호 계정(회원가입/로그인/로그아웃, scrypt 해시, 세션 쿠키, `accounts`·`sessions` 테이블), 계정 닉네임·프로필 사진 영구 저장, 메시지 소유권(`acct:<username>`), 관리자 모드(메시지 삭제·자유채팅 초기화·공지·팀 방 목록/초기화/닫기·계정 차단/해제)
 - 2.1.0 — Neon Postgres 영구 저장 추가(`pg`), 재시작 후 팀 채팅방·설정·대화 기록 복원, `/api/health`·`/api/status`에 DB 상태 표시

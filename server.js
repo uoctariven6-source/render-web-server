@@ -29,9 +29,17 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '3.0.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
+const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '👏'];
+const MAX_REPLY_SUMMARY_LENGTH = 120;
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 사진 첨부 최대 3MB
+const MAX_FILE_BYTES = 2 * 1024 * 1024; // 일반 파일 첨부 최대 2MB
+const MAX_ATTACHMENT_NAME_LENGTH = 120;
+const MAX_BROWSE_CODES = 50;
+const ATTACHMENT_ID_PATTERN = /^[a-f0-9-]{36}$/i;
+const ATTACHMENT_JSON_LIMIT = '6mb'; // base64(3MB) + 여유분
 const MAX_NICKNAME_LENGTH = 20;
 const MAX_NAME_LENGTH = 40;
 const MAX_DESCRIPTION_LENGTH = 200;
@@ -64,7 +72,13 @@ const startedAt = new Date();
 const DATABASE_URL = typeof process.env.DATABASE_URL === 'string' ? process.env.DATABASE_URL.trim() : '';
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '16kb' }));
+const smallJsonParser = express.json({ limit: '16kb' });
+const largeJsonParser = express.json({ limit: ATTACHMENT_JSON_LIMIT });
+app.use((req, res, next) => {
+  // Attachment uploads carry base64 file data and get their own larger parser.
+  if (req.method === 'POST' && req.path === '/api/attachments') return next();
+  return smallJsonParser(req, res, next);
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------------------------------------------------------------------------
@@ -97,6 +111,8 @@ function createRoom({
     history: [], // last MAX_HISTORY chat messages
     clients: new Set(), // connected, joined sockets
     messageCount: 0,
+    seqCounter: 0, // room-local fallback counter when Postgres is not configured
+    reads: new Map(), // userId -> lastReadSeq (memory mode)
     createdAt: new Date().toISOString()
   };
 }
@@ -114,6 +130,8 @@ rooms.set(
 
 let totalMessages = 0;
 let totalRoomsCreated = 0;
+const memoryAttachments = new Map(); // attachmentId -> { id, messageId, roomCode, kind, name, mime, size, data }
+const memoryAccountRooms = new Map(); // username -> Set(roomCode) (memory mode only)
 
 function teamRoomCount() {
   let n = 0;
@@ -377,7 +395,36 @@ const SCHEMA_SQL = [
     expires_at TIMESTAMPTZ NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS sessions_username_idx ON sessions (username)`,
-  `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`
+  `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to JSONB`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS reactions JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`,
+  `CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    room_code TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'file',
+    file_name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size INTEGER NOT NULL DEFAULT 0,
+    data BYTEA NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS attachments_message_idx ON attachments (message_id)`,
+  `CREATE TABLE IF NOT EXISTS account_rooms (
+    username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+    room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (username, room_code)
+  )`,
+  `CREATE INDEX IF NOT EXISTS account_rooms_room_idx ON account_rooms (room_code)`,
+  `CREATE TABLE IF NOT EXISTS room_reads (
+    room_code TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    last_read_seq BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (room_code, user_id)
+  )`
 ];
 
 function roomRowToRoom(row) {
@@ -400,15 +447,46 @@ function roomRowToRoom(row) {
   return room;
 }
 
-function messageRowToMessage(row) {
+function messageRowToMessage(row, attachment = null) {
+  const reactions = row.reactions && typeof row.reactions === 'object' && !Array.isArray(row.reactions)
+    ? row.reactions
+    : {};
   return {
     id: row.id,
+    seq: Number(row.seq) || 0,
     senderId: row.sender_id || null,
     nickname: row.sender,
     avatar: row.avatar || null,
     text: row.text,
-    createdAt: new Date(row.created_at).toISOString()
+    createdAt: new Date(row.created_at).toISOString(),
+    reply_to: row.reply_to || null,
+    reactions,
+    editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
+    attachment: attachment || null
   };
+}
+
+function attachmentMetaFromRow(row) {
+  return {
+    id: row.id,
+    kind: row.kind === 'image' ? 'image' : 'file',
+    name: row.file_name || row.name || 'file',
+    mime: row.mime || 'application/octet-stream',
+    size: Number(row.size) || 0
+  };
+}
+
+async function attachmentMetaMap(messageIds) {
+  const map = new Map();
+  if (!db.pool || !messageIds.length) return map;
+  const res = await dbQuery(
+    'SELECT id, message_id, kind, file_name, mime, size FROM attachments WHERE message_id = ANY($1::text[])',
+    [messageIds]
+  );
+  for (const row of res.rows) {
+    if (!map.has(row.message_id)) map.set(row.message_id, attachmentMetaFromRow(row));
+  }
+  return map;
 }
 
 async function dbQuery(text, params) {
@@ -428,12 +506,21 @@ async function insertRoomRow(room) {
 }
 
 async function insertMessageRow(roomKey, message, type) {
-  await dbQuery(
-    `INSERT INTO messages (id, room_code, sender_id, sender, avatar, text, type, created_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
-     ON CONFLICT (id) DO NOTHING`,
-    [message.id, roomKey, message.senderId || null, message.nickname || message.sender || '시스템', message.avatar ? JSON.stringify(message.avatar) : null, message.text, type, message.createdAt]
+  const result = await dbQuery(
+    `INSERT INTO messages (id, room_code, sender_id, sender, avatar, text, type, reply_to, reactions, edited_at, created_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9::jsonb, $10, $11)
+     ON CONFLICT (id) DO NOTHING
+     RETURNING seq`,
+    [
+      message.id, roomKey, message.senderId || null, message.nickname || message.sender || '시스템',
+      message.avatar ? JSON.stringify(message.avatar) : null, message.text || '', type,
+      message.reply_to ? JSON.stringify(message.reply_to) : null,
+      JSON.stringify(message.reactions || {}),
+      message.editedAt || null,
+      message.createdAt
+    ]
   );
+  return result.rows[0] ? Number(result.rows[0].seq) : null;
 }
 
 function reportDbError(context, err) {
@@ -454,11 +541,12 @@ async function saveRoom(room) {
 }
 
 async function saveMessage(roomKey, message, type = 'chat') {
-  if (!db.pool) return;
+  if (!db.pool) return null;
   try {
-    await insertMessageRow(roomKey, message, type);
+    return await insertMessageRow(roomKey, message, type);
   } catch (err) {
     reportDbError('saveMessage', err);
+    return null;
   }
 }
 
@@ -467,11 +555,109 @@ function saveMessageInBackground(roomKey, message, type = 'system') {
 }
 
 async function deleteRoomRow(roomKey) {
-  if (!db.pool) return;
-  try {
-    await dbQuery('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [roomKey]);
-  } catch (err) {
-    reportDbError('deleteRoom', err);
+  if (db.pool) {
+    try {
+      await dbQuery('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [roomKey]);
+    } catch (err) {
+      reportDbError('deleteRoom', err);
+    }
+  }
+  for (const set of memoryAccountRooms.values()) set.delete(roomKey);
+}
+
+// ---------------------------------------------------------------------------
+// Attachments, per-account joined rooms and read receipts
+// ---------------------------------------------------------------------------
+async function saveAttachmentRow(record) {
+  await dbQuery(
+    `INSERT INTO attachments (id, message_id, room_code, kind, file_name, mime, size, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [record.id, record.messageId, record.roomCode, record.kind, record.name, record.mime, record.size, record.data]
+  );
+}
+
+async function getAttachmentRecord(id) {
+  if (db.pool) {
+    const res = await dbQuery(
+      'SELECT id, message_id, room_code, kind, file_name, mime, size, data FROM attachments WHERE id = $1',
+      [id]
+    );
+    return res.rows[0] || null;
+  }
+  const rec = memoryAttachments.get(id);
+  return rec ? { ...rec, file_name: rec.name } : null;
+}
+
+async function addAccountRoom(username, roomCode) {
+  if (!username || !roomCode) return;
+  if (db.pool) {
+    try {
+      await dbQuery(
+        'INSERT INTO account_rooms (username, room_code) VALUES ($1, $2) ON CONFLICT (username, room_code) DO NOTHING',
+        [username, roomCode]
+      );
+    } catch (err) {
+      reportDbError('addAccountRoom', err);
+    }
+    return;
+  }
+  if (!memoryAccountRooms.has(username)) memoryAccountRooms.set(username, new Set());
+  memoryAccountRooms.get(username).add(roomCode);
+}
+
+async function removeAccountRoom(username, roomCode) {
+  if (!username || !roomCode) return;
+  if (db.pool) {
+    try {
+      await dbQuery('DELETE FROM account_rooms WHERE username = $1 AND room_code = $2', [username, roomCode]);
+    } catch (err) {
+      reportDbError('removeAccountRoom', err);
+    }
+    return;
+  }
+  const set = memoryAccountRooms.get(username);
+  if (set) set.delete(roomCode);
+}
+
+async function listAccountRoomCodes(username) {
+  if (!username) return [];
+  if (db.pool) {
+    const res = await dbQuery(
+      'SELECT room_code FROM account_rooms WHERE username = $1 ORDER BY joined_at DESC',
+      [username]
+    );
+    return res.rows.map((r) => r.room_code);
+  }
+  return Array.from(memoryAccountRooms.get(username) || []).reverse();
+}
+
+async function loadReadState(room, userId) {
+  if (!userId) return 0;
+  if (db.pool) {
+    try {
+      const res = await dbQuery('SELECT last_read_seq FROM room_reads WHERE room_code = $1 AND user_id = $2', [room.key, userId]);
+      return res.rows[0] ? Number(res.rows[0].last_read_seq) || 0 : 0;
+    } catch (err) {
+      reportDbError('loadReadState', err);
+      return 0;
+    }
+  }
+  return room.reads.get(userId) || 0;
+}
+
+async function saveReadState(room, userId, seq) {
+  if (!userId) return;
+  room.reads.set(userId, Math.max(room.reads.get(userId) || 0, seq));
+  if (db.pool) {
+    try {
+      await dbQuery(
+        `INSERT INTO room_reads (room_code, user_id, last_read_seq, updated_at) VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (room_code, user_id) DO UPDATE SET last_read_seq = GREATEST(room_reads.last_read_seq, EXCLUDED.last_read_seq), updated_at = NOW()`,
+        [room.key, userId, seq]
+      );
+    } catch (err) {
+      reportDbError('saveReadState', err);
+    }
   }
 }
 
@@ -538,7 +724,24 @@ async function loadFromDatabase() {
   ).rows;
   for (const row of historyRows) {
     const room = rooms.get(row.room_code);
-    if (room) room.history.push(messageRowToMessage(row));
+    if (room) {
+      const seq = Number(row.seq) || 0;
+      room.seqCounter = Math.max(room.seqCounter, seq);
+      room.history.push({ row, seq });
+    }
+  }
+  const allHistoryIds = [];
+  for (const room of rooms.values()) {
+    for (const entry of room.history) allHistoryIds.push(entry.row.id);
+  }
+  let metaMap = new Map();
+  try {
+    metaMap = await attachmentMetaMap(allHistoryIds);
+  } catch (err) {
+    reportDbError('load attachments', err);
+  }
+  for (const room of rooms.values()) {
+    room.history = room.history.map((entry) => messageRowToMessage(entry.row, metaMap.get(entry.row.id) || null));
   }
 
   // 3) Counters restored from the database
@@ -1410,9 +1613,278 @@ app.post('/api/rooms', async (req, res, next) => {
   // Persist before answering so the room survives a restart as soon as the code is shown.
   await saveRoom(room);
 
-  res.status(201).json({ ok: true, room: publicRoom(room) });
+  // Creating a team room counts as joining it for logged-in accounts.
+  let membershipUser = null;
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = token ? await findAccountBySessionToken(token) : null;
+    if (account && !account.is_banned) {
+      membershipUser = account.username;
+      await addAccountRoom(account.username, code);
+    }
+  } catch (err) {
+    reportDbError('room create membership', err);
+  }
+
+  res.status(201).json({ ok: true, room: publicRoom(room), membership: Boolean(membershipUser) });
   } catch (err) {
     next(err);
+  }
+});
+
+// Room list preview (last chat message) used by the side panel.
+async function buildRoomListing(room) {
+  let lastMessage = null;
+  if (db.pool) {
+    try {
+      const res = await dbQuery(
+        `SELECT m.text, m.created_at, a.kind AS attachment_kind, a.file_name
+         FROM messages m LEFT JOIN attachments a ON a.message_id = m.id
+         WHERE m.room_code = $1 AND m.type = 'chat'
+         ORDER BY m.seq DESC LIMIT 1`,
+        [room.key]
+      );
+      if (res.rows[0]) {
+        const r = res.rows[0];
+        const preview = r.text || (r.attachment_kind === 'image' ? '사진' : r.attachment_kind ? `파일: ${r.file_name || ''}` : '');
+        lastMessage = { text: preview, createdAt: isoString(r.created_at) };
+      }
+    } catch (err) {
+      reportDbError('room listing', err);
+    }
+  } else {
+    const m = room.history[room.history.length - 1];
+    if (m) {
+      const preview = m.text || (m.attachment ? (m.attachment.kind === 'image' ? '사진' : `파일: ${m.attachment.name}`) : '');
+      lastMessage = { text: preview, createdAt: m.createdAt };
+    }
+  }
+  return {
+    code: room.code,
+    room: publicRoom(room),
+    lastMessage,
+    onlineCount: room.clients.size
+  };
+}
+
+// Team rooms the logged-in account has joined (and has not explicitly left).
+app.get('/api/account/rooms', async (req, res) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const codes = await listAccountRoomCodes(account.username);
+    const roomsOut = [];
+    const missing = [];
+    for (const code of codes) {
+      const room = rooms.get(code);
+      if (!room || room.isFree) {
+        missing.push(code);
+        continue;
+      }
+      roomsOut.push(await buildRoomListing(room));
+    }
+    const freeRoom = rooms.get(FREE_ROOM_KEY);
+    res.json({ ok: true, free: freeRoom ? await buildRoomListing(freeRoom) : null, rooms: roomsOut, missing });
+  } catch (err) {
+    storageUnavailable(res, 'account rooms', err);
+  }
+});
+
+// Explicit leave over HTTP (fallback when the WebSocket is not connected).
+app.post('/api/account/rooms/:code/leave', async (req, res) => {
+  try {
+    const token = sessionTokenFromRequest(req);
+    const account = await findAccountBySessionToken(token);
+    if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!CODE_PATTERN.test(code)) {
+      return res.status(400).json({ ok: false, code: 'invalid_code', error: '팀 코드는 영문 대문자와 숫자 6자리예요.' });
+    }
+    await removeAccountRoom(account.username, code);
+    res.json({ ok: true, code });
+  } catch (err) {
+    storageUnavailable(res, 'account room leave', err);
+  }
+});
+
+// Guest room list: resolve the team codes kept in localStorage.
+app.post('/api/rooms/browse', async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawCodes = Array.isArray(body.codes) ? body.codes : [];
+    const codes = [];
+    for (const raw of rawCodes.slice(0, MAX_BROWSE_CODES)) {
+      const code = String(raw || '').trim().toUpperCase();
+      if (CODE_PATTERN.test(code) && !codes.includes(code)) codes.push(code);
+    }
+    const roomsOut = [];
+    const missing = [];
+    for (const code of codes) {
+      const room = rooms.get(code);
+      if (!room || room.isFree) {
+        missing.push(code);
+        continue;
+      }
+      roomsOut.push(await buildRoomListing(room));
+    }
+    const freeRoom = rooms.get(FREE_ROOM_KEY);
+    res.json({ ok: true, free: freeRoom ? await buildRoomListing(freeRoom) : null, rooms: roomsOut, missing });
+  } catch (err) {
+    storageUnavailable(res, 'rooms browse', err);
+  }
+});
+
+function cleanAttachmentName(raw) {
+  let name = typeof raw === 'string' ? raw : '';
+  name = name.replace(/[\u0000-\u001f\u007f<>"\\/]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  if (!name) name = 'attachment';
+  if (Array.from(name).length > MAX_ATTACHMENT_NAME_LENGTH) {
+    name = Array.from(name).slice(0, MAX_ATTACHMENT_NAME_LENGTH).join('');
+  }
+  return name;
+}
+
+// Upload an image or file attachment as a chat message (base64 JSON body).
+app.post('/api/attachments', largeJsonParser, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const roomRaw = typeof body.room === 'string' ? body.room.trim() : '';
+    const roomKey = !roomRaw || roomRaw.toLowerCase() === FREE_ROOM_KEY ? FREE_ROOM_KEY : roomRaw.toUpperCase();
+    const room = rooms.get(roomKey);
+    if (!room) return res.status(404).json({ ok: false, code: 'room_not_found', error: '채팅방을 찾을 수 없어요.' });
+
+    const senderId = typeof body.senderId === 'string' ? body.senderId : '';
+    const uploadToken = typeof body.uploadToken === 'string' ? body.uploadToken : '';
+    const client = Array.from(room.clients).find((c) => c.joined && c.id === senderId && c.uploadToken === uploadToken);
+    if (!client || client.ws.readyState !== client.ws.OPEN) {
+      return res.status(403).json({ ok: false, code: 'not_in_room', error: '채팅방에 접속한 상태에서만 첨부할 수 있어요.' });
+    }
+    if (client.account && client.account.is_banned) {
+      return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이라 메시지를 보낼 수 없어요.' });
+    }
+
+    const now = Date.now();
+    client.recentMessages = (client.recentMessages || []).filter((t) => now - t < RATE_WINDOW_MS);
+    if (client.recentMessages.length >= RATE_MAX_MESSAGES) {
+      return res.status(429).json({ ok: false, code: 'rate_limited', error: '메시지를 너무 빠르게 보내고 있어요. 잠시 후 다시 시도해 주세요.' });
+    }
+
+    const text = typeof body.text === 'string' ? body.text.replace(/\r/g, '').trim() : '';
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      return res.status(400).json({ ok: false, code: 'message_too_long', error: `메시지는 ${MAX_MESSAGE_LENGTH}자 이하로 입력해 주세요.` });
+    }
+
+    const kind = body.kind === 'file' ? 'file' : 'image';
+    const name = cleanAttachmentName(body.name);
+    const mime = typeof body.mime === 'string' ? body.mime.trim().toLowerCase().slice(0, 100) : '';
+    let base64 = typeof body.data === 'string' ? body.data : '';
+    if (base64.startsWith('data:')) {
+      const comma = base64.indexOf(',');
+      base64 = comma >= 0 ? base64.slice(comma + 1) : '';
+    }
+    base64 = base64.replace(/\s+/g, '');
+    if (!base64 || base64.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+      return res.status(400).json({ ok: false, code: 'invalid_attachment', error: '첨부 파일 내용이 올바르지 않아요.' });
+    }
+    const data = Buffer.from(base64, 'base64');
+    if (!data.length) {
+      return res.status(400).json({ ok: false, code: 'invalid_attachment', error: '빈 파일은 첨부할 수 없어요.' });
+    }
+    if (kind === 'image') {
+      if (!/^image\/(png|jpeg|jpg|webp|gif)$/.test(mime)) {
+        return res.status(400).json({ ok: false, code: 'invalid_image_type', error: '사진은 PNG·JPEG·WebP·GIF 형식만 첨부할 수 있어요.' });
+      }
+      if (data.length > MAX_IMAGE_BYTES) {
+        return res.status(413).json({ ok: false, code: 'image_too_large', error: '사진은 3MB 이하만 첨부할 수 있어요.' });
+      }
+    } else if (data.length > MAX_FILE_BYTES) {
+      return res.status(413).json({ ok: false, code: 'file_too_large', error: '파일은 2MB 이하만 첨부할 수 있어요.' });
+    }
+
+    client.recentMessages.push(now);
+
+    const message = {
+      id: crypto.randomUUID(),
+      senderId: client.id,
+      nickname: client.nickname,
+      avatar: client.avatar || null,
+      text,
+      createdAt: new Date(now).toISOString(),
+      reply_to: buildReplySummary(room, body.replyTo),
+      reactions: {},
+      editedAt: null
+    };
+    const attachmentRecord = {
+      id: crypto.randomUUID(),
+      messageId: message.id,
+      roomCode: room.key,
+      kind,
+      name,
+      mime: kind === 'image' ? mime : (mime || 'application/octet-stream'),
+      size: data.length,
+      data
+    };
+    message.attachment = { id: attachmentRecord.id, kind, name, mime: attachmentRecord.mime, size: data.length };
+
+    const dbSeq = await saveMessage(room.key, message, 'chat');
+    if (db.pool) {
+      try {
+        await saveAttachmentRow(attachmentRecord);
+      } catch (err) {
+        reportDbError('saveAttachment', err);
+        try { await dbQuery('DELETE FROM messages WHERE id = $1', [message.id]); } catch (_) { /* ignore */ }
+        return storageUnavailable(res, 'attachment upload', err);
+      }
+    } else {
+      memoryAttachments.set(attachmentRecord.id, attachmentRecord);
+    }
+
+    message.seq = dbSeq != null ? dbSeq : nextRoomSeq(room);
+    room.seqCounter = Math.max(room.seqCounter, message.seq);
+    room.history.push(message);
+    if (room.history.length > MAX_HISTORY) room.history.splice(0, room.history.length - MAX_HISTORY);
+    room.messageCount += 1;
+    totalMessages += 1;
+
+    client.lastReadSeq = Math.max(client.lastReadSeq || 0, message.seq);
+    await saveReadState(room, client.id, client.lastReadSeq);
+
+    broadcast(room, { type: 'message', message });
+    broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: client.lastReadSeq });
+    res.status(201).json({ ok: true, message });
+  } catch (err) {
+    storageUnavailable(res, 'attachment upload', err);
+  }
+});
+
+// Serve an attachment (images inline, other files as a download).
+app.get('/api/attachments/:id', async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!ATTACHMENT_ID_PATTERN.test(id)) {
+      return res.status(400).json({ ok: false, code: 'invalid_attachment_id', error: '첨부 주소가 올바르지 않아요.' });
+    }
+    const rec = await getAttachmentRecord(id);
+    if (!rec) {
+      return res.status(404).json({ ok: false, code: 'attachment_not_found', error: '첨부 파일을 찾을 수 없어요.' });
+    }
+    const buf = Buffer.isBuffer(rec.data) ? rec.data : Buffer.from(rec.data || '');
+    const filename = rec.file_name || rec.name || 'file';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    if (rec.kind === 'image') {
+      res.setHeader('Content-Type', rec.mime || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    } else {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    }
+    res.setHeader('Content-Length', String(buf.length));
+    res.send(buf);
+  } catch (err) {
+    storageUnavailable(res, 'attachment fetch', err);
   }
 });
 
@@ -1517,7 +1989,33 @@ function broadcast(room, payload, { except = null } = {}) {
 }
 
 function participantsList(room) {
-  return Array.from(room.clients, (c) => ({ id: c.id, nickname: c.nickname, avatar: c.avatar || null }));
+  return Array.from(room.clients, (c) => ({
+    id: c.id,
+    nickname: c.nickname,
+    avatar: c.avatar || null,
+    lastReadSeq: Number(c.lastReadSeq) || 0
+  }));
+}
+
+function nextRoomSeq(room) {
+  room.seqCounter = (Number(room.seqCounter) || 0) + 1;
+  return room.seqCounter;
+}
+
+function buildReplySummary(room, replyId) {
+  if (typeof replyId !== 'string' || !replyId) return null;
+  const orig = room.history.find((m) => m.id === replyId);
+  if (!orig) return null;
+  let summary = orig.text || '';
+  if (!summary && orig.attachment) {
+    summary = orig.attachment.kind === 'image' ? '사진' : `파일: ${orig.attachment.name}`;
+  }
+  return {
+    id: orig.id,
+    senderId: orig.senderId || null,
+    nickname: orig.nickname || '익명',
+    text: Array.from(summary).slice(0, MAX_REPLY_SUMMARY_LENGTH).join('')
+  };
 }
 
 function broadcastPresence(room) {
@@ -1643,10 +2141,17 @@ async function handleJoin(client, msg) {
     client.account = account;
     client.nickname = sanitizeNickname(nicknameRaw, room);
     client.avatar = avatarValue;
+    client.uploadToken = crypto.randomUUID();
     client.joined = true;
     client.roomKey = room.key;
     client.recentMessages = [];
+    client.lastReadSeq = await loadReadState(room, client.id);
     room.clients.add(client);
+
+    // Entering a team room keeps it in the member's chat list until they leave explicitly.
+    if (!room.isFree && account) {
+      await addAccountRoom(account.username, room.code);
+    }
 
     safeSend(client.ws, {
       type: 'joined',
@@ -1654,7 +2159,9 @@ async function handleJoin(client, msg) {
         id: client.id,
         nickname: client.nickname,
         avatar: client.avatar || null,
-        account: account ? publicAccount(account) : null
+        account: account ? publicAccount(account) : null,
+        uploadToken: client.uploadToken,
+        lastReadSeq: client.lastReadSeq
       },
       room: publicRoom(room),
       history: room.history.slice(-MAX_HISTORY),
@@ -1713,8 +2220,16 @@ async function handleChatMessage(client, msg) {
     nickname: client.nickname,
     avatar: client.avatar || null,
     text,
-    createdAt: new Date(now).toISOString()
+    createdAt: new Date(now).toISOString(),
+    reply_to: buildReplySummary(room, msg.replyTo),
+    reactions: {},
+    editedAt: null
   };
+
+  // Store first so a restart right after delivery still has the message.
+  const dbSeq = await saveMessage(room.key, message, 'chat');
+  message.seq = dbSeq != null ? dbSeq : nextRoomSeq(room);
+  room.seqCounter = Math.max(room.seqCounter || 0, message.seq);
 
   room.history.push(message);
   if (room.history.length > MAX_HISTORY) {
@@ -1723,10 +2238,152 @@ async function handleChatMessage(client, msg) {
   room.messageCount += 1;
   totalMessages += 1;
 
-  // Store first so a restart right after delivery still has the message.
-  await saveMessage(room.key, message, 'chat');
+  // The sender has obviously read everything up to their own message.
+  if (message.seq > (client.lastReadSeq || 0)) {
+    client.lastReadSeq = message.seq;
+    await saveReadState(room, client.id, client.lastReadSeq);
+    broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: client.lastReadSeq });
+  }
 
   broadcast(room, { type: 'message', message });
+}
+
+async function handleReaction(client, msg) {
+  if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
+  if (client.account && client.account.is_banned) return;
+  const messageId = typeof msg.messageId === 'string' ? msg.messageId : '';
+  const emoji = typeof msg.emoji === 'string' ? msg.emoji : '';
+  if (!messageId || !REACTION_EMOJIS.includes(emoji)) return;
+  const target = room.history.find((m) => m.id === messageId);
+  if (!target) {
+    safeSend(client.ws, { type: 'error', code: 'message_not_found', message: '공감할 메시지를 찾을 수 없어요.' });
+    return;
+  }
+  const reactions = target.reactions && typeof target.reactions === 'object' ? { ...target.reactions } : {};
+  const list = Array.isArray(reactions[emoji]) ? reactions[emoji].slice() : [];
+  const idx = list.indexOf(client.id);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    if (list.length) reactions[emoji] = list;
+    else delete reactions[emoji];
+  } else {
+    reactions[emoji] = [...list, client.id];
+  }
+  target.reactions = reactions;
+  if (db.pool) {
+    try {
+      await dbQuery('UPDATE messages SET reactions = $1::jsonb WHERE id = $2', [JSON.stringify(reactions), messageId]);
+    } catch (err) {
+      reportDbError('reaction', err);
+    }
+  }
+  broadcast(room, { type: 'reaction-update', messageId, reactions });
+}
+
+async function handleEditMessage(client, msg) {
+  if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
+  if (client.account && client.account.is_banned) {
+    safeSend(client.ws, { type: 'error', code: 'account_banned', message: '차단된 계정이라 메시지를 수정할 수 없어요.' });
+    return;
+  }
+  const messageId = typeof msg.messageId === 'string' ? msg.messageId : '';
+  const text = typeof msg.text === 'string' ? msg.text.replace(/\r/g, '').trim() : '';
+  if (!messageId) return;
+  if (!text) {
+    safeSend(client.ws, { type: 'error', code: 'edit_empty', message: '수정할 내용을 입력해 주세요.' });
+    return;
+  }
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    safeSend(client.ws, { type: 'error', code: 'message_too_long', message: `메시지는 ${MAX_MESSAGE_LENGTH}자 이하로 입력해 주세요.` });
+    return;
+  }
+  const target = room.history.find((m) => m.id === messageId);
+  if (!target) {
+    safeSend(client.ws, { type: 'error', code: 'message_not_found', message: '수정할 메시지를 찾을 수 없어요.' });
+    return;
+  }
+  if (target.senderId !== client.id) {
+    safeSend(client.ws, { type: 'error', code: 'not_message_owner', message: '본인 메시지만 수정할 수 있어요.' });
+    return;
+  }
+  target.text = text;
+  target.editedAt = new Date().toISOString();
+  if (db.pool) {
+    try {
+      await dbQuery('UPDATE messages SET text = $1, edited_at = $2 WHERE id = $3', [text, target.editedAt, messageId]);
+    } catch (err) {
+      reportDbError('edit message', err);
+    }
+  }
+  broadcast(room, { type: 'message-edited', id: target.id, messageId: target.id, text: target.text, editedAt: target.editedAt });
+}
+
+async function handleDeleteMessage(client, msg) {
+  if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
+  if (client.account && client.account.is_banned) {
+    safeSend(client.ws, { type: 'error', code: 'account_banned', message: '차단된 계정이라 메시지를 삭제할 수 없어요.' });
+    return;
+  }
+  const messageId = typeof msg.messageId === 'string' ? msg.messageId : '';
+  if (!messageId) return;
+  const idx = room.history.findIndex((m) => m.id === messageId);
+  if (idx < 0) {
+    safeSend(client.ws, { type: 'error', code: 'message_not_found', message: '이미 삭제되었거나 없는 메시지예요.' });
+    return;
+  }
+  const target = room.history[idx];
+  const isOwner = Boolean(target.senderId) && target.senderId === client.id;
+  const isAdminUser = Boolean(client.account && client.account.role === 'admin');
+  if (!isOwner && !isAdminUser) {
+    safeSend(client.ws, { type: 'error', code: 'not_message_owner', message: '본인 메시지만 삭제할 수 있어요.' });
+    return;
+  }
+  room.history.splice(idx, 1);
+  room.messageCount = Math.max(0, room.messageCount - 1);
+  totalMessages = Math.max(0, totalMessages - 1);
+  if (db.pool) {
+    try {
+      await dbQuery('DELETE FROM messages WHERE id = $1', [messageId]);
+    } catch (err) {
+      reportDbError('delete own message', err);
+    }
+  } else if (target.attachment) {
+    memoryAttachments.delete(target.attachment.id);
+  }
+  broadcast(room, { type: 'message-deleted', id: messageId, room: room.key, by: isOwner ? 'self' : 'admin' });
+}
+
+async function handleRead(client, msg) {
+  if (!client.joined) return;
+  const room = rooms.get(client.roomKey);
+  if (!room) return;
+  const seq = Number(msg.seq);
+  if (!Number.isFinite(seq) || seq <= 0) return;
+  if (seq <= (client.lastReadSeq || 0)) return;
+  client.lastReadSeq = seq;
+  await saveReadState(room, client.id, seq);
+  broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: seq });
+}
+
+// Explicit "방 나가기": removes the team room from the member's list and closes the socket.
+async function handleLeaveRoom(client) {
+  if (!client.joined) {
+    closeSocketSoon(client.ws, 1000, 'leave_room');
+    return;
+  }
+  const room = rooms.get(client.roomKey);
+  if (room && !room.isFree && client.account) {
+    await removeAccountRoom(client.account.username, room.code);
+  }
+  safeSend(client.ws, { type: 'room-left', room: room ? room.key : null });
+  leaveRoom(client);
+  closeSocketSoon(client.ws, 1000, 'left_room');
 }
 
 function handleProfileUpdate(client, msg) {
@@ -1794,7 +2451,9 @@ wss.on('connection', (ws, req) => {
     closed: false,
     roomKey: null,
     isAlive: true,
-    recentMessages: []
+    recentMessages: [],
+    uploadToken: null,
+    lastReadSeq: 0
   };
   clientByWs.set(ws, client);
 
@@ -1824,6 +2483,31 @@ wss.on('connection', (ws, req) => {
         break;
       case 'profile':
         handleProfileUpdate(client, msg);
+        break;
+      case 'reaction':
+        handleReaction(client, msg).catch((err) => {
+          console.error('[chat] reaction handling failed:', redactError(err));
+        });
+        break;
+      case 'edit':
+        handleEditMessage(client, msg).catch((err) => {
+          console.error('[chat] edit handling failed:', redactError(err));
+        });
+        break;
+      case 'delete':
+        handleDeleteMessage(client, msg).catch((err) => {
+          console.error('[chat] delete handling failed:', redactError(err));
+        });
+        break;
+      case 'read':
+        handleRead(client, msg).catch((err) => {
+          console.error('[chat] read handling failed:', redactError(err));
+        });
+        break;
+      case 'leave-room':
+        handleLeaveRoom(client).catch((err) => {
+          console.error('[chat] leave-room handling failed:', redactError(err));
+        });
         break;
       case 'leave':
         leaveRoom(client);

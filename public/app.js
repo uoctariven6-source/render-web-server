@@ -206,7 +206,45 @@
     plusProfileBtn: $('plus-profile-btn'),
     plusInfoBtn: $('plus-info-btn'),
     plusCodeBtn: $('plus-code-btn'),
-    plusLeaveBtn: $('plus-leave-btn')
+    plusLeaveBtn: $('plus-leave-btn'),
+
+    // v3: room list pills, message actions, attachments, lightbox, team-code modal
+    pillCreateRoom: $('pill-create-room'),
+    pillJoinCode: $('pill-join-code'),
+    roomList: $('room-list'),
+    roomListEmpty: $('room-list-empty'),
+    teamCodeModal: $('team-code-modal'),
+    teamCodeModalHint: $('team-code-modal-hint'),
+    teamCodeCloseBtn: $('team-code-close-btn'),
+    teamCodeCancelBtn: $('team-code-cancel-btn'),
+    replyPreview: $('reply-preview'),
+    replyPreviewAuthor: $('reply-preview-author'),
+    replyPreviewText: $('reply-preview-text'),
+    replyCancelBtn: $('reply-cancel-btn'),
+    editPreview: $('edit-preview'),
+    editPreviewText: $('edit-preview-text'),
+    editCancelBtn: $('edit-cancel-btn'),
+    attachPreview: $('attach-preview'),
+    attachPreviewImg: $('attach-preview-img'),
+    attachPreviewKind: $('attach-preview-kind'),
+    attachPreviewName: $('attach-preview-name'),
+    attachPreviewSize: $('attach-preview-size'),
+    attachCancelBtn: $('attach-cancel-btn'),
+    plusImageBtn: $('plus-image-btn'),
+    plusFileBtn: $('plus-file-btn'),
+    imageFileInput: $('image-file-input'),
+    fileFileInput: $('file-file-input'),
+    msgMenu: $('msg-menu'),
+    msgMenuReactions: $('msg-menu-reactions'),
+    msgMenuReply: $('msg-menu-reply'),
+    msgMenuCopy: $('msg-menu-copy'),
+    msgMenuEdit: $('msg-menu-edit'),
+    msgMenuDelete: $('msg-menu-delete'),
+    msgMenuAdminDelete: $('msg-menu-admin-delete'),
+    lightbox: $('lightbox'),
+    lightboxImg: $('lightbox-img'),
+    lightboxClose: $('lightbox-close'),
+    lightboxDownload: $('lightbox-download')
   };
 
   // -------------------------------------------------------------------------
@@ -296,6 +334,14 @@
     }
   ];
 
+  const TOAST_MS = 2400;
+  const REACTION_ORDER = ['❤️', '👍', '😂', '😮', '😢', '👏'];
+  const MAX_MESSAGE_LENGTH = 500;
+  const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+  const MAX_FILE_BYTES = 2 * 1024 * 1024;
+  const MAX_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  const GUEST_ROOMS_KEY = 'sudabang-joined-rooms';
+
   // -------------------------------------------------------------------------
   // State — kept in memory only. Team room access is never stored in
   // localStorage/sessionStorage, so leaving a team room always requires the
@@ -334,7 +380,20 @@
     knownPeople: new Map(), // id -> { id, nickname, avatar } (people met this session)
     onlineIds: new Set(),
     chatSearch: '',
-    dark: false
+    dark: true,
+    // v3
+    messages: new Map(), // message id -> message
+    readState: new Map(), // userId -> lastReadSeq
+    participants: [],
+    replyTarget: null,
+    editing: null,
+    pendingAttachment: null,
+    uploading: false,
+    uploadToken: null,
+    msgMenuTargetId: null,
+    joinedRooms: [], // [{ code, room, lastMessage, onlineCount }]
+    freeListing: null,
+    lastSentReadSeq: 0
   };
 
   // -------------------------------------------------------------------------
@@ -451,15 +510,15 @@
       els.darkToggle.title = state.dark ? '라이트 모드로 전환' : '다크 모드로 전환';
     }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', state.dark ? '#0d0f2c' : '#3b3a86');
+    if (meta) meta.setAttribute('content', state.dark ? '#0b0f24' : '#3b3a86');
     if (persist) {
       try { localStorage.setItem(THEME_KEY, state.dark ? 'dark' : 'light'); } catch (_) {}
     }
   }
 
   function initTheme() {
-    let dark = false;
-    try { dark = localStorage.getItem(THEME_KEY) === 'dark'; } catch (_) {}
+    let dark = true;
+    try { dark = localStorage.getItem(THEME_KEY) !== 'light'; } catch (_) { /* default dark */ }
     applyDarkMode(dark, false);
   }
 
@@ -484,11 +543,11 @@
   }
 
   // -------------------------------------------------------------------------
-  // List panel: search, profile card, recent team rooms, friends
+  // List panel: room list (자유채팅 + 내가 참여 중인 팀 채팅방), search, friends
   // -------------------------------------------------------------------------
   function applyRoomSearch() {
     const q = (els.roomSearch ? els.roomSearch.value : '').trim().toLowerCase();
-    const items = document.querySelectorAll('#panel-chat .list-filter-item');
+    const items = document.querySelectorAll('#room-list .room-item');
     for (const item of items) {
       const hay = (item.dataset.search || item.textContent || '').toLowerCase();
       item.hidden = Boolean(q) && !hay.includes(q);
@@ -501,77 +560,190 @@
     const typed = getNickname();
     const nick = loggedIn ? accountNickname() : (typed || '나');
     fillAvatar(els.listProfileAvatar, state.avatar, nick, loggedIn ? state.account.senderId : 'list-profile');
-    if (els.listProfileName) els.listProfileName.textContent = loggedIn ? accountNickname() : (typed || '닉네임 선택');
-    if (els.listProfileSub) {
-      els.listProfileSub.textContent = loggedIn
-        ? `@${state.account.username} · 프로필 사진과 닉네임이 계정에 저장돼요`
-        : (typed ? '설정에서 프로필 사진을 바꿀 수 있어요' : '예: 수다왕 · 비워 두면 자동으로 정해져요');
+  }
+
+  // ---- Guest room memberships (localStorage) ----
+  function guestRoomCodes() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(GUEST_ROOMS_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      for (const c of raw) {
+        const code = String(c || '').toUpperCase();
+        if (/^[A-Z0-9]{6}$/.test(code) && !out.includes(code)) out.push(code);
+      }
+      return out;
+    } catch (_) {
+      return [];
     }
-    if (els.listProfileBadge) els.listProfileBadge.textContent = loggedIn ? '로그인됨' : '설정';
+  }
+
+  function saveGuestRoomCodes(codes) {
+    try {
+      if (codes && codes.length) localStorage.setItem(GUEST_ROOMS_KEY, JSON.stringify(codes.slice(0, 30)));
+      else localStorage.removeItem(GUEST_ROOMS_KEY);
+    } catch (_) { /* storage unavailable */ }
+  }
+
+  function addGuestRoom(code) {
+    const clean = String(code || '').toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return;
+    const codes = guestRoomCodes().filter((c) => c !== clean);
+    codes.unshift(clean);
+    saveGuestRoomCodes(codes);
+  }
+
+  function removeGuestRoom(code) {
+    const clean = String(code || '').toUpperCase();
+    if (!clean) return;
+    saveGuestRoomCodes(guestRoomCodes().filter((c) => c !== clean));
   }
 
   function rememberRoom(room) {
     if (!room || room.isFree || !room.code) return;
-    // Kept in memory only — never written to localStorage/sessionStorage, and the
-    // code is not shown in the list so re-entering still needs the 6-char code.
-    const entry = {
-      code: room.code,
-      name: room.name || '팀 채팅방',
-      description: room.description || '',
-      tag: room.tag || '',
-      at: Date.now()
-    };
-    state.recentRooms = [entry, ...state.recentRooms.filter((r) => r.code !== entry.code)].slice(0, 8);
-    renderRecentRooms();
+    // Guests keep the room code in this browser so the room stays in the list
+    // until they explicitly leave. Logged-in accounts are stored in Postgres.
+    if (!state.account) addGuestRoom(room.code);
+    loadRoomList();
+  }
+
+  function formatRoomTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    if (dateKey(d) === dateKey(now)) return formatTime(d);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function pageAlive() {
+    return typeof document !== 'undefined' && Boolean(document) && Boolean(document.body);
+  }
+
+  async function loadRoomList() {
+    const seq = (state.roomListSeq = (state.roomListSeq || 0) + 1);
+    let teamRooms = [];
+    let freeListing = null;
+    try {
+      if (state.account) {
+        const res = await fetch('/api/account/rooms', { credentials: 'same-origin' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.ok) {
+            teamRooms = Array.isArray(data.rooms) ? data.rooms : [];
+            freeListing = data.free || null;
+          }
+        }
+      } else {
+        const codes = guestRoomCodes();
+        const res = await fetch('/api/rooms/browse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ codes })
+        });
+        const data = await res.json();
+        if (data && data.ok) {
+          teamRooms = Array.isArray(data.rooms) ? data.rooms : [];
+          freeListing = data.free || null;
+          const missing = Array.isArray(data.missing) ? data.missing : [];
+          if (missing.length) {
+            const alive = new Set(teamRooms.map((r) => r.code));
+            saveGuestRoomCodes(codes.filter((c) => alive.has(c)));
+          }
+        }
+      }
+    } catch (_) { /* offline: keep whatever is shown */ }
+    if (!pageAlive()) return;
+    if (seq !== state.roomListSeq) return; // a newer refresh already won
+    state.joinedRooms = teamRooms;
+    if (freeListing) state.freeListing = freeListing;
+    renderRoomList();
+  }
+
+  function renderRoomList() {
+    if (!pageAlive() || !els.roomList) return;
+    els.roomList.textContent = '';
+    const currentKey = state.room ? (state.room.isFree ? 'free' : state.room.code) : null;
+    const inChat = !els.chatView.hidden;
+
+    const entries = [];
+    entries.push(Object.assign({
+      code: 'free',
+      room: { isFree: true, name: '자유채팅', description: '누구나 바로 들어와 이야기해요' },
+      lastMessage: null,
+      onlineCount: 0
+    }, state.freeListing || {}));
+    for (const r of state.joinedRooms) entries.push(r);
+
+    if (els.roomListEmpty) els.roomListEmpty.hidden = entries.length > 0;
+    for (const entry of entries) {
+      const room = entry.room || {};
+      const isFree = Boolean(room.isFree || entry.code === 'free');
+      const key = isFree ? 'free' : entry.code;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'room-item' + (inChat && currentKey === key ? ' active-room' : '');
+      btn.id = isFree ? 'room-item-free' : `room-item-${entry.code}`;
+      btn.dataset.room = key;
+      btn.dataset.search = `${room.name || ''} ${room.description || ''} ${room.tag || ''} ${isFree ? '자유채팅 공개' : '팀 채팅방'}`.toLowerCase();
+
+      const av = document.createElement('span');
+      av.className = 'room-item-avatar' + (isFree ? '' : ' team');
+      av.setAttribute('aria-hidden', 'true');
+      av.textContent = isFree ? '💬' : initialOf(room.name || '팀');
+
+      const body = document.createElement('span');
+      body.className = 'room-item-body';
+      const top = document.createElement('span');
+      top.className = 'room-item-top';
+      const name = document.createElement('span');
+      name.className = 'room-item-name';
+      name.textContent = room.name || (isFree ? '자유채팅' : '팀 채팅방');
+      const time = document.createElement('span');
+      time.className = 'room-item-time';
+      time.textContent = formatRoomTime(entry.lastMessage && entry.lastMessage.createdAt);
+      top.appendChild(name);
+      top.appendChild(time);
+      const preview = document.createElement('span');
+      preview.className = 'room-item-preview';
+      preview.textContent = entry.lastMessage && entry.lastMessage.text
+        ? entry.lastMessage.text
+        : (room.description || (isFree ? '누구나 바로 들어와 실시간으로 이야기해요' : '팀 채팅방'));
+      body.appendChild(top);
+      body.appendChild(preview);
+
+      btn.appendChild(av);
+      btn.appendChild(body);
+      if (Number(entry.onlineCount) > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'room-item-badge' + (isFree ? ' free' : '');
+        badge.textContent = String(entry.onlineCount);
+        badge.title = '지금 접속 중인 인원';
+        btn.appendChild(badge);
+      }
+
+      btn.addEventListener('click', () => {
+        if (isFree) {
+          if (state.room && state.room.isFree && !els.chatView.hidden) { switchNavTab('chat'); return; }
+          if (state.joining) return;
+          clearEntryErrors();
+          switchNavTab('chat');
+          connect({ roomKey: 'free', nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'free' });
+        } else {
+          if (state.room && !state.room.isFree && state.room.code === entry.code && !els.chatView.hidden) { switchNavTab('chat'); return; }
+          if (state.joining) return;
+          clearEntryErrors();
+          switchNavTab('chat');
+          connect({ roomKey: entry.code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'team' });
+        }
+      });
+      els.roomList.appendChild(btn);
+    }
+    applyRoomSearch();
   }
 
   function renderRecentRooms() {
-    if (!els.recentRoomsList) return;
-    els.recentRoomsList.textContent = '';
-    const rooms = state.recentRooms;
-    if (els.recentRoomsEmpty) els.recentRoomsEmpty.hidden = rooms.length > 0;
-    const iconClasses = ['violet', 'sky', 'mint', 'rose', 'amber', 'coral'];
-    rooms.forEach((room, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'list-card recent-card list-filter-item';
-      btn.dataset.search = `${room.name} ${room.description} ${room.tag} 팀 채팅방`.toLowerCase();
-      const isCurrent = Boolean(state.room && state.room.code === room.code);
-      if (isCurrent) btn.classList.add('active-room');
-      const icon = document.createElement('span');
-      icon.className = `list-icon ${iconClasses[idx % iconClasses.length]}`;
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = initialOf(room.name);
-      const text = document.createElement('span');
-      text.className = 'list-card-text';
-      const title = document.createElement('strong');
-      title.textContent = room.name;
-      const sub = document.createElement('span');
-      sub.className = 'list-card-sub';
-      sub.textContent = isCurrent ? '지금 대화 중이에요' : (room.description || '팀 채팅방 · 코드로 입장');
-      text.appendChild(title);
-      text.appendChild(sub);
-      const meta = document.createElement('span');
-      meta.className = 'list-card-meta';
-      const badge = document.createElement('span');
-      badge.className = 'list-badge';
-      badge.textContent = isCurrent ? '대화 중' : '코드로 입장';
-      meta.appendChild(badge);
-      btn.appendChild(icon);
-      btn.appendChild(text);
-      btn.appendChild(meta);
-      btn.addEventListener('click', () => {
-        if (isCurrent && !els.chatView.hidden) return;
-        switchNavTab('chat');
-        showToast(`‘${room.name}’ 방은 팀 코드를 다시 입력해야 들어갈 수 있어요.`);
-        if (els.teamCard && typeof els.teamCard.scrollIntoView === 'function') {
-          els.teamCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
-        window.setTimeout(() => { try { els.teamCodeInput.focus(); } catch (_) {} }, 120);
-      });
-      els.recentRoomsList.appendChild(btn);
-    });
-    applyRoomSearch();
+    renderRoomList();
   }
 
   function rememberPeople(list) {
@@ -784,6 +956,7 @@
     if (!isAdmin() && !els.adminModal.hidden) closeAdminModal();
     applyAccountHeader();
     refreshOwnAvatar();
+    loadRoomList();
   }
 
   function updateAccountFromServer(account) {
@@ -1266,10 +1439,14 @@
 
   function removeMessageFromDom(id) {
     if (!id) return;
+    state.messages.delete(id);
     const rows = els.messages.querySelectorAll('.msg-row');
     for (const row of rows) {
       if (row.dataset.messageId === id) row.remove();
     }
+    if (state.replyTarget && state.replyTarget.id === id) cancelReply();
+    if (state.editing && state.editing.id === id) cancelEdit();
+    if (state.msgMenuTargetId === id) closeMsgMenu();
     if (!els.messages.querySelector('.msg-row')) {
       state.hasMessages = false;
       state.lastSenderId = null;
@@ -1277,6 +1454,7 @@
       els.messages.textContent = '';
       showEmptyState(state.room);
     }
+    updateReadIndicators();
   }
 
   async function adminDeleteMessage(id, btn) {
@@ -1560,7 +1738,7 @@
 
   function setJoiningUi(busy, source) {
     state.joining = Boolean(busy);
-    els.freeEnterBtn.disabled = state.joining;
+    if (els.freeEnterBtn) els.freeEnterBtn.disabled = state.joining;
     els.teamJoinBtn.disabled = state.joining;
     els.successEnterBtn.disabled = state.joining;
     if (els.freeEnterLabel) els.freeEnterLabel.textContent = state.joining && source === 'free' ? '연결 중…' : '자유채팅 입장';
@@ -1582,6 +1760,7 @@
     refreshProfileCard();
     renderRecentRooms();
     renderFriends();
+    loadRoomList();
   }
 
   function showChatView() {
@@ -1602,6 +1781,8 @@
     state.lastSenderId = null;
     state.lastMessageAt = 0;
     state.hasMessages = false;
+    state.messages = new Map();
+    state.lastSentReadSeq = 0;
     els.newMessagePill.hidden = true;
   }
 
@@ -1734,7 +1915,13 @@
     els.participantCount.textContent = max > 0 ? `${count} / ${max}명 접속 중` : `${count}명 접속 중`;
 
     const list = Array.isArray(payload.participants) ? payload.participants : [];
+    state.participants = list;
     state.onlineIds = new Set(list.map((p) => p && p.id).filter(Boolean));
+    for (const p of list) {
+      if (!p || !p.id) continue;
+      const seq = Number(p.lastReadSeq) || 0;
+      state.readState.set(p.id, Math.max(state.readState.get(p.id) || 0, seq));
+    }
     rememberPeople(list);
     if (state.navTab === 'friends') renderFriends();
     els.participantsList.textContent = '';
@@ -1751,6 +1938,7 @@
       li.appendChild(name);
       els.participantsList.appendChild(li);
     }
+    updateReadIndicators();
   }
 
   // -------------------------------------------------------------------------
@@ -1800,7 +1988,245 @@
     return el;
   }
 
+  // -------------------------------------------------------------------------
+  // v3 message helpers: attachments, reactions, read receipts, bubble render
+  // -------------------------------------------------------------------------
+  function attachmentUrl(id) {
+    return `/api/attachments/${encodeURIComponent(id)}`;
+  }
+
+  function formatBytes(n) {
+    const size = Number(n) || 0;
+    if (size < 1024) return `${size}B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)}KB`;
+    return `${(size / 1024 / 1024).toFixed(2)}MB`;
+  }
+
+  function messagePreviewText(msg) {
+    if (!msg) return '';
+    if (msg.text) return msg.text;
+    if (msg.attachment) return msg.attachment.kind === 'image' ? '📷 사진' : `📎 ${msg.attachment.name || '파일'}`;
+    return '';
+  }
+
+  function findMessageRow(id) {
+    if (!id) return null;
+    const rows = els.messages.querySelectorAll('.msg-row');
+    for (const row of rows) {
+      if (row.dataset.messageId === id) return row;
+    }
+    return null;
+  }
+
+  function renderBubbleContent(bubble, msg) {
+    bubble.textContent = '';
+    bubble.classList.toggle('emoji-only', !msg.attachment && isEmojiOnly(msg.text));
+
+    if (msg.reply_to) {
+      const quote = document.createElement('button');
+      quote.type = 'button';
+      quote.className = 'reply-quote';
+      quote.title = '원본 메시지로 이동';
+      const author = document.createElement('strong');
+      author.textContent = `${msg.reply_to.nickname || '익명'}님에게 답장`;
+      const summary = document.createElement('span');
+      summary.textContent = msg.reply_to.text || '';
+      quote.appendChild(author);
+      quote.appendChild(summary);
+      quote.addEventListener('click', (event) => {
+        event.stopPropagation();
+        scrollToMessage(msg.reply_to.id);
+      });
+      bubble.appendChild(quote);
+    }
+
+    if (msg.attachment) {
+      const att = msg.attachment;
+      if (att.kind === 'image') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'msg-image-btn';
+        btn.setAttribute('aria-label', '사진 크게 보기');
+        const img = document.createElement('img');
+        img.src = attachmentUrl(att.id);
+        img.alt = att.name || '첨부 사진';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        btn.appendChild(img);
+        btn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openLightbox(att);
+        });
+        bubble.appendChild(btn);
+      } else {
+        const link = document.createElement('a');
+        link.className = 'msg-file';
+        link.href = attachmentUrl(att.id);
+        link.setAttribute('download', att.name || 'file');
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.addEventListener('click', (event) => event.stopPropagation());
+        const icon = document.createElement('span');
+        icon.className = 'msg-file-icon';
+        icon.textContent = '📎';
+        const info = document.createElement('span');
+        info.className = 'msg-file-info';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'msg-file-name';
+        nameEl.textContent = att.name || '파일';
+        const sizeEl = document.createElement('span');
+        sizeEl.className = 'msg-file-size';
+        sizeEl.textContent = formatBytes(att.size);
+        info.appendChild(nameEl);
+        info.appendChild(sizeEl);
+        const dl = document.createElement('span');
+        dl.className = 'msg-file-download';
+        dl.textContent = '다운로드';
+        link.appendChild(icon);
+        link.appendChild(info);
+        link.appendChild(dl);
+        bubble.appendChild(link);
+      }
+    }
+
+    if (msg.text) {
+      const textEl = document.createElement('span');
+      textEl.className = 'msg-text';
+      textEl.textContent = msg.text;
+      bubble.appendChild(textEl);
+    }
+
+    if (msg.editedAt) {
+      const edited = document.createElement('span');
+      edited.className = 'msg-edited';
+      edited.textContent = '(수정됨)';
+      bubble.appendChild(edited);
+    }
+  }
+
+  function renderReactions(container, msg) {
+    container.textContent = '';
+    const reactions = msg.reactions && typeof msg.reactions === 'object' ? msg.reactions : {};
+    const me = state.you && state.you.id;
+    const keys = Object.keys(reactions).filter((k) => Array.isArray(reactions[k]) && reactions[k].length);
+    keys.sort((a, b) => {
+      const ia = REACTION_ORDER.indexOf(a);
+      const ib = REACTION_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    for (const emoji of keys) {
+      const users = reactions[emoji];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'reaction-badge' + (me && users.includes(me) ? ' mine' : '');
+      btn.dataset.emoji = emoji;
+      btn.dataset.messageId = msg.id;
+      btn.setAttribute('aria-label', `${emoji} 공감 ${users.length}명`);
+      btn.title = '공감 추가/취소';
+      const e = document.createElement('span');
+      e.textContent = emoji;
+      const c = document.createElement('span');
+      c.className = 'reaction-count';
+      c.textContent = String(users.length);
+      btn.appendChild(e);
+      btn.appendChild(c);
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        sendReaction(msg.id, emoji);
+      });
+      container.appendChild(btn);
+    }
+  }
+
+  function updateMessageReactions(messageId, reactions) {
+    const msg = state.messages.get(messageId);
+    if (!msg) return;
+    msg.reactions = reactions && typeof reactions === 'object' ? reactions : {};
+    const row = findMessageRow(messageId);
+    if (!row) return;
+    const body = row.querySelector('.msg-body');
+    if (!body) return;
+    let box = row.querySelector('.msg-reactions');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'msg-reactions';
+      body.appendChild(box);
+    }
+    renderReactions(box, msg);
+  }
+
+  function updateReadIndicators() {
+    const rows = els.messages.querySelectorAll('.msg-row');
+    for (const row of rows) {
+      const msg = state.messages.get(row.dataset.messageId);
+      const readEl = row.querySelector('.msg-read');
+      if (!msg || !readEl) continue;
+      const seq = Number(msg.seq) || 0;
+      let unread = 0;
+      for (const p of state.participants) {
+        if (!p || !p.id) continue;
+        if (p.id === msg.senderId) continue;
+        const readSeq = state.readState.has(p.id) ? state.readState.get(p.id) : (Number(p.lastReadSeq) || 0);
+        if (readSeq < seq) unread += 1;
+      }
+      if (unread > 0) {
+        readEl.textContent = String(unread);
+        readEl.classList.add('unread');
+        readEl.title = `${unread}명이 아직 읽지 않았어요`;
+      } else {
+        readEl.textContent = '읽음';
+        readEl.classList.remove('unread');
+        readEl.title = '모두 읽었어요';
+      }
+    }
+  }
+
+  function applyMessageEdit(id, text, editedAt) {
+    const msg = state.messages.get(id);
+    if (msg) {
+      msg.text = text;
+      msg.editedAt = editedAt;
+    }
+    const row = findMessageRow(id);
+    if (row && msg) {
+      const bubble = row.querySelector('.bubble');
+      if (bubble) renderBubbleContent(bubble, msg);
+    }
+  }
+
+  function scrollToMessage(id) {
+    if (!id) return;
+    const row = findMessageRow(id);
+    if (!row) {
+      showToast('원본 메시지를 찾을 수 없어요. 삭제되었을 수 있어요.');
+      return;
+    }
+    if (typeof row.scrollIntoView === 'function') {
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    row.classList.remove('flash');
+    void row.offsetWidth;
+    row.classList.add('flash');
+    window.setTimeout(() => row.classList.remove('flash'), 1700);
+  }
+
+  function maybeSendRead(force) {
+    if (!state.joined || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    if (!force && !isNearBottom()) return;
+    let maxSeq = 0;
+    for (const msg of state.messages.values()) {
+      if ((Number(msg.seq) || 0) > maxSeq) maxSeq = Number(msg.seq) || 0;
+    }
+    if (maxSeq > 0 && maxSeq > state.lastSentReadSeq) {
+      state.lastSentReadSeq = maxSeq;
+      try { state.ws.send(JSON.stringify({ type: 'read', seq: maxSeq })); } catch (_) {}
+    }
+  }
+
   function appendChatMessage(msg) {
+    if (!msg || !msg.id) return;
+    if (state.messages.has(msg.id)) return;
+    state.messages.set(msg.id, msg);
     const date = new Date(msg.createdAt || Date.now());
     const mine = Boolean(state.you && msg.senderId === state.you.id);
     const isGrouped =
@@ -1843,36 +2269,69 @@
 
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
-    bubble.textContent = msg.text;
-    if (isEmojiOnly(msg.text)) bubble.classList.add('emoji-only');
+    renderBubbleContent(bubble, msg);
 
+    const meta = document.createElement('span');
+    meta.className = 'msg-meta';
     const time = document.createElement('span');
     time.className = 'msg-time';
     time.textContent = formatTime(date);
+    const read = document.createElement('span');
+    read.className = 'msg-read';
+    meta.appendChild(time);
+    meta.appendChild(read);
 
     line.appendChild(bubble);
-    line.appendChild(time);
+    line.appendChild(meta);
     body.appendChild(line);
-    row.appendChild(body);
-    if (isAdmin() && msg.id) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'msg-delete-btn';
-      delBtn.textContent = '삭제';
-      delBtn.title = '메시지 삭제 (관리자)';
-      delBtn.setAttribute('aria-label', '메시지 삭제');
-      delBtn.addEventListener('click', () => adminDeleteMessage(msg.id, delBtn));
-      row.appendChild(delBtn);
+
+    const reactionsEl = document.createElement('div');
+    reactionsEl.className = 'msg-reactions';
+    if (msg.reactions && Object.keys(msg.reactions).length) {
+      renderReactions(reactionsEl, msg);
+      body.appendChild(reactionsEl);
     }
+
+    row.appendChild(body);
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'msg-more-btn';
+    moreBtn.textContent = '⋯';
+    moreBtn.setAttribute('aria-label', '메시지 메뉴');
+    moreBtn.title = '메시지 메뉴 (답장·공감·복사·수정·삭제)';
+    moreBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openMsgMenu(msg.id, moreBtn);
+    });
+    row.appendChild(moreBtn);
+
+    // Double click / double tap on the bubble replies; long press opens the menu.
+    bubble.addEventListener('dblclick', (event) => {
+      if (typeof window.getSelection === 'function' && String(window.getSelection())) return;
+      event.stopPropagation();
+      startReply(msg);
+    });
+    let pressTimer = null;
+    bubble.addEventListener('touchstart', () => {
+      pressTimer = window.setTimeout(() => { openMsgMenu(msg.id, bubble); }, 520);
+    }, { passive: true });
+    const cancelPress = () => { window.clearTimeout(pressTimer); };
+    bubble.addEventListener('touchend', cancelPress);
+    bubble.addEventListener('touchmove', cancelPress);
+    bubble.addEventListener('touchcancel', cancelPress);
+
     els.messages.appendChild(row);
 
     state.lastSenderId = msg.senderId || null;
     state.lastMessageAt = date.getTime();
     state.hasMessages = true;
 
+    updateReadIndicators();
     if (mine || nearBottom) {
       els.newMessagePill.hidden = true;
       scrollToBottom(false);
+      maybeSendRead();
     } else {
       els.newMessagePill.hidden = false;
     }
@@ -1880,6 +2339,7 @@
 
   function renderHistory(history) {
     clearMessages();
+    state.messages = new Map();
     if (Array.isArray(history)) {
       for (const msg of history) appendChatMessage(msg);
     }
@@ -1889,6 +2349,8 @@
       scrollToBottom(false);
     }
     applyChatSearch();
+    updateReadIndicators();
+    maybeSendRead(true);
   }
 
   // -------------------------------------------------------------------------
@@ -2065,6 +2527,7 @@
 
     ws.onmessage = (event) => {
       if (state.ws !== ws) return;
+      if (!pageAlive()) return;
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -2077,10 +2540,18 @@
         case 'joined': {
           window.clearTimeout(joinTimer);
           state.you = msg.you || null;
+          state.uploadToken = msg.you && msg.you.uploadToken ? msg.you.uploadToken : null;
           state.avatar = (msg.you && msg.you.avatar) ? msg.you.avatar : null;
           state.joined = true;
           state.room = msg.room || null;
           state.createdRoom = null;
+          state.replyTarget = null;
+          state.editing = null;
+          state.lastSentReadSeq = 0;
+          state.readState = new Map();
+          if (els.replyPreview) els.replyPreview.hidden = true;
+          if (els.editPreview) els.editPreview.hidden = true;
+          cancelPendingAttachment();
           hideCreatedBanner();
           rememberRoom(msg.room);
           if (state.you) state.you.avatar = state.avatar;
@@ -2091,6 +2562,7 @@
           setJoiningUi(false);
           clearEntryErrors();
           els.teamCodeInput.value = '';
+          closeTeamCodeModal();
           applyRoom(msg.room);
           updatePresence(msg);
           showChatView();
@@ -2101,6 +2573,7 @@
           els.sendBtn.disabled = false;
           els.messageInput.disabled = false;
           closePicker();
+          loadRoomList();
           break;
         }
         case 'join-error': {
@@ -2157,6 +2630,25 @@
           if (msg.id) removeMessageFromDom(msg.id);
           break;
         }
+        case 'message-edited': {
+          applyMessageEdit(msg.id || msg.messageId, msg.text, msg.editedAt);
+          break;
+        }
+        case 'reaction-update': {
+          if (msg.messageId) updateMessageReactions(msg.messageId, msg.reactions);
+          break;
+        }
+        case 'read-update': {
+          if (msg.userId) {
+            const prev = state.readState.get(msg.userId) || 0;
+            state.readState.set(msg.userId, Math.max(prev, Number(msg.lastReadSeq) || 0));
+            for (const p of state.participants) {
+              if (p && p.id === msg.userId) p.lastReadSeq = Math.max(Number(p.lastReadSeq) || 0, Number(msg.lastReadSeq) || 0);
+            }
+            updateReadIndicators();
+          }
+          break;
+        }
         case 'room-cleared': {
           state.hasMessages = false;
           clearMessages();
@@ -2183,8 +2675,10 @@
         }
         case 'room-closed': {
           const closedText = msg.message || '관리자가 이 채팅방을 닫았어요.';
+          if (msg.room && /^[A-Z0-9]{6}$/.test(String(msg.room))) removeGuestRoom(msg.room);
           leaveChat();
           showToast(closedText);
+          loadRoomList();
           break;
         }
         case 'account-banned': {
@@ -2241,16 +2735,38 @@
   }
 
   function sendMessage() {
-    const text = els.messageInput.value.trim();
-    if (!text) return;
     if (!state.joined || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
-    if (text.length > 500) {
-      appendSystemNotice('메시지는 500자 이하로 입력해 주세요.');
+    const text = els.messageInput.value.trim();
+    if (state.editing) {
+      if (!text) {
+        showToast('수정할 내용을 입력해 주세요.');
+        return;
+      }
+      if (text.length > MAX_MESSAGE_LENGTH) {
+        appendSystemNotice(`메시지는 ${MAX_MESSAGE_LENGTH}자 이하로 입력해 주세요.`);
+        return;
+      }
+      state.ws.send(JSON.stringify({ type: 'edit', messageId: state.editing.id, text }));
+      cancelEdit();
+      closePicker();
+      els.messageInput.focus();
       return;
     }
-    state.ws.send(JSON.stringify({ type: 'message', text }));
+    if (state.pendingAttachment) {
+      uploadPendingAttachment(text);
+      return;
+    }
+    if (!text) return;
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      appendSystemNotice(`메시지는 ${MAX_MESSAGE_LENGTH}자 이하로 입력해 주세요.`);
+      return;
+    }
+    const payload = { type: 'message', text };
+    if (state.replyTarget) payload.replyTo = state.replyTarget.id;
+    state.ws.send(JSON.stringify(payload));
     els.messageInput.value = '';
     updateCharCount();
+    cancelReply();
     closePicker();
     els.messageInput.focus();
   }
@@ -2261,7 +2777,8 @@
   }
 
   // -------------------------------------------------------------------------
-  // Leaving
+  // Leaving: backToList() just closes the room view (membership stays);
+  // requestLeave() is the explicit "방 나가기" that removes the room from my list.
   // -------------------------------------------------------------------------
   function requestLeave() {
     if (!state.joined) {
@@ -2276,17 +2793,45 @@
     }
   }
 
-  function leaveChat() {
+  function confirmLeave() {
+    els.leaveModal.hidden = true;
+    leaveChat(true);
+  }
+
+  function backToList() {
+    leaveChat(false);
+  }
+
+  function leaveChat(explicit) {
+    const room = state.room;
+    const wasTeam = Boolean(room && !room.isFree);
     state.intentionalClose = true;
+    if (explicit && wasTeam && room.code) {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        try { state.ws.send(JSON.stringify({ type: 'leave-room' })); } catch (_) {}
+      } else if (state.account) {
+        fetch(`/api/account/rooms/${encodeURIComponent(room.code)}/leave`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      }
+      if (!state.account) removeGuestRoom(room.code);
+      // Remove it from the visible list right away, then refresh from the server.
+      state.joinedRooms = state.joinedRooms.filter((r) => r.code !== room.code);
+      renderRoomList();
+      window.setTimeout(() => { if (pageAlive()) loadRoomList(); }, 600);
+    }
     state.joined = false;
     state.you = null;
+    state.uploadToken = null;
     state.session = null;
     state.room = null;
     state.createdRoom = null;
+    state.replyTarget = null;
+    state.editing = null;
+    state.participants = [];
+    if (els.replyPreview) els.replyPreview.hidden = true;
+    if (els.editPreview) els.editPreview.hidden = true;
+    cancelPendingAttachment();
+    closeMsgMenu();
     hideCreatedBanner();
-    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-      try { state.ws.send(JSON.stringify({ type: 'leave' })); } catch (_) {}
-    }
     closeSocket();
     setJoiningUi(false);
     els.sendBtn.disabled = false;
@@ -2308,6 +2853,7 @@
     els.leaveModal.hidden = true;
     applyWallpaper({ kind: 'preset', value: 'white' });
     showHomeView();
+    loadRoomList();
   }
 
   function reconnect() {
@@ -2434,6 +2980,335 @@
   }
 
   // -------------------------------------------------------------------------
+  // v3 interactions: team-code modal, message menu, reply, edit, reactions,
+  // copy, attachments (file picker / paste / drag & drop), lightbox, viewport
+  // -------------------------------------------------------------------------
+  function openTeamCodeModal(hint) {
+    closePicker();
+    closePlusMenu();
+    if (els.teamJoinError) els.teamJoinError.hidden = true;
+    if (els.teamCodeModalHint) {
+      els.teamCodeModalHint.textContent = hint || '6자리 팀 코드를 입력하면 팀 채팅방에 입장해요.';
+    }
+    els.teamCodeModal.hidden = false;
+    window.setTimeout(() => { try { els.teamCodeInput.focus(); } catch (_) {} }, 30);
+  }
+
+  function closeTeamCodeModal() {
+    if (els.teamCodeModal) els.teamCodeModal.hidden = true;
+  }
+
+  function openMsgMenu(messageId, anchor) {
+    const msg = state.messages.get(messageId);
+    if (!msg) return;
+    closePicker();
+    closePlusMenu();
+    state.msgMenuTargetId = messageId;
+    const mine = Boolean(state.you && msg.senderId === state.you.id);
+    const admin = isAdmin();
+    if (els.msgMenuEdit) els.msgMenuEdit.hidden = !mine;
+    if (els.msgMenuDelete) els.msgMenuDelete.hidden = !mine && !admin;
+    if (els.msgMenuAdminDelete) els.msgMenuAdminDelete.hidden = !(admin && !mine);
+    els.msgMenu.hidden = false;
+    let left = 12;
+    let top = 80;
+    const rect = anchor && typeof anchor.getBoundingClientRect === 'function' ? anchor.getBoundingClientRect() : null;
+    const menuRect = typeof els.msgMenu.getBoundingClientRect === 'function' ? els.msgMenu.getBoundingClientRect() : { width: 200, height: 260 };
+    const vw = window.innerWidth || 1024;
+    const vh = window.innerHeight || 768;
+    if (rect) {
+      left = Math.min(Math.max(8, rect.right - (menuRect.width || 200)), vw - (menuRect.width || 200) - 8);
+      top = rect.bottom + 6;
+      if (top + (menuRect.height || 260) > vh - 8) top = Math.max(8, rect.top - (menuRect.height || 260) - 6);
+    }
+    els.msgMenu.style.left = `${left}px`;
+    els.msgMenu.style.top = `${top}px`;
+  }
+
+  function closeMsgMenu() {
+    state.msgMenuTargetId = null;
+    if (els.msgMenu) els.msgMenu.hidden = true;
+  }
+
+  function sendReaction(messageId, emoji) {
+    if (!state.joined || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    state.ws.send(JSON.stringify({ type: 'reaction', messageId, emoji }));
+  }
+
+  function startReply(msg) {
+    if (!msg) return;
+    cancelEdit();
+    state.replyTarget = { id: msg.id, nickname: msg.nickname || '익명', text: messagePreviewText(msg) };
+    els.replyPreviewAuthor.textContent = `${state.replyTarget.nickname}님에게 답장`;
+    els.replyPreviewText.textContent = state.replyTarget.text;
+    els.replyPreview.hidden = false;
+    try { els.messageInput.focus(); } catch (_) {}
+  }
+
+  function cancelReply() {
+    state.replyTarget = null;
+    if (els.replyPreview) els.replyPreview.hidden = true;
+  }
+
+  function startEdit(msg) {
+    if (!msg) return;
+    if (!state.you || msg.senderId !== state.you.id) {
+      showToast('본인 메시지만 수정할 수 있어요.');
+      return;
+    }
+    cancelReply();
+    cancelPendingAttachment();
+    state.editing = { id: msg.id };
+    els.editPreview.hidden = false;
+    els.editPreviewText.textContent = messagePreviewText(msg);
+    els.messageInput.value = msg.text || '';
+    updateCharCount();
+    els.messageInput.focus();
+    try { els.messageInput.setSelectionRange(els.messageInput.value.length, els.messageInput.value.length); } catch (_) {}
+  }
+
+  function cancelEdit() {
+    if (!state.editing) return;
+    state.editing = null;
+    if (els.editPreview) els.editPreview.hidden = true;
+    els.messageInput.value = '';
+    updateCharCount();
+  }
+
+  async function copyMessage(msg) {
+    if (!msg) return;
+    let text = msg.text || '';
+    if (!text && msg.attachment) text = `${window.location.origin}${attachmentUrl(msg.attachment.id)}`;
+    if (!text) return;
+    const ok = await copyText(text);
+    showToast(ok ? '메시지를 복사했어요.' : '복사하지 못했어요. 텍스트를 길게 눌러 복사해 주세요.');
+  }
+
+  function sendDeleteMessage(messageId) {
+    if (!state.joined || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    state.ws.send(JSON.stringify({ type: 'delete', messageId }));
+  }
+
+  function cancelPendingAttachment() {
+    state.pendingAttachment = null;
+    if (els.attachPreview) els.attachPreview.hidden = true;
+    if (els.attachPreviewImg) {
+      els.attachPreviewImg.hidden = true;
+      els.attachPreviewImg.removeAttribute('src');
+    }
+    if (els.imageFileInput) els.imageFileInput.value = '';
+    if (els.fileFileInput) els.fileFileInput.value = '';
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('파일을 읽지 못했어요. 다른 파일을 선택해 주세요.'));
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function stageAttachment(file, forcedKind) {
+    if (!file) return;
+    if (!state.joined) return;
+    const isImage = /^image\//.test(file.type || '');
+    const kind = forcedKind === 'file' ? 'file' : (forcedKind === 'image' || isImage ? 'image' : 'file');
+    const name = file.name || (kind === 'image' ? 'photo.png' : 'file');
+    if (kind === 'image') {
+      if (!MAX_IMAGE_TYPES.includes((file.type || '').toLowerCase())) {
+        showToast('사진은 PNG·JPEG·WebP·GIF 형식만 첨부할 수 있어요.');
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        showToast('사진은 3MB 이하만 첨부할 수 있어요.');
+        return;
+      }
+    } else if (file.size > MAX_FILE_BYTES) {
+      showToast('파일은 2MB 이하만 첨부할 수 있어요.');
+      return;
+    }
+    if (!file.size) {
+      showToast('빈 파일은 첨부할 수 없어요.');
+      return;
+    }
+    cancelEdit();
+    try {
+      const data = await readFileAsBase64(file);
+      state.pendingAttachment = {
+        kind,
+        name,
+        mime: file.type || (kind === 'image' ? 'image/png' : 'application/octet-stream'),
+        size: file.size,
+        data
+      };
+      els.attachPreviewKind.textContent = kind === 'image' ? '📷 사진' : '📎 파일';
+      els.attachPreviewName.textContent = name;
+      els.attachPreviewSize.textContent = formatBytes(file.size);
+      if (kind === 'image') {
+        els.attachPreviewImg.src = `data:${file.type || 'image/png'};base64,${data}`;
+        els.attachPreviewImg.hidden = false;
+      } else {
+        els.attachPreviewImg.hidden = true;
+        els.attachPreviewImg.removeAttribute('src');
+      }
+      els.attachPreview.hidden = false;
+      showToast('첨부할 내용을 확인하고 전송을 눌러 주세요.');
+      try { els.messageInput.focus(); } catch (_) {}
+    } catch (err) {
+      showToast(err && err.message ? err.message : '파일을 읽지 못했어요.');
+    }
+  }
+
+  async function uploadPendingAttachment(caption) {
+    const att = state.pendingAttachment;
+    if (!att || !state.you || state.uploading) return;
+    state.uploading = true;
+    els.sendBtn.disabled = true;
+    try {
+      const payload = {
+        room: state.room && !state.room.isFree && state.room.code ? state.room.code : 'free',
+        senderId: state.you.id,
+        uploadToken: state.uploadToken || '',
+        kind: att.kind,
+        name: att.name,
+        mime: att.mime,
+        size: att.size,
+        data: att.data,
+        text: caption || ''
+      };
+      if (state.replyTarget) payload.replyTo = state.replyTarget.id;
+      const res = await fetch('/api/attachments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload)
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok || !data || !data.ok) {
+        showToast((data && data.error) || '첨부를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      if (data.message && !state.messages.has(data.message.id)) appendChatMessage(data.message);
+      els.messageInput.value = '';
+      updateCharCount();
+      cancelReply();
+      cancelPendingAttachment();
+      closePicker();
+      try { els.messageInput.focus(); } catch (_) {}
+    } catch (_) {
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      state.uploading = false;
+      els.sendBtn.disabled = false;
+    }
+  }
+
+  function handlePaste(event) {
+    if (event.defaultPrevented) return;
+    if (!state.joined) return;
+    const cd = event.clipboardData;
+    if (!cd) return;
+    const files = [];
+    if (cd.files && cd.files.length) {
+      for (const f of cd.files) files.push(f);
+    } else if (cd.items) {
+      for (const item of cd.items) {
+        if (item && item.kind === 'file' && typeof item.getAsFile === 'function') {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+    }
+    if (files.length) {
+      event.preventDefault();
+      const img = files.find((f) => /^image\//.test(f.type || ''));
+      if (img) stageAttachment(img, 'image');
+      else stageAttachment(files[0], 'file');
+      return;
+    }
+    const text = typeof cd.getData === 'function' ? cd.getData('text/plain') : '';
+    if (text) {
+      event.preventDefault();
+      const input = els.messageInput;
+      const start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+      const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : input.value.length;
+      const next = (input.value.slice(0, start) + text + input.value.slice(end)).slice(0, MAX_MESSAGE_LENGTH);
+      input.value = next;
+      const pos = Math.min(start + text.length, next.length);
+      try { input.setSelectionRange(pos, pos); } catch (_) {}
+      updateCharCount();
+    }
+  }
+
+  function setupDragDrop() {
+    const area = els.chatPane || els.chatView;
+    if (!area) return;
+    const hasFiles = (event) => {
+      const dt = event.dataTransfer;
+      if (!dt) return false;
+      const types = dt.types ? Array.from(dt.types) : [];
+      return types.includes('Files');
+    };
+    area.addEventListener('dragover', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      area.classList.add('drag-over');
+    });
+    area.addEventListener('dragleave', () => area.classList.remove('drag-over'));
+    area.addEventListener('drop', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      area.classList.remove('drag-over');
+      if (!state.joined) return;
+      const files = event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
+      if (!files.length) return;
+      const img = files.find((f) => /^image\//.test(f.type || ''));
+      if (img) stageAttachment(img, 'image');
+      else stageAttachment(files[0], 'file');
+    });
+  }
+
+  function openLightbox(att) {
+    if (!att) return;
+    els.lightboxImg.src = attachmentUrl(att.id);
+    els.lightboxImg.alt = att.name || '첨부 사진';
+    els.lightboxDownload.href = attachmentUrl(att.id);
+    els.lightboxDownload.setAttribute('download', att.name || 'photo');
+    els.lightbox.hidden = false;
+  }
+
+  function closeLightbox() {
+    if (!els.lightbox) return;
+    els.lightbox.hidden = true;
+    els.lightboxImg.removeAttribute('src');
+  }
+
+  function setupViewport() {
+    const root = document.documentElement;
+    const apply = () => {
+      const vv = window.visualViewport;
+      const h = vv && vv.height ? vv.height : window.innerHeight;
+      if (h) root.style.setProperty('--app-height', `${Math.round(h)}px`);
+      if (!els.chatView.hidden) {
+        window.setTimeout(() => scrollToBottom(false), 40);
+      }
+    };
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', apply);
+      window.visualViewport.addEventListener('scroll', apply);
+    }
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    apply();
+  }
+
+  // -------------------------------------------------------------------------
   // Event wiring
   // -------------------------------------------------------------------------
   els.globalNickname.addEventListener('input', () => {
@@ -2464,16 +3339,10 @@
   els.profileUrl.addEventListener('change', applyProfileUrlField);
   els.profileSaveBtn.addEventListener('click', saveProfile);
 
-  els.freeEnterBtn.addEventListener('click', () => {
-    if (state.joining) return;
-    clearEntryErrors();
-    connect({ roomKey: 'free', nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'free' });
-  });
-
   els.teamJoinForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (state.joining) return;
-    clearEntryErrors();
+    if (els.teamJoinError) els.teamJoinError.hidden = true;
     const code = els.teamCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     els.teamCodeInput.value = code;
     if (!/^[A-Z0-9]{6}$/.test(code)) {
@@ -2500,7 +3369,7 @@
     showToast(ok ? '팀 코드를 복사했어요.' : '복사하지 못했어요. 코드를 길게 눌러 복사해 주세요.');
   });
 
-  els.openCreateBtn.addEventListener('click', openCreateModal);
+  if (els.openCreateBtn) els.openCreateBtn.addEventListener('click', openCreateModal);
   els.createCloseBtn.addEventListener('click', closeCreateModal);
   els.createCancelBtn.addEventListener('click', closeCreateModal);
 
@@ -2608,14 +3477,11 @@
   els.pickerClose.addEventListener('click', closePicker);
   els.pickerSendBtn.addEventListener('click', sendPickedEmoticonDirect);
 
-  els.leaveBtn.addEventListener('click', requestLeave);
+  els.leaveBtn.addEventListener('click', backToList);
   els.leaveBtnText.addEventListener('click', requestLeave);
   els.leaveCancelX.addEventListener('click', () => { els.leaveModal.hidden = true; });
   els.leaveCancelBtn.addEventListener('click', () => { els.leaveModal.hidden = true; });
-  els.leaveConfirmBtn.addEventListener('click', () => {
-    els.leaveModal.hidden = true;
-    leaveChat();
-  });
+  els.leaveConfirmBtn.addEventListener('click', confirmLeave);
 
   els.reconnectBtn.addEventListener('click', reconnect);
 
@@ -2668,6 +3534,61 @@
   if (els.navSettings) els.navSettings.addEventListener('click', () => switchNavTab('settings'));
   if (els.roomSearch) els.roomSearch.addEventListener('input', applyRoomSearch);
   if (els.listNewRoomBtn) els.listNewRoomBtn.addEventListener('click', openCreateModal);
+  if (els.pillCreateRoom) els.pillCreateRoom.addEventListener('click', openCreateModal);
+  if (els.pillJoinCode) els.pillJoinCode.addEventListener('click', () => openTeamCodeModal());
+  if (els.teamCodeCloseBtn) els.teamCodeCloseBtn.addEventListener('click', closeTeamCodeModal);
+  if (els.teamCodeCancelBtn) els.teamCodeCancelBtn.addEventListener('click', closeTeamCodeModal);
+  if (els.plusImageBtn) els.plusImageBtn.addEventListener('click', () => { closePlusMenu(); if (els.imageFileInput) els.imageFileInput.click(); });
+  if (els.plusFileBtn) els.plusFileBtn.addEventListener('click', () => { closePlusMenu(); if (els.fileFileInput) els.fileFileInput.click(); });
+  if (els.imageFileInput) els.imageFileInput.addEventListener('change', () => {
+    const file = els.imageFileInput.files && els.imageFileInput.files[0];
+    if (file) stageAttachment(file, 'image');
+  });
+  if (els.fileFileInput) els.fileFileInput.addEventListener('change', () => {
+    const file = els.fileFileInput.files && els.fileFileInput.files[0];
+    if (file) stageAttachment(file, 'file');
+  });
+  if (els.attachCancelBtn) els.attachCancelBtn.addEventListener('click', cancelPendingAttachment);
+  if (els.replyCancelBtn) els.replyCancelBtn.addEventListener('click', cancelReply);
+  if (els.editCancelBtn) els.editCancelBtn.addEventListener('click', () => { cancelEdit(); els.messageInput.focus(); });
+  if (els.msgMenuReactions) {
+    els.msgMenuReactions.addEventListener('click', (event) => {
+      const btn = event.target && event.target.closest ? event.target.closest('.reaction-pick') : null;
+      if (!btn || !state.msgMenuTargetId) return;
+      const emoji = btn.dataset.emoji;
+      if (emoji) sendReaction(state.msgMenuTargetId, emoji);
+      closeMsgMenu();
+    });
+  }
+  if (els.msgMenuReply) els.msgMenuReply.addEventListener('click', () => {
+    const msg = state.msgMenuTargetId ? state.messages.get(state.msgMenuTargetId) : null;
+    closeMsgMenu();
+    if (msg) startReply(msg);
+  });
+  if (els.msgMenuCopy) els.msgMenuCopy.addEventListener('click', () => {
+    const msg = state.msgMenuTargetId ? state.messages.get(state.msgMenuTargetId) : null;
+    closeMsgMenu();
+    if (msg) copyMessage(msg);
+  });
+  if (els.msgMenuEdit) els.msgMenuEdit.addEventListener('click', () => {
+    const msg = state.msgMenuTargetId ? state.messages.get(state.msgMenuTargetId) : null;
+    closeMsgMenu();
+    if (msg) startEdit(msg);
+  });
+  if (els.msgMenuDelete) els.msgMenuDelete.addEventListener('click', () => {
+    const id = state.msgMenuTargetId;
+    closeMsgMenu();
+    if (id) sendDeleteMessage(id);
+  });
+  if (els.msgMenuAdminDelete) els.msgMenuAdminDelete.addEventListener('click', () => {
+    const id = state.msgMenuTargetId;
+    closeMsgMenu();
+    if (id) adminDeleteMessage(id, els.msgMenuAdminDelete);
+  });
+  if (els.lightboxClose) els.lightboxClose.addEventListener('click', closeLightbox);
+  if (els.lightbox) els.lightbox.addEventListener('click', (event) => { if (event.target === els.lightbox) closeLightbox(); });
+  if (els.messageInput) els.messageInput.addEventListener('paste', handlePaste);
+  if (els.composer) els.composer.addEventListener('paste', handlePaste);
   if (els.listProfileCard) els.listProfileCard.addEventListener('click', () => switchNavTab('settings'));
   if (els.listBannerBtn) {
     els.listBannerBtn.addEventListener('click', () => {
@@ -2712,13 +3633,26 @@
   els.newMessagePill.addEventListener('click', () => {
     els.newMessagePill.hidden = true;
     scrollToBottom(true);
+    maybeSendRead(true);
   });
 
   els.messages.addEventListener('scroll', () => {
-    if (isNearBottom()) els.newMessagePill.hidden = true;
+    if (isNearBottom()) {
+      els.newMessagePill.hidden = true;
+      maybeSendRead();
+    }
   });
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) maybeSendRead(true);
+  });
+  window.addEventListener('focus', () => maybeSendRead(true));
+
   document.addEventListener('click', (event) => {
+    if (els.msgMenu && !els.msgMenu.hidden) {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      if (!path.includes(els.msgMenu)) closeMsgMenu();
+    }
     if (els.plusMenu && !els.plusMenu.hidden) {
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
       if (!path.includes(els.plusMenu) && !path.includes(els.plusBtn)) closePlusMenu();
@@ -2732,6 +3666,18 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (els.lightbox && !els.lightbox.hidden) {
+      closeLightbox();
+      return;
+    }
+    if (els.msgMenu && !els.msgMenu.hidden) {
+      closeMsgMenu();
+      return;
+    }
+    if (els.teamCodeModal && !els.teamCodeModal.hidden) {
+      closeTeamCodeModal();
+      return;
+    }
     if (!els.authModal.hidden) {
       closeAuthModal();
       return;
@@ -2768,6 +3714,8 @@
   });
 
   // Initial state
+  setupViewport();
+  setupDragDrop();
   initTheme();
   switchNavTab('chat');
   refreshProfileCard();

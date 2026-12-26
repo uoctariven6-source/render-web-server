@@ -168,8 +168,8 @@ async function joinRoom(client, payload) {
   return joined;
 }
 
-async function sendAndWait(client, text) {
-  client.send({ type: 'message', text });
+async function sendAndWait(client, text, extra = {}) {
+  client.send({ type: 'message', text, ...extra });
   const evt = await client.waitFor((m) => m.type === 'message' && m.message && m.message.text === text, 8000, `message "${text}"`);
   return evt.message;
 }
@@ -203,12 +203,15 @@ try {
   check('health/status 응답에 DB 주소·비밀번호가 노출되지 않음',
     !/neon\.tech|postgres(?:ql)?:\/\//i.test(srv1.health.text));
   const status1 = await (await fetch(`${BASE}/api/status`)).json();
-  check('GET /api/status -> version 2.2.0, storage postgres, dbConnected true',
-    status1.version === '2.2.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
+  check('GET /api/status -> version 3.0.0, storage postgres, dbConnected true',
+    status1.version === '3.0.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
   check('자유채팅 room row가 DB에 생성됨',
     (await sql("SELECT COUNT(*)::int AS n FROM rooms WHERE code = 'free' AND is_free = TRUE"))[0].n === 1);
-  check('messages 테이블에 type 컬럼이 있음',
-    (await sql("SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'messages' AND column_name IN ('id','room_code','sender','avatar','text','type','created_at')"))[0].n === 7);
+  check('messages 테이블에 기존 + v3 컬럼(reply_to, reactions, edited_at)이 있음',
+    (await sql("SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'messages' AND column_name IN ('id','room_code','sender','avatar','text','type','created_at','reply_to','reactions','edited_at')"))[0].n === 10);
+  const v3Tables = (await sql("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('attachments','account_rooms','room_reads')")).map((r) => r.table_name).sort();
+  check('v3 테이블 attachments / account_rooms / room_reads 생성됨',
+    JSON.stringify(v3Tables) === JSON.stringify(['account_rooms', 'attachments', 'room_reads']), JSON.stringify(v3Tables));
 
   // 2) 자유채팅 메시지 (프리셋 아바타 + 업로드 PNG 아바타)
   console.log('\n[2) 자유채팅 메시지 전송]');
@@ -265,6 +268,52 @@ try {
     JSON.stringify(j3.history));
   check('히스토리에 보낸 사람·아바타·senderId 보존',
     j3.history[0].nickname === '팀원B' && j3.history[0].senderId === j2.you.id && j3.history[0].avatar && j3.history[0].avatar.id === 'fox');
+
+  // 4.5) v3 기능 영구 저장: 답장 · 공감 · 수정 · 읽음 · 첨부 — 별도 팀 방에서 검증
+  console.log('\n[4.5) v3 기능(답장·공감·수정·읽음·첨부) 저장]');
+  const createC = await fetch(`${BASE}/api/rooms`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'v3 기능 저장 테스트' })
+  });
+  const createCJson = await createC.json();
+  const v3Code = createCJson.room && createCJson.room.code;
+  check('v3 테스트 팀 방 생성', createC.status === 201 && CODE_RE.test(String(v3Code)), JSON.stringify(createCJson));
+  const v1 = wsClient('v3-1');
+  const v2 = wsClient('v3-2');
+  clients.push(v1, v2);
+  const vj1 = await joinRoom(v1, { room: v3Code, nickname: '브이원' });
+  const vj2 = await joinRoom(v2, { room: v3Code, nickname: '브이투' });
+  const v3msg1 = await sendAndWait(v1, 'v3 원본 메시지');
+  const v3reply = await sendAndWait(v2, 'v3 답장 메시지', { replyTo: v3msg1.id });
+  check('답장 메시지에 reply_to 요약 포함', v3reply.reply_to && v3reply.reply_to.id === v3msg1.id && v3reply.reply_to.nickname === '브이원' && v3reply.reply_to.text === 'v3 원본 메시지', JSON.stringify(v3reply.reply_to));
+  v2.send({ type: 'reaction', messageId: v3msg1.id, emoji: '👍' });
+  const v3react = await v2.waitFor((m) => m.type === 'reaction-update' && m.messageId === v3msg1.id, 8000, 'v3 reaction');
+  check('공감 표시 브로드캐스트(👍)', Array.isArray(v3react.reactions['👍']) && v3react.reactions['👍'].includes(vj2.you.id) && v3react.reactions['👍'].length === 1, JSON.stringify(v3react.reactions));
+  v1.send({ type: 'edit', messageId: v3msg1.id, text: 'v3 원본 메시지 (수정)' });
+  const v3edited = await v1.waitFor((m) => m.type === 'message-edited' && m.id === v3msg1.id, 8000, 'v3 edited');
+  check('수정 브로드캐스트 + editedAt', v3edited.text === 'v3 원본 메시지 (수정)' && Boolean(v3edited.editedAt), JSON.stringify(v3edited));
+  v2.send({ type: 'read', seq: v3reply.seq });
+  const v3read = await v1.waitFor((m) => m.type === 'read-update' && m.userId === vj2.you.id && m.lastReadSeq >= v3reply.seq, 8000, 'v3 read');
+  check('읽음 상태(read-update) 브로드캐스트', Boolean(v3read) && v3read.lastReadSeq === v3reply.seq, JSON.stringify(v3read));
+  const v3att = await fetch(`${BASE}/api/attachments`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ room: v3Code, senderId: vj1.you.id, uploadToken: vj1.you.uploadToken, kind: 'image', name: 'persist.png', mime: 'image/png', data: TINY_PNG.split(',')[1], text: '첨부 사진' })
+  });
+  const v3attJson = await v3att.json();
+  check('사진 첨부 메시지 저장 201', v3att.status === 201 && v3attJson.message && v3attJson.message.attachment && v3attJson.message.attachment.kind === 'image', JSON.stringify(v3attJson).slice(0, 300));
+  const v3AttId = v3attJson.message && v3attJson.message.attachment ? v3attJson.message.attachment.id : null;
+  await sleep(800);
+  const v3db = (await sql("SELECT text, reply_to, reactions, edited_at FROM messages WHERE id = $1", [v3msg1.id]))[0];
+  check('DB: 수정한 text·edited_at·reactions 저장됨', Boolean(v3db) && v3db.text === 'v3 원본 메시지 (수정)' && Boolean(v3db.edited_at) && v3db.reactions && Array.isArray(v3db.reactions['👍']) && v3db.reactions['👍'].length === 1, JSON.stringify(v3db));
+  const v3replyRow = (await sql('SELECT reply_to FROM messages WHERE id = $1', [v3reply.id]))[0];
+  check('DB: reply_to JSONB 저장됨', Boolean(v3replyRow) && v3replyRow.reply_to && v3replyRow.reply_to.id === v3msg1.id, JSON.stringify(v3replyRow));
+  const v3attRows = (await sql('SELECT COUNT(*)::int AS n FROM attachments WHERE id = $1', [v3AttId]))[0].n;
+  const v3readRow = (await sql('SELECT last_read_seq FROM room_reads WHERE room_code = $1 AND user_id = $2', [v3Code, vj2.you.id]))[0];
+  check('DB: attachments 행 + 읽음 상태(room_reads) 저장됨',
+    v3attRows === 1 && Boolean(v3readRow) && Number(v3readRow.last_read_seq) === v3reply.seq, JSON.stringify({ v3attRows, v3readRow }));
+  await Promise.all([v1.close(), v2.close()]);
 
   // 5) DB에 실제 저장됐는지 직접 확인
   console.log('\n[5) DB 저장 내용 확인]');
@@ -343,6 +392,21 @@ try {
     status2.teamRoomCount >= 1 && status2.totalMessages >= 4 && status2.storage === 'postgres' && status2.dbConnected === true,
     JSON.stringify(status2));
 
+  // 7.5) 재시작 후 v3 기능(답장·공감·수정·첨부·읽음) 복원
+  console.log('\n[7.5) 재시작 후 v3 기능 복원]');
+  const v3again = wsClient('v3-after');
+  clients.push(v3again);
+  const v3aj = await joinRoom(v3again, { room: v3Code, nickname: '브이복귀' });
+  const restoredOrig = v3aj.history.find((m) => m.id === v3msg1.id);
+  const restoredReply = v3aj.history.find((m) => m.id === v3reply.id);
+  const restoredAtt = v3aj.history.find((m) => m.id === v3attJson.message.id);
+  check('재시작 후: 수정 본문·editedAt·공감 복원', Boolean(restoredOrig) && restoredOrig.text === 'v3 원본 메시지 (수정)' && Boolean(restoredOrig.editedAt) && restoredOrig.reactions && restoredOrig.reactions['👍'] && restoredOrig.reactions['👍'].length === 1, JSON.stringify(restoredOrig));
+  check('재시작 후: 답장(reply_to) 복원', Boolean(restoredReply) && restoredReply.reply_to && restoredReply.reply_to.id === v3msg1.id, JSON.stringify(restoredReply));
+  check('재시작 후: 첨부 메타(id/kind/name/size) 복원', Boolean(restoredAtt) && restoredAtt.attachment && restoredAtt.attachment.id === v3AttId && restoredAtt.attachment.kind === 'image' && restoredAtt.attachment.name === 'persist.png' && restoredAtt.attachment.size > 0, JSON.stringify(restoredAtt && restoredAtt.attachment));
+  const v3attRes = await fetch(`${BASE}/api/attachments/${v3AttId}`);
+  check('재시작 후: GET /api/attachments/:id -> 200 image/png', v3attRes.status === 200 && v3attRes.headers.get('content-type') === 'image/png' && (await v3attRes.arrayBuffer()).byteLength > 0, String(v3attRes.status));
+  await v3again.close();
+
   // 8) 방 나가기 -> 재입장 시 기록 유지
   console.log('\n[8) 나가기 후 재입장]');
   c4.send({ type: 'leave' });
@@ -361,6 +425,8 @@ try {
   await stopServer(srv2);
   srv2 = null;
   await sql('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [createdCode]);
+  await sql('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [v3Code]);
+  await sql("DELETE FROM room_reads WHERE room_code = 'free'");
   await sql("DELETE FROM messages WHERE room_code = 'free'");
   const leftRooms = await sql('SELECT COUNT(*)::int AS n FROM rooms WHERE is_free = FALSE');
   const leftMsgs = await sql('SELECT COUNT(*)::int AS n FROM messages');
@@ -381,6 +447,9 @@ try {
   await stopServer(srv2);
   try {
     if (createdCode) await sql('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [createdCode]);
+    if (typeof v3Code !== 'undefined' && v3Code) await sql('DELETE FROM rooms WHERE code = $1 AND is_free = FALSE', [v3Code]);
+    await sql("DELETE FROM rooms WHERE name = 'v3 기능 저장 테스트' AND is_free = FALSE");
+    await sql('DELETE FROM room_reads');
     await sql("DELETE FROM messages WHERE room_code = 'free'");
   } catch (_) {}
   try { await pool.end(); } catch (_) {}

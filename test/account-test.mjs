@@ -243,9 +243,12 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('GET /api/health -> version 2.2.0, storage postgres, db.connected:true',
-    srv.health.body.version === '2.2.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
+  check('GET /api/health -> version 3.0.0, storage postgres, db.connected:true',
+    srv.health.body.version === '3.0.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
     srv.health.text);
+  const teamCols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'account_rooms'")).map((r) => r.column_name);
+  check('account_rooms 테이블 (username/room_code/joined_at) 생성됨',
+    ['username', 'room_code', 'joined_at'].every((c) => teamCols.includes(c)), teamCols.join(','));
   const accountCols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'accounts'")).map((r) => r.column_name);
   check('accounts 테이블 컬럼 (id/username/password_hash/nickname/avatar/role/is_banned/created_at/updated_at)',
     ['id', 'username', 'password_hash', 'nickname', 'avatar', 'role', 'is_banned', 'created_at', 'updated_at'].every((c) => accountCols.includes(c)),
@@ -394,7 +397,7 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('재시작 후 health: version 2.2.0, db.connected', srv.health.body.version === '2.2.0' && srv.health.body.db.connected === true);
+  check('재시작 후 health: version 3.0.0, db.connected', srv.health.body.version === '3.0.0' && srv.health.body.db.connected === true);
   const meAfterRestart = await call('GET', '/api/auth/me', { cookie: userCookie2 });
   check('재시작 후에도 저장된 세션 쿠키로 로그인 유지 (/api/auth/me)',
     meAfterRestart.status === 200 && meAfterRestart.json.account && meAfterRestart.json.account.username === TEST_USER &&
@@ -453,6 +456,52 @@ try {
   const tmsg1 = await sendAndWait(t1, '팀 메시지 하나');
   const tmsg2 = await sendAndWait(t1, '팀 메시지 둘');
 
+  // --- v3: 참여 중인 팀방(account_rooms) 유지/명시적 나가기 ---
+  console.log('\n[8.5) 내 팀 채팅방 유지(account_rooms) + 명시적 나가기]');
+  await t1.waitFor((m) => m.type === 'message' && m.message.text === '팀 메시지 둘', 6000, 'team msg echo').catch(() => {});
+  await sleep(500);
+  const memberRows = await sql('SELECT username, room_code FROM account_rooms WHERE username = $1 AND room_code = $2', [TEST_USER, createdCode]);
+  check('로그인 계정이 팀방에 입장하면 account_rooms에 저장됨', memberRows.length === 1, JSON.stringify(memberRows));
+  const accRooms1 = await call('GET', '/api/account/rooms', { cookie: userCookie2 });
+  check('GET /api/account/rooms: 참여 중인 팀방 + 자유채팅 목록 반환',
+    accRooms1.status === 200 && accRooms1.json.ok === true &&
+    (accRooms1.json.rooms || []).some((r) => r.code === createdCode && r.room.name === '관리자 통제 테스트방') &&
+    accRooms1.json.free && accRooms1.json.free.room.isFree === true,
+    JSON.stringify(accRooms1.json && { rooms: accRooms1.json.rooms, free: accRooms1.json.free && accRooms1.json.free.code }));
+  const accRoomsAnon = await call('GET', '/api/account/rooms');
+  check('로그인 없이 GET /api/account/rooms -> 401 login_required', accRoomsAnon.status === 401 && accRoomsAnon.json.code === 'login_required');
+  // 단순 소켓 종료(새로고침·뒤로가기 등)는 참여 유지
+  await t1.close();
+  await sleep(500);
+  const memberStill = await sql('SELECT COUNT(*)::int AS n FROM account_rooms WHERE username = $1 AND room_code = $2', [TEST_USER, createdCode]);
+  check('소켓만 닫기(새로고침 등)로는 account_rooms에서 빠지지 않음', memberStill[0].n === 1, JSON.stringify(memberStill));
+  // 다시 접속해 명시적으로 나가기
+  const t1b = wsClient('team-user-1b', userCookie2);
+  clients.push(t1b);
+  const tj1b = await joinRoom(t1b, { room: createdCode, nickname: '계정닉네임' });
+  check('재접속 시에도 같은 팀방 입장 가능', tj1b.room.code === createdCode);
+  t1b.send({ type: 'leave-room' });
+  const leftEvt = await t1b.waitFor((m) => m.type === 'room-left' && m.room === createdCode, 8000, 'room-left');
+  check('명시적 leave-room -> room-left 응답', Boolean(leftEvt));
+  await sleep(500);
+  const memberAfterLeave = await sql('SELECT COUNT(*)::int AS n FROM account_rooms WHERE username = $1 AND room_code = $2', [TEST_USER, createdCode]);
+  check('명시적 나가기 후 account_rooms에서 제거됨', memberAfterLeave[0].n === 0, JSON.stringify(memberAfterLeave));
+  const accRooms2 = await call('GET', '/api/account/rooms', { cookie: userCookie2 });
+  check('나가기 후 GET /api/account/rooms 목록에서 사라짐', !(accRooms2.json.rooms || []).some((r) => r.code === createdCode));
+  // HTTP fallback 나가기 + 재입장 멤버십 복구
+  const t1c = wsClient('team-user-1c', userCookie2);
+  clients.push(t1c);
+  await joinRoom(t1c, { room: createdCode, nickname: '계정닉네임' });
+  await sleep(300);
+  const httpLeave = await call('POST', `/api/account/rooms/${createdCode}/leave`, { cookie: userCookie2 });
+  check('POST /api/account/rooms/:code/leave -> 200, 목록 제거', httpLeave.status === 200 && httpLeave.json.ok === true && (await sql('SELECT COUNT(*)::int AS n FROM account_rooms WHERE username = $1 AND room_code = $2', [TEST_USER, createdCode]))[0].n === 0);
+  t1c.send({ type: 'leave' });
+  await t1c.close();
+  // 다시 입장시켜 관리자 방 테스트 이어가기
+  const t1d = wsClient('team-user-1d', userCookie2);
+  clients.push(t1d);
+  await joinRoom(t1d, { room: createdCode, nickname: '계정닉네임', avatar: { type: 'image', value: TINY_PNG } });
+
   const forbiddenRoom = await call('POST', `/api/admin/rooms/${createdCode}/clear`, { cookie: userCookie2 });
   const forbiddenRoomDel = await call('DELETE', `/api/admin/rooms/${createdCode}`, { cookie: userCookie2 });
   check('일반 계정 팀 방 초기화/삭제 -> 403',
@@ -463,7 +512,6 @@ try {
   check('관리자 팀 방 목록: 코드·이름·메시지 수 포함',
     adminRooms.status === 200 && Boolean(listed) && listed.name === '관리자 통제 테스트방' &&
     listed.chatMessages === 2 && listed.totalMessages >= 2 && listed.onlineCount === 1, JSON.stringify(listed));
-
   // Message deletion (free room) — live broadcast + DB removal
   console.log('\n[9) 관리자 메시지 삭제 / 자유채팅 초기화 / 공지]');
   const del1 = await call('DELETE', `/api/admin/messages/${msg1.id}`, { cookie: adminCookie });
@@ -502,24 +550,26 @@ try {
   const tClear = await call('POST', `/api/admin/rooms/${createdCode}/clear`, { cookie: adminCookie });
   check('관리자 팀 방 메시지 초기화 -> 200, removed >= 2',
     tClear.status === 200 && tClear.json.ok === true && tClear.json.removed >= 2, JSON.stringify(tClear.json));
-  const tClearEvt = await t1.waitFor((m) => m.type === 'room-cleared' && m.room === createdCode, 8000, 'room-cleared team');
+  const tClearEvt = await t1d.waitFor((m) => m.type === 'room-cleared' && m.room === createdCode, 8000, 'room-cleared team');
   check('팀 방 클라이언트에 room-cleared 실시간 전달', Boolean(tClearEvt));
   await sleep(500);
   check('팀 방 메시지 DB 0건', (await sql('SELECT COUNT(*)::int AS n FROM messages WHERE room_code = $1', [createdCode]))[0].n === 0);
 
-  const tmsg3 = await sendAndWait(t1, '닫기 직전 메시지');
+  const tmsg3 = await sendAndWait(t1d, '닫기 직전 메시지');
   check('초기화 뒤 팀 방에 새 메시지 전송 가능', Boolean(tmsg3.id));
   const tDel = await call('DELETE', `/api/admin/rooms/${createdCode}`, { cookie: adminCookie });
   check('관리자 팀 방 강제 삭제 -> 200', tDel.status === 200 && tDel.json.ok === true, JSON.stringify(tDel.json));
-  const closedEvt = await t1.waitFor((m) => m.type === 'room-closed' && m.room === createdCode, 8000, 'room-closed');
+  const closedEvt = await t1d.waitFor((m) => m.type === 'room-closed' && m.room === createdCode, 8000, 'room-closed');
   check('팀 방 클라이언트에 room-closed 전달', Boolean(closedEvt));
-  const closedSocket = await t1.waitClosed(6000);
-  check('닫힌 팀 방의 클라이언트 소켓 종료', closedSocket === true, `closeCode=${t1.closeCode()}`);
+  const closedSocket = await t1d.waitClosed(6000);
+  check('닫힌 팀 방의 클라이언트 소켓 종료', closedSocket === true, `closeCode=${t1d.closeCode()}`);
   await sleep(400);
   const roomAfter = await call('GET', `/api/rooms/${createdCode}`);
   check('삭제된 팀 방은 조회 불가 (404)', roomAfter.status === 404 && roomAfter.json.code === 'room_not_found');
   check('삭제된 팀 방/메시지가 DB에서도 제거', (await sql('SELECT COUNT(*)::int AS n FROM rooms WHERE code = $1', [createdCode]))[0].n === 0 &&
     (await sql('SELECT COUNT(*)::int AS n FROM messages WHERE room_code = $1', [createdCode]))[0].n === 0);
+  check('관리자가 팀 방을 강제 삭제하면 account_rooms에서도 자동 제거 (FK cascade)',
+    (await sql('SELECT COUNT(*)::int AS n FROM account_rooms WHERE room_code = $1', [createdCode]))[0].n === 0);
   createdCode = null;
 
   // Account ban / unban
@@ -589,6 +639,7 @@ try {
   srv = null;
   await sql('DELETE FROM messages');
   await sql('DELETE FROM rooms WHERE is_free = FALSE');
+  await sql('DELETE FROM room_reads');
   await sql("UPDATE rooms SET notice = '' WHERE code = 'free'");
   for (const u of TEST_ACCOUNTS) await sql('DELETE FROM accounts WHERE username = $1', [u]);
   const leftAccounts = (await sql("SELECT COUNT(*)::int AS n FROM accounts WHERE username LIKE 'zz_test_%'"))[0].n;

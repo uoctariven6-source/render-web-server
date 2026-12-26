@@ -1,7 +1,7 @@
 {
   "name": "render-web-server",
-  "version": "3.5.0",
-  "description": "Real-time chat website (수다방 v3.5) — soft premium app style with natural app-like motion, hand-drawn SVG icons/avatars/reactions/stickers, settings theme & chat backgrounds, free chat + code-based team rooms, reply/reaction/copy/edit/delete, photo & file attachments, exact read receipts, accounts (scrypt), admin mode, Cloud Space (1600×1000 floating world, 3D-feel SVG cloud avatar builder, distance-based immersive bubbles, soliloquy thought bubbles, friends & instant chat-room invites), persisted in Neon Postgres (Node.js + Express + ws + pg) for Render",
+  "version": "3.6.0",
+  "description": "Real-time chat website (수다방 v3.6) — soft premium app style with natural app-like motion, hand-drawn SVG icons/avatars/reactions/stickers, settings theme & chat backgrounds, free chat + code-based team rooms, reply/reaction/copy/edit/delete, photo & file attachments, exact read receipts, accounts (scrypt), admin mode, Cloud Space (1600×1000 floating world, 3D-feel SVG cloud avatar builder, distance-based immersive bubbles, soliloquy thought bubbles, friends & instant chat-room invites), persisted in Neon Postgres (Node.js + Express + ws + pg) + PWA/Web Push heads-up notifications for Render",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -13,6 +13,7 @@
   "dependencies": {
     "express": "^4.19.2",
     "pg": "^8.23.1",
+    "web-push": "^4.0.0",
     "ws": "^8.23.4"
   },
   "license": "MIT",

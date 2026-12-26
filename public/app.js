@@ -261,6 +261,13 @@
     notifyBannerBody: $('notify-banner-body'),
     notifyBannerClose: $('notify-banner-close'),
 
+    // v3.6: PWA + Web Push
+    pushEnabledToggle: $('push-enabled-toggle'),
+    pushStatus: $('push-status'),
+    pushTestBtn: $('push-test-btn'),
+    pushInstallBtn: $('push-install-btn'),
+    pushHint: $('push-hint'),
+
     // v3.5: 구름 공간 (Cloud Space)
     navCloud: $('nav-cloud'),
     cloudView: $('cloud-view'),
@@ -393,6 +400,8 @@
   const GUEST_ROOMS_KEY = 'sudabang-joined-rooms';
   const NOTIFY_ENABLED_KEY = 'sudabang-notify-enabled';
   const NOTIFY_SOUND_KEY = 'sudabang-notify-sound';
+  const PUSH_ENABLED_KEY = 'sudabang-push-enabled';
+  const GUEST_ID_KEY = 'sudabang-guest-id';
   const CLOUD_AVATAR_KEY = 'sudabang-cloud-avatar';
   const CLOUD_FRIENDS_KEY = 'sudabang-friends';
   const CLOUD_DIRECT_ROOMS_KEY = 'sudabang-cloud-rooms';
@@ -459,6 +468,10 @@
     notifyBannerTimer: null,
     notifyBannerCode: null,
     audioCtx: null,
+    guestId: '',
+    roomListLoaded: false,
+    // v3.6: PWA + Web Push
+    pushReady: false,
     // v3.5: 구름 공간 (Cloud Space)
     cloud: {
       open: false, joining: false, joined: false,
@@ -811,6 +824,7 @@
     applyNotifyPrefsToUi();
     if (!state.notifyEnabled) hideNotifyBanner();
     else ensureNotifySocket();
+    if (pushRuntime.subscription) syncPushSubscription().catch(() => {});
     showToast(state.notifyEnabled ? '새 메시지 알림을 켰어요.' : '새 메시지 알림을 껐어요.');
   }
 
@@ -868,8 +882,13 @@
       if (done) return;
       done = true;
       updateNotifyPermissionUi();
-      if (perm === 'granted') showToast('브라우저 알림을 허용했어요.');
-      else if (perm === 'denied') showToast('브라우저 알림이 차단되어 있어요.');
+      if (perm === 'granted') {
+        showToast('브라우저 알림을 허용했어요.');
+        // Granting the browser notification permission naturally turns on background web push too.
+        if (pushConfig.loaded && pushConfig.enabled && pushSupport().ok) {
+          enablePush({ silent: true }).catch(() => {});
+        }
+      } else if (perm === 'denied') showToast('브라우저 알림이 차단되어 있어요.');
     };
     try {
       const maybe = window.Notification.requestPermission(finish);
@@ -900,6 +919,7 @@
     };
     if (state.ws && state.joined) send(state.ws);
     if (state.notifyWs) send(state.notifyWs);
+    if (pushRuntime.subscription) syncPushSubscription().catch(() => {});
   }
 
   function closeNotifySocket() {
@@ -1071,6 +1091,519 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // v3.6: PWA + Web Push (VAPID)
+  //   - 서비스 워커 등록(/sw.js), PushManager.subscribe, 구독 정보를 서버에 저장
+  //   - 설정의 백그라운드 푸시 알림 토글 · 테스트 알림 · 홈 화면에 앱 설치
+  //   - 서비스 워커 알림 클릭 메시지 → 해당 방으로 바로 이동, /?room= 딥링크
+  // ---------------------------------------------------------------------------
+  const pushConfig = { loaded: false, enabled: false, publicKey: null };
+  const pushRuntime = {
+    supported: false,
+    registration: null,
+    subscription: null,
+    busy: false,
+    lastSyncKey: '',
+    swReady: null,
+    swListenerBound: false,
+    installBound: false,
+    deferredInstall: null,
+    installed: false
+  };
+
+  function ensureGuestId() {
+    if (state.guestId) return state.guestId;
+    let id = '';
+    try { id = localStorage.getItem(GUEST_ID_KEY) || ''; } catch (_) { /* storage unavailable */ }
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+      try {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') id = window.crypto.randomUUID();
+        else id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      } catch (_) {
+        id = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      }
+      id = id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+      try { localStorage.setItem(GUEST_ID_KEY, id); } catch (_) { /* ignore */ }
+    }
+    state.guestId = id;
+    return id;
+  }
+
+  function pushSupport() {
+    const sw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator && Boolean(navigator.serviceWorker);
+    const pm = typeof window !== 'undefined' && 'PushManager' in window;
+    const notif = notificationSupported();
+    return { sw, push: pm, notif, ok: Boolean(sw && pm && notif) };
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function isStandaloneMode() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+    } catch (_) { /* ignore */ }
+    return Boolean(window.navigator && window.navigator.standalone);
+  }
+
+  function isIosSafari() {
+    const nav = window.navigator || {};
+    const ua = nav.userAgent || '';
+    const iOS = /iPad|iPhone|iPod/.test(ua) || (nav.platform === 'MacIntel' && Number(nav.maxTouchPoints) > 1);
+    return Boolean(iOS) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  }
+
+  async function loadPushConfig(force) {
+    if (pushConfig.loaded && !force) return pushConfig;
+    try {
+      const res = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok) {
+        pushConfig.enabled = Boolean(data.enabled);
+        pushConfig.publicKey = typeof data.publicKey === 'string' && data.publicKey ? data.publicKey : null;
+      } else {
+        pushConfig.enabled = false;
+        pushConfig.publicKey = null;
+      }
+    } catch (_) { /* offline: keep previous */ }
+    pushConfig.loaded = true;
+    return pushConfig;
+  }
+
+  async function registerServiceWorker() {
+    if (!pushSupport().sw) return null;
+    if (pushRuntime.swReady) return pushRuntime.swReady;
+    pushRuntime.swReady = (async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        pushRuntime.registration = reg || pushRuntime.registration;
+        try { if (reg && reg.waiting) reg.waiting.postMessage({ type: 'skip-waiting' }); } catch (_) { /* ignore */ }
+        try {
+          if (navigator.serviceWorker.ready) {
+            const ready = await navigator.serviceWorker.ready;
+            if (ready) pushRuntime.registration = ready;
+          }
+        } catch (_) { /* keep register result */ }
+        return pushRuntime.registration;
+      } catch (err) {
+        console.warn('[push] service worker registration failed', err && err.message ? err.message : err);
+        pushRuntime.swReady = null;
+        return null;
+      }
+    })();
+    return pushRuntime.swReady;
+  }
+
+  async function currentPushSubscription() {
+    if (pushRuntime.subscription) return pushRuntime.subscription;
+    try {
+      let reg = pushRuntime.registration;
+      if (!reg) reg = await registerServiceWorker();
+      if (!reg || !reg.pushManager) return null;
+      const sub = await reg.pushManager.getSubscription();
+      pushRuntime.subscription = sub || null;
+      return pushRuntime.subscription;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function subscriptionToJSON(sub) {
+    if (!sub) return null;
+    let json = null;
+    try { json = typeof sub.toJSON === 'function' ? sub.toJSON() : null; } catch (_) { json = null; }
+    const endpoint = (json && json.endpoint) || sub.endpoint || '';
+    const keys = (json && json.keys) || sub.keys || {};
+    if (!endpoint || !keys || !keys.p256dh || !keys.auth) return null;
+    return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+  }
+
+  function updatePushUi() {
+    const status = els.pushStatus;
+    const toggle = els.pushEnabledToggle;
+    const testBtn = els.pushTestBtn;
+    const installBtn = els.pushInstallBtn;
+    if (installBtn) installBtn.hidden = pushRuntime.installed || isStandaloneMode() || !pushSupport().sw;
+    if (!status) return;
+    const sup = pushSupport();
+    status.classList.remove('granted', 'denied');
+    const on = Boolean(pushRuntime.subscription);
+    if (toggle) {
+      toggle.setAttribute('aria-checked', on ? 'true' : 'false');
+      toggle.disabled = false;
+    }
+    if (!sup.ok) {
+      status.textContent = '이 브라우저는 백그라운드 푸시 알림을 지원하지 않아요. (Chrome·Safari 최신 버전에서 사용할 수 있어요)';
+      if (toggle) toggle.disabled = true;
+      if (testBtn) testBtn.disabled = true;
+      return;
+    }
+    if (!pushConfig.loaded) {
+      status.textContent = '상태 확인 중…';
+      if (toggle) toggle.disabled = true;
+      if (testBtn) testBtn.disabled = true;
+      return;
+    }
+    if (!pushConfig.enabled) {
+      status.textContent = '서버에 웹 푸시가 설정되지 않았어요.';
+      if (toggle) toggle.disabled = true;
+      if (testBtn) testBtn.disabled = true;
+      return;
+    }
+    if (toggle) toggle.disabled = pushRuntime.busy;
+    if (on) {
+      status.textContent = '켜짐 · 앱을 닫아도 안드로이드 상단에 알림이 내려와요.';
+      status.classList.add('granted');
+      if (testBtn) testBtn.disabled = pushRuntime.busy || !pushRuntime.subscription;
+      return;
+    }
+    const perm = notifyPermission();
+    if (perm === 'denied') {
+      status.textContent = '차단됨 · 브라우저 사이트 설정에서 알림을 허용해 주세요.';
+      status.classList.add('denied');
+    } else {
+      status.textContent = '꺼짐 · 켜면 앱을 닫고 다른 앱을 보고 있어도 상단에 알림이 내려와요.';
+    }
+    if (testBtn) testBtn.disabled = true;
+  }
+
+  function requestPermissionPromise() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (perm) => {
+        if (settled) return;
+        settled = true;
+        resolve(perm || 'default');
+      };
+      try {
+        const maybe = window.Notification.requestPermission(done);
+        if (maybe && typeof maybe.then === 'function') maybe.then(done).catch(() => done('default'));
+      } catch (_) {
+        done(notifyPermission());
+      }
+    });
+  }
+
+  async function syncPushSubscription(force) {
+    const sub = pushRuntime.subscription || await currentPushSubscription();
+    if (!sub) return false;
+    const payload = subscriptionToJSON(sub);
+    if (!payload) return false;
+    const rooms = notifyRoomKeys();
+    const muted = !state.notifyEnabled;
+    const guestId = ensureGuestId();
+    const accountKey = state.account ? state.account.username : '';
+    const key = JSON.stringify({ endpoint: payload.endpoint, rooms, muted, accountKey, guestId });
+    if (!force && key === pushRuntime.lastSyncKey) return true;
+    try {
+      const res = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ subscription: payload, rooms, muted, guestId })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok) {
+        pushRuntime.lastSyncKey = key;
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function enablePush(options = {}) {
+    if (pushRuntime.busy) return false;
+    pushRuntime.busy = true;
+    updatePushUi();
+    try {
+      await loadPushConfig();
+      const sup = pushSupport();
+      if (!sup.ok) {
+        if (!options.silent) showToast('이 브라우저는 백그라운드 푸시 알림을 지원하지 않아요.');
+        return false;
+      }
+      if (!pushConfig.enabled || !pushConfig.publicKey) {
+        if (!options.silent) showToast('서버에 웹 푸시가 설정되어 있지 않아요.');
+        return false;
+      }
+      let perm = notifyPermission();
+      if (perm !== 'granted') perm = await requestPermissionPromise();
+      updateNotifyPermissionUi();
+      if (perm !== 'granted') {
+        if (!options.silent) {
+          showToast(perm === 'denied'
+            ? '알림이 차단되어 있어요. 브라우저 사이트 설정에서 허용해 주세요.'
+            : '알림 권한을 허용해야 푸시 알림을 받을 수 있어요.');
+        }
+        return false;
+      }
+      const reg = await registerServiceWorker();
+      if (!reg || !reg.pushManager) {
+        if (!options.silent) showToast('서비스 워커를 준비하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        return false;
+      }
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushConfig.publicKey)
+        });
+      }
+      pushRuntime.registration = reg;
+      pushRuntime.subscription = sub || null;
+      try { localStorage.setItem(PUSH_ENABLED_KEY, '1'); } catch (_) { /* ignore */ }
+      const synced = await syncPushSubscription(true);
+      if (!options.silent) {
+        showToast(synced ? '백그라운드 푸시 알림을 켰어요.' : '푸시는 준비됐지만 서버에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
+      return synced;
+    } catch (err) {
+      console.warn('[push] subscribe failed', err && err.message ? err.message : err);
+      if (!options.silent) {
+        const msg = err && err.message ? String(err.message) : '';
+        showToast(/denied/i.test(msg)
+          ? '알림 권한이 차단되어 있어요. 브라우저 사이트 설정에서 허용해 주세요.'
+          : '푸시 알림을 켜지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
+      return false;
+    } finally {
+      pushRuntime.busy = false;
+      updatePushUi();
+    }
+  }
+
+  async function disablePush() {
+    if (pushRuntime.busy) return;
+    pushRuntime.busy = true;
+    updatePushUi();
+    try {
+      const sub = pushRuntime.subscription || await currentPushSubscription();
+      let endpoint = '';
+      if (sub) {
+        const json = subscriptionToJSON(sub);
+        endpoint = (json && json.endpoint) || sub.endpoint || '';
+        try { await sub.unsubscribe(); } catch (_) { /* ignore */ }
+      }
+      pushRuntime.subscription = null;
+      pushRuntime.lastSyncKey = '';
+      if (endpoint) {
+        try {
+          await fetch('/api/push/unsubscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ endpoint })
+          });
+        } catch (_) { /* offline: local unsubscribe already done */ }
+      }
+      try { localStorage.setItem(PUSH_ENABLED_KEY, '0'); } catch (_) { /* ignore */ }
+      showToast('백그라운드 푸시 알림을 껐어요.');
+    } finally {
+      pushRuntime.busy = false;
+      updatePushUi();
+    }
+  }
+
+  async function sendTestPush() {
+    if (pushRuntime.busy) return;
+    let sub = pushRuntime.subscription || await currentPushSubscription();
+    if (!sub) {
+      const ok = await enablePush({ silent: true });
+      if (!ok) return;
+      sub = pushRuntime.subscription;
+    }
+    const payload = subscriptionToJSON(sub);
+    if (!payload) {
+      showToast('먼저 백그라운드 푸시 알림을 켜 주세요.');
+      return;
+    }
+    if (els.pushTestBtn) els.pushTestBtn.disabled = true;
+    try {
+      const res = await fetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ endpoint: payload.endpoint })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok) {
+        showToast('테스트 알림을 보냈어요. 잠시 후 상단 알림을 확인해 보세요.');
+      } else if (data && data.code === 'subscription_expired') {
+        pushRuntime.subscription = null;
+        pushRuntime.lastSyncKey = '';
+        showToast('구독이 만료되어 정리했어요. 푸시 알림을 다시 켜 주세요.');
+      } else {
+        showToast((data && data.error) || '테스트 알림을 보내지 못했어요.');
+      }
+    } catch (_) {
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      updatePushUi();
+      if (els.pushTestBtn) els.pushTestBtn.disabled = pushRuntime.busy || !pushRuntime.subscription;
+    }
+  }
+
+  function bindInstallPrompt() {
+    if (pushRuntime.installBound) return;
+    pushRuntime.installBound = true;
+    window.addEventListener('beforeinstallprompt', (event) => {
+      try { event.preventDefault(); } catch (_) { /* ignore */ }
+      pushRuntime.deferredInstall = event;
+      if (els.pushInstallBtn) els.pushInstallBtn.hidden = false;
+    });
+    window.addEventListener('appinstalled', () => {
+      pushRuntime.deferredInstall = null;
+      pushRuntime.installed = true;
+      if (els.pushInstallBtn) els.pushInstallBtn.hidden = true;
+      showToast('홈 화면에 수다방 앱을 설치했어요.');
+    });
+  }
+
+  async function promptInstallApp() {
+    if (pushRuntime.deferredInstall) {
+      const promptEvent = pushRuntime.deferredInstall;
+      pushRuntime.deferredInstall = null;
+      try { promptEvent.prompt(); } catch (_) { /* ignore */ }
+      let choice = null;
+      try { choice = await promptEvent.userChoice; } catch (_) { /* ignore */ }
+      if (choice && choice.outcome === 'accepted') {
+        if (els.pushInstallBtn) els.pushInstallBtn.hidden = true;
+        showToast('홈 화면에 앱을 설치하고 있어요.');
+      } else {
+        showToast('설치를 취소했어요. 설정에서 다시 누르면 설치할 수 있어요.');
+      }
+      return;
+    }
+    if (isStandaloneMode()) {
+      showToast('이미 앱처럼 설치해서 사용 중이에요.');
+      return;
+    }
+    if (isIosSafari()) {
+      showToast('사파리 공유 버튼 → "홈 화면에 추가"를 누르면 앱처럼 설치돼요.');
+      return;
+    }
+    showToast('브라우저 메뉴의 "앱 설치" 또는 "홈 화면에 추가"로 설치할 수 있어요.');
+  }
+
+  async function initPush() {
+    ensureGuestId();
+    bindInstallPrompt();
+    const sup = pushSupport();
+    await loadPushConfig();
+    updatePushUi();
+    if (!sup.ok) return;
+    try {
+      if (sup.sw && !pushRuntime.swListenerBound) {
+        pushRuntime.swListenerBound = true;
+        try {
+          navigator.serviceWorker.addEventListener('message', (event) => {
+            const data = event && event.data ? event.data : null;
+            if (!data || data.type !== 'sudabang-open-room') return;
+            openRoomFromPush(data.roomId);
+          });
+        } catch (_) { /* ignore */ }
+        try { if (typeof navigator.serviceWorker.startMessages === 'function') navigator.serviceWorker.startMessages(); } catch (_) { /* ignore */ }
+      }
+      const reg = await registerServiceWorker();
+      if (reg && reg.pushManager) {
+        const existing = await reg.pushManager.getSubscription().catch(() => null);
+        if (existing) {
+          pushRuntime.subscription = existing;
+          pushRuntime.registration = reg;
+        }
+      }
+      updatePushUi();
+      if (pushRuntime.subscription) syncPushSubscription(true).catch(() => {});
+    } catch (_) {
+      updatePushUi();
+    }
+  }
+
+  function canOpenRoomInList(code) {
+    if (code === 'free') return true;
+    if (state.joinedRooms.some((r) => r && String(r.code || '').toUpperCase() === code)) return true;
+    if (!state.account && guestRoomCodes().includes(code)) return true;
+    return false;
+  }
+
+  async function canOpenTeamRoomFromPush(code) {
+    if (canOpenRoomInList(code)) return true;
+    if (!state.account) return guestRoomCodes().includes(code);
+    try {
+      const res = await fetch('/api/account/rooms', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.rooms)) {
+        return data.rooms.some((r) => r && String(r.code || '').toUpperCase() === code);
+      }
+    } catch (_) { /* offline */ }
+    return false;
+  }
+
+  async function openRoomFromPush(rawRoomId) {
+    const code = rawRoomId === 'free' ? 'free' : String(rawRoomId || '').toUpperCase();
+    if (!/^(free|[A-Z0-9]{6})$/.test(code)) return;
+    hideNotifyBanner();
+    state.unreadCounts.delete(code);
+    if (code !== 'free' && !(await canOpenTeamRoomFromPush(code))) {
+      showToast('참여 중인 팀 채팅방이 아니에요. 6자리 코드로 입장해 주세요.');
+      loadRoomList();
+      return;
+    }
+    if (state.joining) return;
+    if (state.joined && state.room && roomKeyOf(state.room) === code) {
+      switchNavTab('chat');
+      renderRoomList();
+      return;
+    }
+    clearEntryErrors();
+    switchNavTab('chat');
+    connect({ roomKey: code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: code === 'free' ? 'free' : 'team' });
+  }
+
+  function initialRoomFromUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const raw = (params.get('room') || '').trim();
+      if (!raw) return null;
+      if (raw.toLowerCase() === 'free') return 'free';
+      const code = raw.toUpperCase();
+      return /^[A-Z0-9]{6}$/.test(code) ? code : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearRoomQuery() {
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('room')) return;
+      url.searchParams.delete('room');
+      const next = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
+      window.history.replaceState(null, '', next || '/');
+    } catch (_) { /* ignore */ }
+  }
+
+  async function handleInitialRoomFromUrl() {
+    const target = initialRoomFromUrl();
+    if (!target) return;
+    clearRoomQuery();
+    if (state.joined || state.joining) return;
+    if (target !== 'free' && !(await canOpenTeamRoomFromPush(target))) {
+      showToast('참여 중인 팀 채팅방이 아니에요. 6자리 코드로 입장해 주세요.');
+      return;
+    }
+    switchNavTab('chat');
+    connect({ roomKey: target, nickname: nicknameForJoin(), avatar: state.avatar }, { source: target === 'free' ? 'free' : 'team' });
+  }
+
   // -------------------------------------------------------------------------
   // Left rail tabs (채팅 / 친구 / 설정)
   // -------------------------------------------------------------------------
@@ -1217,6 +1750,7 @@
     if (!pageAlive()) return;
     if (seq !== state.roomListSeq) return; // a newer refresh already won
     state.joinedRooms = teamRooms;
+    state.roomListLoaded = true;
     if (freeListing) state.freeListing = freeListing;
     renderRoomList();
     sendNotifySubscription();
@@ -3289,7 +3823,8 @@
         type: 'join',
         room: session.roomKey,
         nickname: session.nickname,
-        avatar: session.avatar || null
+        avatar: session.avatar || null,
+        guestId: ensureGuestId()
       }));
     };
 
@@ -5919,6 +6454,12 @@
   if (els.notifyEnabledToggle) els.notifyEnabledToggle.addEventListener('click', () => setNotifyEnabled(!state.notifyEnabled));
   if (els.notifySoundToggle) els.notifySoundToggle.addEventListener('click', () => setNotifySound(!state.notifySound));
   if (els.notifyPermissionBtn) els.notifyPermissionBtn.addEventListener('click', requestNotifyPermission);
+  if (els.pushEnabledToggle) els.pushEnabledToggle.addEventListener('click', () => {
+    if (pushRuntime.subscription) disablePush();
+    else enablePush();
+  });
+  if (els.pushTestBtn) els.pushTestBtn.addEventListener('click', () => sendTestPush());
+  if (els.pushInstallBtn) els.pushInstallBtn.addEventListener('click', () => promptInstallApp());
   if (els.notifyBannerMain) els.notifyBannerMain.addEventListener('click', () => {
     if (state.notifyBannerCode) openRoomFromNotification(state.notifyBannerCode);
   });
@@ -6176,12 +6717,13 @@
   initTheme();
   initChatBg();
   initNotifications();
+  initPush();
   switchNavTab('chat');
   refreshProfileCard();
   renderRecentRooms();
   renderFriends();
   showHomeView();
   updateCharCount();
-  loadMe();
+  loadMe().then(() => { handleInitialRoomFromUrl().catch(() => {}); });
   ensureNotifySocket();
 })();

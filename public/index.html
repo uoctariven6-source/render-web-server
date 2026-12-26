@@ -4,8 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="description" content="누구나 들어오는 자유채팅과 6자리 코드로 초대하는 팀 채팅이 있는 실시간 채팅 사이트" />
-  <meta name="theme-color" content="#f7f8fa" />
+  <meta name="theme-color" content="#3B5BDB" />
   <title>수다방 · 실시간 채팅</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="수다방" />
+  <meta name="application-name" content="수다방" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%233b5bdb'/><path d='M22 26h56v38H46L30 78V64H22z' fill='white'/><rect x='32' y='42' width='10' height='8' rx='2' fill='%233b5bdb'/><rect x='45' y='42' width='10' height='8' rx='2' fill='%233b5bdb'/><rect x='58' y='42' width='10' height='8' rx='2' fill='%233b5bdb'/></svg>" />
   <script>
     try {
@@ -175,6 +183,18 @@
                 <span class="notify-permission-status" id="notify-permission-status">상태 확인 중…</span>
               </div>
               <button type="button" class="btn secondary small" id="notify-permission-btn">알림 허용</button>
+            </div>
+            <div class="notify-permission-row notify-push-row">
+              <div class="notify-permission-text">
+                <span class="notify-option-label">백그라운드 푸시 알림 (웹 푸시)</span>
+                <span class="notify-permission-status" id="push-status">상태 확인 중…</span>
+              </div>
+              <button type="button" class="toggle-switch" id="push-enabled-toggle" role="switch" aria-checked="false" aria-label="백그라운드 푸시 알림"><span class="toggle-knob"></span></button>
+            </div>
+            <p class="settings-status push-hint" id="push-hint">앱을 닫거나 다른 앱을 보고 있어도 안드로이드 상단에 카톡처럼 알림이 내려와요.</p>
+            <div class="settings-actions push-actions">
+              <button type="button" class="btn secondary small" id="push-test-btn" disabled>테스트 알림 보내기</button>
+              <button type="button" class="btn ghost small" id="push-install-btn" hidden>홈 화면에 앱 설치</button>
             </div>
           </div>
 

@@ -638,6 +638,11 @@ html.dark .rail-item.active { color: #c9d5ff; }
 .notify-permission-status { font-size: 11px; color: var(--ink-3); line-height: 1.4; }
 .notify-permission-status.granted { color: var(--success); font-weight: 600; }
 .notify-permission-status.denied { color: var(--danger); font-weight: 600; }
+/* v3.6: 백그라운드 푸시 알림 · 홈 화면에 앱 설치 */
+.notify-push-row { margin-top: 2px; }
+.push-hint { margin: 2px 0 0; font-size: 11.5px; }
+.push-actions { margin-top: 10px; }
+.push-actions .btn { flex: 1 1 auto; }
 
 /* 인앱 알림 배너 */
 .notify-banner {

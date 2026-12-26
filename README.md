@@ -6,6 +6,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.6.0 — PWA · 웹 푸시(VAPID) 상단 알림**
+  - **홈 화면 앱(PWA)**: `public/manifest.webmanifest` (`name`/`short_name` `수다방`, `display: standalone`, `start_url: /`, `theme_color: #3B5BDB`, `background_color: #F7F8FA`, 192×192 · 512×512 PNG + maskable + SVG 아이콘), `public/icons/*` (직접 그린 말풍선 아이콘 — 192/512/maskable-512/apple-touch-180/badge-72), `index.html`에 manifest 링크 · `theme-color` · Apple/Android 메타 태그. Chrome·Safari에서 홈 화면에 설치해 네이티브 앱처럼 실행됩니다.
+  - **서비스 워커** (`public/sw.js`): `install` → `skipWaiting`, `activate` → `clients.claim()`, `push` 이벤트에서 `showNotification(title, { body, icon, badge, tag, renotify: true, vibrate, data: { roomId, url } })`, `notificationclick` 시 열린 같은 출처 탭에 `sudabang-open-room` 메시지를 보내 포커스 + 해당 방으로 바로 이동(없으면 `/?room=...` 새 창), installable 조건을 위한 경량 `fetch` 리스너. `/sw.js`는 `Cache-Control: no-cache` · `Service-Worker-Allowed: /`로 제공.
+  - **백엔드 Web Push** (`web-push` + Neon `push_subscriptions`): VAPID 키는 환경 변수 `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT`로만 읽으며 코드/저장소에 커밋하지 않습니다. 키가 없으면 앱은 그대로 동작하고 설정에 “서버에 웹 푸시가 설정되지 않았어요”라고 표시됩니다.
+  - **발송 규칙**: 자유채팅·팀 채팅에 새 메시지(첨부 포함)가 저장되면, 그 방을 구독 중이면서 **지금 그 방을 열어두고 있지 않은** 구독자(보낸 사람 본인·같은 기기 guest_id 제외)에게 비동기로 `webpush.sendNotification` (`TTL: 86400`, `urgency: high`, `tag: sudabang-<방>`, `vibrate: [90,50,90]`). 푸시 서비스가 `404`/`410`을 응답한 만료 구독은 DB에서 자동 삭제합니다. `muted` 구독·방 삭제 시 구독 방 목록에서 코드 제거.
+  - **설정 → 알림 카드**: `백그라운드 푸시 알림 (웹 푸시)` 토글(켜기 → 알림 권한 → `PushManager.subscribe({ userVisibleOnly: true, applicationServerKey })` → 서버 저장), `테스트 알림 보내기` 버튼(본인 기기로 즉시 테스트 푸시), `홈 화면에 앱 설치` 버튼(`beforeinstallprompt` · iOS Safari 안내). 기존 `브라우저 알림` 허용 시에도 자연스럽게 웹 푸시 구독까지 연결됩니다. 방 목록·알림 설정이 바뀔 때마다 구독 정보(`rooms`, `muted`, 계정/게스트)를 자동 동기화합니다.
+  - **딥링크**: `/?room={roomId}`(또는 `/?room=free`)로 진입하면 해당 방으로 바로 입장 — 팀 방은 계정 참여 목록(`account_rooms`) 또는 게스트 참여 목록(`localStorage`)을 확인해 참여 중인 방만 입장하고, 주소에서 `room` 파라미터를 정리합니다.
 - **v3.5.0 — 구름 공간(Cloud Space) · 입체 아바타 · 입체 대화**
   - **구름 공간 탭**: 데스크톱 왼쪽 레일과 모바일 하단 탭에 `구름 공간` 탭 추가(직접 그린 SVG 구름 아이콘). 1600×1000 월드 좌표계 위의 2.5D 부유 공간으로, 입장하면 **랜덤 위치에 스폰**되어 가만히 있어도 `float` 애니메이션(위아래·좌우 살랑살랑 + 미세 회전)으로 둥둥 떠다닙니다. 3겹 패럴랙스 구름 배경(`cloud-drift`)·구름 그림자로 깊이감을 주고, 반응형 뷰포트에 **부드러운 카메라 추종** + 드래그 패닝 + `내 위치` 되돌리기, **클릭/터치 이동**과 **WASD/방향키 이동**, WebSocket 실시간 위치·상태 동기화를 지원합니다.
   - **입체 아바타 빌더**: 구름 공간 상단(또는 설정)의 `내 아바타 꾸미기` 모달. 입체 그라데이션·스페큘러 하이라이트·림 섀도·2.5D 원근 틸트가 들어간 **커스텀 SVG 구름 아바타**를 조합합니다 — 체형(구름 요정·둥근 구름·별구름·달구름), 컬러 테마 8종, 표정·눈 6종, 헤어 5종, 모자·액세서리 8종(선글라스·헤드폰·리본·왕관·구름 모자·꽃·후광 등), 구름 받침대 5종(뽀송·무지개·별빛·고리 구름), 오라 효과 4종 + 랜덤/기본으로. **로그인 계정은 `cloud_avatars` 테이블에**, 게스트는 `localStorage`에 저장되고 저장 즉시 실시간으로 다른 사람에게 반영됩니다.
@@ -120,6 +127,11 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/rooms/browse` — body `{ codes: [...] }` — 게스트가 가진 팀 코드들의 방 정보·마지막 메시지·없는 코드(`missing`)·자유채팅 미리보기 조회
   - `POST /api/attachments` — body `{ room, senderId, uploadToken, kind: 'image'|'file', name, mime, data(base64), text?, replyTo? }` → 첨부 메시지 생성·브로드캐스트 (사진 3MB·파일 2MB 제한, 채팅방 접속 토큰 검증)
   - `GET /api/attachments/:id` — 첨부 파일 제공(이미지는 inline, 파일은 `application/octet-stream` 첨부 다운로드)
+- **웹 푸시 API (v3.6)**
+  - `GET /api/push/vapid-public-key` — `{ ok, enabled, publicKey }` (VAPID 공개키 · 푸시 활성화 여부; 개인키는 절대 내려주지 않음)
+  - `POST /api/push/subscribe` — body `{ subscription: { endpoint, keys: { p256dh, auth } }, rooms: ['free', 'ABCDEF', ...], guestId?, muted? }` → `{ ok, subscribed, rooms, muted, account, guest, pushEnabled }`. 로그인 계정은 세션 쿠키로 `account_id = acct:<username>`을 기록하고, 게스트는 `guestId`(브라우저 `localStorage: sudabang-guest-id`)를 `guest_id`에 저장합니다. `free`는 항상 포함되고 존재하지 않는 팀 코드는 제외됩니다. 같은 endpoint는 upsert됩니다.
+  - `POST /api/push/unsubscribe` — body `{ endpoint }` → `{ ok, removed }`
+  - `POST /api/push/test` — body `{ endpoint }` → 등록된 구독으로 테스트 푸시 1건 발송 (`{ ok, sent, statusCode }`; 미설정 `503 push_disabled`, 미구독 `404 subscription_not_found`, 만료 `410 subscription_expired`, 분당 10회 제한)
 - **구름 공간 · 친구 API (v3.5)**
   - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 1600, height: 1000 }, hearingRadius: 520, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
   - `GET /api/cloud/avatar` — 내 구름 아바타 조회 `{ ok, guest, cloudAvatar }` (로그인 계정은 `cloud_avatars`에서, 게스트는 `null`)
@@ -176,6 +188,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일)
 - **cloud_avatars** (v3.5) — `username`(PK, → accounts.username, ON DELETE CASCADE), `avatar`(JSONB: 구름 아바타 구성), `updated_at`
 - **friends** (v3.5) — `username`(→ accounts.username, ON DELETE CASCADE), `friend_id`(친구 사용자 id: `acct:<username>` 또는 게스트 소켓 id), `nickname`, `cloud_avatar`(JSONB), `created_at`, PK(`username`, `friend_id`). 게스트의 친구 목록은 브라우저 `localStorage`(`sudabang-friends`)에 저장됩니다.
+- **push_subscriptions** (v3.6) — `endpoint`(PK, HTTPS 푸시 서비스 주소), `p256dh`, `auth`(웹 푸시 암호화 키), `account_id`(로그인 계정 `acct:<username>`, 게스트는 NULL), `guest_id`(브라우저 익명 id), `rooms_json`(JSONB 구독 중인 방 코드 배열 — 자유채팅 `free` 포함), `muted`(알림 끔 여부), `updated_at`
 - 방별 최근 `chat` 메시지 최대 100건(`MAX_HISTORY`)을 입장 시 히스토리로 복원합니다. 입장/퇴장 시스템 알림은 `type = 'system'`으로 기록되지만 히스토리로는 되돌리지 않습니다.
 - 메시지는 브로드캐스트 전에 DB에 저장을 시도하고, DB 오류가 나도 메시지 전달은 계속됩니다(오류는 로그와 `/api/health`의 `db` 상태로만 보고).
 
@@ -192,12 +205,21 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ```bash
 npm install
+# 웹 푸시까지 로컬에서 시험하려면 VAPID 키를 환경 변수로만 지정 (저장소에 커밋 금지)
+# VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT='mailto:you@example.com' npm start
 npm start
 # http://localhost:3000 (DATABASE_URL이 없으면 인메모리 모드)
 
 # Neon DB에 붙여서 실행
 DATABASE_URL='postgresql://...' npm start
 ```
+
+VAPID 키 쌍은 `node --input-type=module -e "import * as wp from 'web-push'; console.log(wp.generateVAPIDKeys())"` 로 만들 수 있으며, Render 서비스의 Environment에 `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT`로 등록합니다. `VAPID_SUBJECT`는 `mailto:` 또는 `https://` 주소여야 합니다.
+
+## 테스트
+
+- `npm test` — 임시 Neon 스키마(`test/run-isolated.mjs`)에서 persistence · account · cloud · push 테스트 실행 (실제 `public` 데이터 불변)
+- `/workspace/push-verify.mjs` — PWA 자산 · 서비스 워커(push/notificationclick) · 실제 Chrome SW 등록 · 설정 UI · 구독/테스트 발송/만료 정리 · `/?room=` 딥링크 검증 (로컬 격리 또는 `BASE=https://...` 라이브)
 
 ## 테스트
 

@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.5.0';
+const APP_VERSION = '3.6.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -98,6 +98,21 @@ const startedAt = new Date();
 // server keeps its original in-memory behaviour.
 const DATABASE_URL = typeof process.env.DATABASE_URL === 'string' ? process.env.DATABASE_URL.trim() : '';
 
+// Web Push (VAPID) — keys come from environment variables only and are never committed.
+const VAPID_PUBLIC_KEY = typeof process.env.VAPID_PUBLIC_KEY === 'string' ? process.env.VAPID_PUBLIC_KEY.trim() : '';
+const VAPID_PRIVATE_KEY = typeof process.env.VAPID_PRIVATE_KEY === 'string' ? process.env.VAPID_PRIVATE_KEY.trim() : '';
+const VAPID_SUBJECT = typeof process.env.VAPID_SUBJECT === 'string' && process.env.VAPID_SUBJECT.trim()
+  ? process.env.VAPID_SUBJECT.trim()
+  : 'mailto:admin@sudabang.app';
+const PUSH_TTL_SECONDS = 24 * 60 * 60;
+const PUSH_ENDPOINT_MAX_LENGTH = 1024;
+const PUSH_ROOM_LIMIT = 60;
+const PUSH_KEYS_PATTERN = /^[A-Za-z0-9_\-+/=]{6,512}$/;
+const GUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const PUSH_TEST_WINDOW_MS = 60 * 1000;
+const PUSH_TEST_MAX = 10;
+const pushLog = new Map();
+
 app.disable('x-powered-by');
 const smallJsonParser = express.json({ limit: '16kb' });
 const largeJsonParser = express.json({ limit: ATTACHMENT_JSON_LIMIT });
@@ -106,7 +121,18 @@ app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/attachments') return next();
   return smallJsonParser(req, res, next);
 });
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    if (filePath.endsWith('sw.js')) {
+      // The service worker script must always be revalidated so updates roll out quickly.
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Service-Worker-Allowed', '/');
+    } else if (filePath.endsWith('manifest.webmanifest')) {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+    }
+  }
+}));
 
 // ---------------------------------------------------------------------------
 // Room state. When DATABASE_URL is configured, rooms and messages are also
@@ -484,7 +510,18 @@ const SCHEMA_SQL = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (username, friend_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS friends_username_idx ON friends (username)`
+  `CREATE INDEX IF NOT EXISTS friends_username_idx ON friends (username)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    account_id TEXT,
+    guest_id TEXT,
+    rooms_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    muted BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS push_subscriptions_account_idx ON push_subscriptions (account_id)`
 ];
 
 function roomRowToRoom(row) {
@@ -623,6 +660,269 @@ async function deleteRoomRow(roomKey) {
     }
   }
   for (const set of memoryAccountRooms.values()) set.delete(roomKey);
+  await removeRoomFromPushSubscriptions(roomKey);
+}
+
+// ---------------------------------------------------------------------------
+// Web Push (v3.6): VAPID subscriptions, delivery, expired-subscription cleanup
+// ---------------------------------------------------------------------------
+const pushState = { webpush: null, ready: false, lastError: null };
+const memoryPushSubscriptions = new Map(); // endpoint -> record (memory mode only)
+
+function normalizeGuestId(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return GUEST_ID_PATTERN.test(value) ? value : null;
+}
+
+function isValidPushEndpoint(raw) {
+  if (typeof raw !== 'string' || raw.length < 16 || raw.length > PUSH_ENDPOINT_MAX_LENGTH) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
+function normalizePushRooms(raw) {
+  const out = new Set();
+  const list = Array.isArray(raw) ? raw : [];
+  for (const item of list.slice(0, PUSH_ROOM_LIMIT)) {
+    if (typeof item !== 'string') continue;
+    const value = item.trim();
+    if (!value) continue;
+    if (value.toLowerCase() === FREE_ROOM_KEY) { out.add(FREE_ROOM_KEY); continue; }
+    const code = value.toUpperCase();
+    if (!CODE_PATTERN.test(code)) continue;
+    out.add(code);
+  }
+  out.add(FREE_ROOM_KEY);
+  return Array.from(out).slice(0, PUSH_ROOM_LIMIT);
+}
+
+function pushRecordFromRow(row) {
+  let rooms = [];
+  try {
+    rooms = Array.isArray(row.rooms_json) ? row.rooms_json : JSON.parse(row.rooms_json || '[]');
+  } catch (_) { rooms = []; }
+  return {
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    accountId: row.account_id || null,
+    guestId: row.guest_id || null,
+    rooms: normalizePushRooms(rooms),
+    muted: Boolean(row.muted),
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null
+  };
+}
+
+function pushConfigured() {
+  return Boolean(pushState.ready && pushState.webpush && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+}
+
+async function initWebPush() {
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+    pushState.ready = false;
+    console.log('[push] VAPID keys are not set; web push delivery is disabled');
+    return;
+  }
+  try {
+    const mod = await import('web-push');
+    mod.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+    pushState.webpush = mod;
+    pushState.ready = true;
+    pushState.lastError = null;
+    console.log('[push] web push ready (VAPID configured)');
+  } catch (err) {
+    pushState.webpush = null;
+    pushState.ready = false;
+    pushState.lastError = redactError(err);
+    console.error('[push] init failed:', pushState.lastError);
+  }
+}
+
+async function listPushSubscriptions() {
+  if (db.pool) {
+    const res = await dbQuery('SELECT * FROM push_subscriptions');
+    return res.rows.map(pushRecordFromRow);
+  }
+  return Array.from(memoryPushSubscriptions.values(), (rec) => ({ ...rec, rooms: rec.rooms.slice() }));
+}
+
+async function getPushSubscription(endpoint) {
+  if (db.pool) {
+    const res = await dbQuery('SELECT * FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
+    return res.rows[0] ? pushRecordFromRow(res.rows[0]) : null;
+  }
+  const rec = memoryPushSubscriptions.get(endpoint);
+  return rec ? { ...rec, rooms: rec.rooms.slice() } : null;
+}
+
+async function upsertPushSubscription(record) {
+  if (db.pool) {
+    await dbQuery(
+      `INSERT INTO push_subscriptions (endpoint, p256dh, auth, account_id, guest_id, rooms_json, muted, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, NOW())
+       ON CONFLICT (endpoint) DO UPDATE SET
+         p256dh = EXCLUDED.p256dh,
+         auth = EXCLUDED.auth,
+         account_id = EXCLUDED.account_id,
+         guest_id = EXCLUDED.guest_id,
+         rooms_json = EXCLUDED.rooms_json,
+         muted = EXCLUDED.muted,
+         updated_at = NOW()`,
+      [record.endpoint, record.p256dh, record.auth, record.accountId || null, record.guestId || null,
+        JSON.stringify(record.rooms || []), Boolean(record.muted)]
+    );
+    return;
+  }
+  memoryPushSubscriptions.set(record.endpoint, {
+    ...record,
+    rooms: (record.rooms || []).slice(),
+    updatedAt: new Date().toISOString()
+  });
+}
+
+async function deletePushSubscription(endpoint) {
+  if (db.pool) {
+    const res = await dbQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
+    return (res.rowCount || 0) > 0;
+  }
+  return memoryPushSubscriptions.delete(endpoint);
+}
+
+async function removeRoomFromPushSubscriptions(roomKey) {
+  if (!roomKey || roomKey === FREE_ROOM_KEY) return;
+  try {
+    if (db.pool) {
+      const rows = (await dbQuery('SELECT endpoint, rooms_json FROM push_subscriptions')).rows;
+      for (const row of rows) {
+        const rec = pushRecordFromRow(row);
+        if (!rec.rooms.includes(roomKey)) continue;
+        const next = rec.rooms.filter((c) => c !== roomKey);
+        await dbQuery('UPDATE push_subscriptions SET rooms_json = $1::jsonb, updated_at = NOW() WHERE endpoint = $2',
+          [JSON.stringify(next), rec.endpoint]);
+      }
+    } else {
+      for (const [endpoint, rec] of memoryPushSubscriptions) {
+        if (!rec.rooms.includes(roomKey)) continue;
+        memoryPushSubscriptions.set(endpoint, { ...rec, rooms: rec.rooms.filter((c) => c !== roomKey) });
+      }
+    }
+  } catch (err) {
+    reportDbError('push room cleanup', err);
+  }
+}
+
+function buildPushPayload(room, message) {
+  const roomId = room.isFree ? FREE_ROOM_KEY : room.code;
+  const preview = notifyPreviewForMessage(message) || '새 메시지가 도착했어요.';
+  const sender = message.nickname || '익명';
+  return {
+    title: `${room.name} · ${sender}`,
+    body: preview,
+    roomId,
+    roomName: room.name,
+    sender,
+    senderId: message.senderId || null,
+    seq: Number(message.seq) || 0,
+    createdAt: message.createdAt || new Date().toISOString(),
+    url: `/?room=${encodeURIComponent(roomId)}`,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-72.png',
+    tag: `sudabang-${roomId}`,
+    vibrate: [90, 50, 90]
+  };
+}
+
+async function sendPushToRecord(record, payload, extraOptions = {}) {
+  if (!pushConfigured()) return { ok: false, skipped: true, reason: 'push_disabled' };
+  const subscription = { endpoint: record.endpoint, keys: { p256dh: record.p256dh, auth: record.auth } };
+  try {
+    const res = await pushState.webpush.sendNotification(
+      subscription,
+      JSON.stringify(payload),
+      Object.assign({ TTL: PUSH_TTL_SECONDS, urgency: 'high' }, extraOptions)
+    );
+    return { ok: true, statusCode: res && res.statusCode ? res.statusCode : 201 };
+  } catch (err) {
+    const statusCode = err && (err.statusCode || err.status) ? Number(err.statusCode || err.status) : 0;
+    if (statusCode === 404 || statusCode === 410) {
+      try { await deletePushSubscription(record.endpoint); } catch (_) { /* ignore */ }
+      console.log(`[push] removed expired subscription (${statusCode})`);
+      return { ok: false, expired: true, statusCode };
+    }
+    console.error('[push] send failed:', statusCode ? `HTTP ${statusCode}` : redactError(err));
+    return { ok: false, statusCode, error: redactError(err) };
+  }
+}
+
+// Send to subscribers who watch this room but do not have it open right now.
+function dispatchPushForMessage(room, message, sender) {
+  if (!pushConfigured() || !room || !message) return Promise.resolve({ sent: 0, skipped: true });
+  const roomKey = room.isFree ? FREE_ROOM_KEY : room.code;
+  const senderId = message.senderId || null;
+  const senderGuestId = sender && sender.guestId ? sender.guestId : null;
+  const viewingAccountIds = new Set();
+  const viewingGuestIds = new Set();
+  for (const c of room.clients) {
+    if (c.account) viewingAccountIds.add(`acct:${c.account.username}`);
+    else if (c.id) viewingAccountIds.add(c.id);
+    if (c.guestId) viewingGuestIds.add(c.guestId);
+  }
+  const payload = buildPushPayload(room, message);
+  return (async () => {
+    let subs = [];
+    try {
+      subs = await listPushSubscriptions();
+    } catch (err) {
+      reportDbError('push list', err);
+      return { sent: 0, failed: 1 };
+    }
+    let sent = 0;
+    let expired = 0;
+    let failed = 0;
+    for (const rec of subs) {
+      if (rec.muted || !rec.rooms.includes(roomKey)) continue;
+      if (rec.accountId && senderId && rec.accountId === senderId) continue; // sender's own device
+      if (rec.guestId && senderGuestId && rec.guestId === senderGuestId) continue;
+      if (rec.accountId && viewingAccountIds.has(rec.accountId)) continue; // already viewing the room
+      if (rec.guestId && viewingGuestIds.has(rec.guestId)) continue;
+      const result = await sendPushToRecord(rec, payload);
+      if (result.ok) sent += 1;
+      else if (result.expired) expired += 1;
+      else failed += 1;
+    }
+    return { sent, expired, failed };
+  })().catch((err) => {
+    console.error('[push] dispatch failed:', redactError(err));
+    return { sent: 0, failed: 1 };
+  });
+}
+
+function pushTestAllowed(req) {
+  const ip = clientIp(req);
+  const now = Date.now();
+  const recent = (pushLog.get(ip) || []).filter((t) => now - t < PUSH_TEST_WINDOW_MS);
+  if (recent.length >= PUSH_TEST_MAX) {
+    pushLog.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  pushLog.set(ip, recent);
+  return true;
+}
+
+async function accountFromSessionRequest(req) {
+  const token = sessionTokenFromRequest(req);
+  if (!token) return null;
+  try {
+    return await findAccountBySessionToken(token);
+  } catch (err) {
+    reportDbError('session lookup', err);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1766,6 +2066,7 @@ app.get('/api/health', async (req, res) => {
     time: new Date().toISOString(),
     version: APP_VERSION,
     storage: db.configured ? 'postgres' : 'memory',
+    push: { enabled: pushConfigured() },
     db: {
       configured: db.configured,
       connected,
@@ -2115,6 +2416,7 @@ app.post('/api/attachments', largeJsonParser, async (req, res) => {
     broadcast(room, { type: 'message', message });
     broadcast(room, { type: 'read-update', room: room.key, userId: client.id, lastReadSeq: client.lastReadSeq });
     notifyRoomSubscribers(room, message);
+    dispatchPushForMessage(room, message, client).catch(() => {});
     res.status(201).json({ ok: true, message });
   } catch (err) {
     storageUnavailable(res, 'attachment upload', err);
@@ -2266,6 +2568,130 @@ app.delete('/api/friends/:friendId', async (req, res, next) => {
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'friend delete', err);
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Web Push HTTP API (v3.6)
+// ---------------------------------------------------------------------------
+app.get('/api/push/vapid-public-key', (req, res) => {
+  res.json({
+    ok: true,
+    enabled: pushConfigured(),
+    publicKey: VAPID_PUBLIC_KEY || null
+  });
+});
+
+app.post('/api/push/subscribe', async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawSub = body.subscription && typeof body.subscription === 'object' ? body.subscription : body;
+    const endpoint = typeof rawSub.endpoint === 'string' ? rawSub.endpoint.trim() : '';
+    const keys = rawSub.keys && typeof rawSub.keys === 'object' ? rawSub.keys : {};
+    const p256dh = typeof keys.p256dh === 'string' ? keys.p256dh.trim() : '';
+    const auth = typeof keys.auth === 'string' ? keys.auth.trim() : '';
+    if (!isValidPushEndpoint(endpoint) || !PUSH_KEYS_PATTERN.test(p256dh) || !PUSH_KEYS_PATTERN.test(auth)) {
+      return res.status(400).json({ ok: false, code: 'invalid_subscription', error: '푸시 구독 정보가 올바르지 않아요.' });
+    }
+    const account = await accountFromSessionRequest(req);
+    if (account && account.is_banned) {
+      return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이라 푸시를 구독할 수 없어요.' });
+    }
+    const accountId = account ? `acct:${account.username}` : null;
+    const guestId = accountId ? null : normalizeGuestId(body.guestId);
+    const roomsRequested = normalizePushRooms(body.rooms);
+    const roomsAllowed = roomsRequested.filter((code) => code === FREE_ROOM_KEY || (rooms.has(code) && !rooms.get(code).isFree));
+    if (!roomsAllowed.includes(FREE_ROOM_KEY)) roomsAllowed.unshift(FREE_ROOM_KEY);
+    const muted = Boolean(body.muted);
+    const record = {
+      endpoint, p256dh, auth,
+      accountId,
+      guestId,
+      rooms: roomsAllowed,
+      muted,
+      updatedAt: new Date().toISOString()
+    };
+    await upsertPushSubscription(record);
+    res.json({
+      ok: true,
+      subscribed: true,
+      endpoint,
+      account: Boolean(accountId),
+      guest: Boolean(guestId),
+      rooms: roomsAllowed,
+      muted,
+      pushEnabled: pushConfigured()
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'push subscribe', err);
+    next(err);
+  }
+});
+
+app.post('/api/push/unsubscribe', async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawSub = body.subscription && typeof body.subscription === 'object' ? body.subscription : body;
+    const endpoint = typeof rawSub.endpoint === 'string' ? rawSub.endpoint.trim() : (typeof body.endpoint === 'string' ? body.endpoint.trim() : '');
+    if (!isValidPushEndpoint(endpoint)) {
+      return res.status(400).json({ ok: false, code: 'invalid_subscription', error: '구독 주소가 올바르지 않아요.' });
+    }
+    const removed = await deletePushSubscription(endpoint);
+    res.json({ ok: true, removed });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'push unsubscribe', err);
+    next(err);
+  }
+});
+
+app.post('/api/push/test', async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const rawSub = body.subscription && typeof body.subscription === 'object' ? body.subscription : body;
+    const endpoint = typeof rawSub.endpoint === 'string' ? rawSub.endpoint.trim() : (typeof body.endpoint === 'string' ? body.endpoint.trim() : '');
+    if (!isValidPushEndpoint(endpoint)) {
+      return res.status(400).json({ ok: false, code: 'invalid_subscription', error: '구독 주소가 올바르지 않아요.' });
+    }
+    if (!pushConfigured()) {
+      return res.status(503).json({ ok: false, code: 'push_disabled', error: '서버에 웹 푸시가 설정되어 있지 않아요.' });
+    }
+    if (!pushTestAllowed(req)) {
+      return res.status(429).json({ ok: false, code: 'rate_limited', error: '테스트 알림을 너무 자주 보내고 있어요. 잠시 후 다시 시도해 주세요.' });
+    }
+    const record = await getPushSubscription(endpoint);
+    if (!record) {
+      return res.status(404).json({ ok: false, code: 'subscription_not_found', error: '먼저 푸시 알림을 켜 주세요.' });
+    }
+    const payload = {
+      title: '수다방 · 알림 테스트',
+      body: '이 알림이 보이면 상단 푸시 알림이 정상적으로 작동해요.',
+      roomId: FREE_ROOM_KEY,
+      roomName: '자유채팅',
+      sender: '수다방',
+      senderId: null,
+      seq: 0,
+      createdAt: new Date().toISOString(),
+      url: '/?room=free',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-72.png',
+      tag: 'sudabang-test',
+      vibrate: [90, 50, 90],
+      test: true
+    };
+    const result = await sendPushToRecord(record, payload, { TTL: 600, urgency: 'high' });
+    if (result.ok) {
+      return res.json({ ok: true, sent: true, statusCode: result.statusCode });
+    }
+    if (result.expired) {
+      return res.status(410).json({ ok: false, code: 'subscription_expired', error: '푸시 구독이 만료되어 정리했어요. 다시 켜 주세요.' });
+    }
+    return res.status(502).json({ ok: false, code: 'push_send_failed', error: '테스트 알림을 보내지 못했어요.', statusCode: result.statusCode || 0 });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'push test', err);
     next(err);
   }
 });
@@ -2728,6 +3154,7 @@ async function handleChatMessage(client, msg) {
 
   broadcast(room, { type: 'message', message });
   notifyRoomSubscribers(room, message);
+  dispatchPushForMessage(room, message, client).catch(() => {});
 }
 
 async function handleReaction(client, msg) {
@@ -3189,6 +3616,7 @@ wss.on('connection', (ws, req) => {
     uploadToken: null,
     lastReadSeq: 0,
     subscribedRooms: new Set(),
+    guestId: null,
     cloudJoined: false,
     cloudJoining: false,
     cloudAvatar: null,
@@ -3216,6 +3644,7 @@ wss.on('connection', (ws, req) => {
 
     switch (msg.type) {
       case 'join':
+        client.guestId = normalizeGuestId(msg.guestId);
         handleJoin(client, msg).catch((err) => {
           console.error('[chat] join handling failed:', redactError(err));
         });
@@ -3324,6 +3753,7 @@ const heartbeat = setInterval(() => {
 }, 30000);
 
 async function startServer() {
+  await initWebPush();
   await initDatabase();
   if (!db.configured) await ensureBootstrapAdmin();
   server.listen(PORT, () => {

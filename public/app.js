@@ -107,6 +107,57 @@
     leaveCancelBtn: $('leave-cancel-btn'),
     leaveConfirmBtn: $('leave-confirm-btn'),
 
+    // account / auth
+    authGuest: $('auth-guest'),
+    authUser: $('auth-user'),
+    openLoginBtn: $('open-login-btn'),
+    openRegisterBtn: $('open-register-btn'),
+    logoutBtn: $('logout-btn'),
+    headerAvatar: $('header-avatar'),
+    headerUsername: $('header-username'),
+    adminBadge: $('admin-badge'),
+    openAdminBtn: $('open-admin-btn'),
+    chatAdminBadge: $('chat-admin-badge'),
+    profileAccountNote: $('profile-account-note'),
+
+    // auth modal
+    authModal: $('auth-modal'),
+    authModalTitle: $('auth-modal-title'),
+    authCloseBtn: $('auth-close-btn'),
+    authTabLogin: $('auth-tab-login'),
+    authTabRegister: $('auth-tab-register'),
+    authForm: $('auth-form'),
+    authUsername: $('auth-username'),
+    authPw: $('auth-pw'),
+    authPw2: $('auth-pw2'),
+    authPw2Field: $('auth-pw2-field'),
+    authNickname: $('auth-nickname'),
+    authNicknameField: $('auth-nickname-field'),
+    authError: $('auth-error'),
+    authSubmitBtn: $('auth-submit-btn'),
+    authCancelBtn: $('auth-cancel-btn'),
+    authSwitchBtn: $('auth-switch-btn'),
+
+    // admin modal
+    adminModal: $('admin-modal'),
+    adminCloseBtn: $('admin-close-btn'),
+    adminTabOverview: $('admin-tab-overview'),
+    adminTabRooms: $('admin-tab-rooms'),
+    adminTabAccounts: $('admin-tab-accounts'),
+    adminPanelOverview: $('admin-panel-overview'),
+    adminPanelRooms: $('admin-panel-rooms'),
+    adminPanelAccounts: $('admin-panel-accounts'),
+    adminError: $('admin-error'),
+    adminStats: $('admin-stats'),
+    adminFreeNotice: $('admin-free-notice'),
+    adminFreeNoticeSave: $('admin-free-notice-save'),
+    adminFreeClear: $('admin-free-clear'),
+    adminOnlineList: $('admin-online-list'),
+    adminRoomsList: $('admin-rooms-list'),
+    adminRoomsRefresh: $('admin-rooms-refresh'),
+    adminAccountsList: $('admin-accounts-list'),
+    adminAccountsRefresh: $('admin-accounts-refresh'),
+
     toast: $('toast')
   };
 
@@ -224,7 +275,12 @@
     selectedPreset: 'white',
     customColorTouched: false,
     profileDraft: null,
-    toastTimer: null
+    toastTimer: null,
+    account: null, // logged-in account { username, senderId, nickname, avatar, role }
+    authMode: 'login', // 'login' | 'register'
+    authBusy: false,
+    adminTab: 'overview',
+    adminBusy: false
   };
 
   // -------------------------------------------------------------------------
@@ -379,7 +435,582 @@
     const nick = state.you ? state.you.nickname : getNickname();
     fillAvatar(els.homeAvatarPreview, state.avatar, getNickname() || '나', 'home-avatar');
     fillAvatar(els.chatAvatarPreview, state.avatar, nick || '나', state.you ? state.you.id : 'me');
+    fillAvatar(els.headerAvatar, state.avatar, state.account ? accountNickname() : '', state.account ? state.account.senderId : 'header-avatar');
     if (!els.profileModal.hidden) updateProfilePreview();
+  }
+
+  // -------------------------------------------------------------------------
+  // Account: login / register / logout / admin mode
+  // -------------------------------------------------------------------------
+  function cloneAvatar(avatar) {
+    return avatar ? JSON.parse(JSON.stringify(avatar)) : null;
+  }
+
+  function isAdmin() {
+    return Boolean(state.account && state.account.role === 'admin');
+  }
+
+  function accountNickname() {
+    return state.account ? (state.account.nickname || state.account.username) : '';
+  }
+
+  function applyAccountHeader() {
+    const account = state.account;
+    const loggedIn = Boolean(account);
+    els.authGuest.hidden = loggedIn;
+    els.authUser.hidden = !loggedIn;
+    const admin = loggedIn && account.role === 'admin';
+    els.adminBadge.hidden = !admin;
+    els.openAdminBtn.hidden = !admin;
+    els.chatAdminBadge.hidden = !admin;
+    if (loggedIn) {
+      els.headerUsername.textContent = '@' + account.username;
+      els.profileAccountNote.textContent = admin
+        ? `관리자 계정 @${account.username}으로 로그인됨 · 관리자 모드가 활성화되어 있어요`
+        : `@${account.username} 계정으로 로그인됨 · 닉네임과 프로필 사진이 계정에 저장돼요`;
+      els.profileAccountNote.classList.add('logged-in');
+    } else {
+      els.headerUsername.textContent = '';
+      els.profileAccountNote.textContent = '로그인하면 닉네임과 프로필 사진이 계정에 저장되고, 다른 기기에서도 이어서 쓸 수 있어요.';
+      els.profileAccountNote.classList.remove('logged-in');
+    }
+    fillAvatar(els.headerAvatar, state.avatar, loggedIn ? accountNickname() : '', loggedIn ? account.senderId : 'header-avatar');
+  }
+
+  function applyAccount(account) {
+    state.account = account || null;
+    if (state.account) {
+      state.avatar = cloneAvatar(state.account.avatar);
+      els.globalNickname.value = state.account.nickname || state.account.username;
+    } else {
+      state.avatar = null;
+      els.globalNickname.value = '';
+    }
+    if (!isAdmin() && !els.adminModal.hidden) closeAdminModal();
+    applyAccountHeader();
+    refreshOwnAvatar();
+  }
+
+  function updateAccountFromServer(account) {
+    state.account = account || null;
+    applyAccountHeader();
+    refreshOwnAvatar();
+  }
+
+  async function persistAccountProfile(updates) {
+    if (!state.account) return false;
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(updates)
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok || !data || !data.ok) {
+        showToast((data && data.error) || '계정 정보를 저장하지 못했어요.');
+        return false;
+      }
+      updateAccountFromServer(data.account);
+      if (Object.prototype.hasOwnProperty.call(updates, 'avatar')) {
+        state.avatar = cloneAvatar(data.account.avatar);
+      }
+      refreshOwnAvatar();
+      return true;
+    } catch (_) {
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+      return false;
+    }
+  }
+
+  async function loadMe() {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok && data.account) applyAccount(data.account);
+    } catch (_) {
+      /* offline: stay as guest */
+    }
+  }
+
+  function clearAuthError() {
+    els.authError.hidden = true;
+    els.authError.textContent = '';
+  }
+
+  function showAuthError(message) {
+    els.authError.textContent = message;
+    els.authError.hidden = false;
+  }
+
+  function setAuthMode(mode) {
+    state.authMode = mode === 'register' ? 'register' : 'login';
+    const register = state.authMode === 'register';
+    els.authTabLogin.classList.toggle('active', !register);
+    els.authTabRegister.classList.toggle('active', register);
+    els.authTabLogin.setAttribute('aria-selected', register ? 'false' : 'true');
+    els.authTabRegister.setAttribute('aria-selected', register ? 'true' : 'false');
+    els.authModalTitle.textContent = register ? '회원가입' : '로그인';
+    els.authPw2Field.hidden = !register;
+    els.authNicknameField.hidden = !register;
+    els.authSubmitBtn.textContent = register ? '계정 만들기' : '로그인';
+    els.authSwitchBtn.textContent = register ? '이미 계정이 있나요? 로그인' : '계정이 없나요? 회원가입';
+    els.authPw.setAttribute('autocomplete', register ? 'new-password' : 'current-password');
+    els.authPw.placeholder = register ? '4자 이상' : '비밀번호';
+  }
+
+  function openAuthModal(mode) {
+    closePicker();
+    clearAuthError();
+    els.authForm.reset();
+    setAuthMode(mode || 'login');
+    els.authModal.hidden = false;
+    window.setTimeout(() => {
+      try { els.authUsername.focus(); } catch (_) {}
+    }, 30);
+  }
+
+  function closeAuthModal() {
+    els.authModal.hidden = true;
+    els.authForm.reset();
+    clearAuthError();
+  }
+
+  function setAuthBusy(busy) {
+    state.authBusy = Boolean(busy);
+    els.authSubmitBtn.disabled = state.authBusy;
+    els.authSubmitBtn.textContent = state.authBusy
+      ? (state.authMode === 'register' ? '만드는 중…' : '로그인 중…')
+      : (state.authMode === 'register' ? '계정 만들기' : '로그인');
+  }
+
+  async function submitAuthForm() {
+    if (state.authBusy) return;
+    clearAuthError();
+    const register = state.authMode === 'register';
+    const username = els.authUsername.value.trim().toLowerCase();
+    const password = els.authPw.value;
+
+    if (!username) {
+      showAuthError('아이디를 입력해 주세요.');
+      shake(els.authUsername); els.authUsername.focus(); return;
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      showAuthError('아이디는 영문·숫자·밑줄(_) 3~20자로 입력해 주세요.');
+      shake(els.authUsername); els.authUsername.focus(); return;
+    }
+    if (!password) {
+      showAuthError('비밀번호를 입력해 주세요.');
+      shake(els.authPw); els.authPw.focus(); return;
+    }
+    if (password.length < 4) {
+      showAuthError('비밀번호는 4자 이상 입력해 주세요.');
+      shake(els.authPw); els.authPw.focus(); return;
+    }
+
+    const payload = { username, password };
+    if (register) {
+      if (els.authPw2.value !== password) {
+        showAuthError('비밀번호 확인이 일치하지 않아요. 다시 입력해 주세요.');
+        shake(els.authPw2); els.authPw2.focus(); return;
+      }
+      const nickname = els.authNickname.value.trim();
+      if (nickname) payload.nickname = nickname;
+    }
+
+    setAuthBusy(true);
+    try {
+      const res = await fetch(register ? '/api/auth/register' : '/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload)
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok || !data || !data.ok) {
+        showAuthError((data && data.error) || '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setAuthBusy(false);
+        return;
+      }
+      setAuthBusy(false);
+      applyAccount(data.account);
+      closeAuthModal();
+      const name = data.account.nickname || data.account.username;
+      showToast(register ? `회원가입을 마쳤어요. ${name}님, 반가워요!` : `${name}님, 다시 오신 걸 환영해요!`);
+      if (data.account.role === 'admin') {
+        window.setTimeout(() => {
+          showToast('관리자 모드가 활성화되었어요. 헤더의 [관리자 모드] 버튼을 눌러 보세요.');
+        }, 1400);
+      }
+    } catch (_) {
+      showAuthError('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+      setAuthBusy(false);
+    }
+  }
+
+  async function logoutAccount() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch (_) {
+      /* ignore */
+    }
+    if (!els.adminModal.hidden) closeAdminModal();
+    applyAccount(null);
+    showToast('로그아웃했어요.');
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin mode panel (role === 'admin' only; the server enforces 403)
+  // -------------------------------------------------------------------------
+  function clearAdminError() {
+    els.adminError.hidden = true;
+    els.adminError.textContent = '';
+  }
+
+  function showAdminError(message) {
+    if (!message) return;
+    els.adminError.textContent = message;
+    els.adminError.hidden = false;
+  }
+
+  async function adminRequest(path, opts = {}) {
+    const res = await fetch(`/api/admin${path}`, {
+      method: opts.method || 'GET',
+      headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      credentials: 'same-origin'
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (res.status === 401) {
+      applyAccount(null);
+      closeAdminModal();
+      showToast('다시 로그인해 주세요.');
+      throw new Error('login_required');
+    }
+    if (!res.ok || !data || !data.ok) {
+      const message = (data && data.error) || '요청을 처리하지 못했어요.';
+      if (res.status === 403 && data && data.code === 'admin_required') {
+        closeAdminModal();
+      }
+      showToast(message);
+      throw new Error(message);
+    }
+    return data;
+  }
+
+  function adminEmptyItem(text) {
+    const li = document.createElement('li');
+    li.className = 'admin-empty';
+    li.textContent = text;
+    return li;
+  }
+
+  function adminStat(label, value) {
+    const box = document.createElement('div');
+    box.className = 'admin-stat';
+    const strong = document.createElement('strong');
+    strong.textContent = String(value);
+    const span = document.createElement('span');
+    span.textContent = label;
+    box.appendChild(strong);
+    box.appendChild(span);
+    return box;
+  }
+
+  function formatDateShort(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '-';
+    return `${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())}`;
+  }
+
+  async function loadAdminOverview() {
+    try {
+      const data = await adminRequest('/overview');
+      const s = data.stats || {};
+      els.adminStats.textContent = '';
+      els.adminStats.appendChild(adminStat('전체 계정', s.accounts || 0));
+      els.adminStats.appendChild(adminStat('차단된 계정', s.banned || 0));
+      els.adminStats.appendChild(adminStat('팀 채팅방', s.teamRooms || 0));
+      els.adminStats.appendChild(adminStat('전체 메시지', s.totalMessages || 0));
+      els.adminStats.appendChild(adminStat('자유채팅 메시지', s.freeMessages || 0));
+      els.adminStats.appendChild(adminStat('접속자', (s.freeOnline || 0) + (s.teamOnline || 0)));
+      if (document.activeElement !== els.adminFreeNotice) {
+        els.adminFreeNotice.value = (data.freeRoom && data.freeRoom.notice) || '';
+      }
+      els.adminOnlineList.textContent = '';
+      const online = Array.isArray(data.online) ? data.online : [];
+      if (!online.length) els.adminOnlineList.appendChild(adminEmptyItem('지금 접속 중인 사람이 없어요.'));
+      for (const p of online) {
+        const li = document.createElement('li');
+        const main = document.createElement('div');
+        main.className = 'admin-item-main';
+        const title = document.createElement('span');
+        title.className = 'admin-item-title';
+        title.textContent = `${p.nickname}${p.account ? ` (@${p.account})` : ' (손님)'}`;
+        const sub = document.createElement('span');
+        sub.className = 'admin-item-sub';
+        sub.textContent = `방: ${p.roomName}`;
+        main.appendChild(title);
+        main.appendChild(sub);
+        li.appendChild(main);
+        els.adminOnlineList.appendChild(li);
+      }
+    } catch (err) {
+      if (err && err.message !== 'login_required') showAdminError(err.message);
+    }
+  }
+
+  async function loadAdminRooms() {
+    try {
+      const data = await adminRequest('/rooms');
+      els.adminRoomsList.textContent = '';
+      const list = Array.isArray(data.rooms) ? data.rooms : [];
+      if (!list.length) {
+        els.adminRoomsList.appendChild(adminEmptyItem('만들어진 팀 채팅방이 없어요.'));
+        return;
+      }
+      for (const room of list) {
+        const li = document.createElement('li');
+        const main = document.createElement('div');
+        main.className = 'admin-item-main';
+        const title = document.createElement('span');
+        title.className = 'admin-item-title';
+        title.textContent = `${room.name} · ${room.code}`;
+        const sub = document.createElement('span');
+        sub.className = 'admin-item-sub';
+        sub.textContent = `메시지 ${room.totalMessages}개 · 접속 ${room.onlineCount}명${room.tag ? ` · ${room.tag}` : ''}`;
+        main.appendChild(title);
+        main.appendChild(sub);
+        const actions = document.createElement('div');
+        actions.className = 'admin-item-actions';
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'btn secondary small';
+        clearBtn.textContent = '메시지 초기화';
+        clearBtn.addEventListener('click', () => adminClearRoom(room, clearBtn));
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn danger small';
+        delBtn.textContent = '방 닫기';
+        delBtn.addEventListener('click', () => adminDeleteRoom(room, delBtn));
+        actions.appendChild(clearBtn);
+        actions.appendChild(delBtn);
+        li.appendChild(main);
+        li.appendChild(actions);
+        els.adminRoomsList.appendChild(li);
+      }
+    } catch (err) {
+      if (err && err.message !== 'login_required') showAdminError(err.message);
+    }
+  }
+
+  async function adminClearRoom(room, btn) {
+    if (state.adminBusy) return;
+    if (!window.confirm(`‘${room.name}’ 팀 채팅방의 모든 메시지를 초기화할까요?`)) return;
+    state.adminBusy = true;
+    btn.disabled = true;
+    try {
+      await adminRequest(`/rooms/${encodeURIComponent(room.code)}/clear`, { method: 'POST' });
+      showToast('팀 채팅방 메시지를 초기화했어요.');
+      await loadAdminRooms();
+    } catch (err) {
+      btn.disabled = false;
+    }
+    state.adminBusy = false;
+  }
+
+  async function adminDeleteRoom(room, btn) {
+    if (state.adminBusy) return;
+    if (!window.confirm(`‘${room.name}’ (${room.code}) 팀 채팅방을 닫을까요? 방 안의 사람들은 나가게 되고 메시지도 삭제돼요.`)) return;
+    state.adminBusy = true;
+    btn.disabled = true;
+    try {
+      await adminRequest(`/rooms/${encodeURIComponent(room.code)}`, { method: 'DELETE' });
+      showToast('팀 채팅방을 닫았어요.');
+      await loadAdminRooms();
+    } catch (err) {
+      btn.disabled = false;
+    }
+    state.adminBusy = false;
+  }
+
+  async function loadAdminAccounts() {
+    try {
+      const data = await adminRequest('/accounts');
+      els.adminAccountsList.textContent = '';
+      const list = Array.isArray(data.accounts) ? data.accounts : [];
+      if (!list.length) {
+        els.adminAccountsList.appendChild(adminEmptyItem('등록된 계정이 없어요.'));
+        return;
+      }
+      for (const acc of list) {
+        const li = document.createElement('li');
+        const main = document.createElement('div');
+        main.className = 'admin-item-main';
+        const title = document.createElement('span');
+        title.className = 'admin-item-title';
+        title.textContent = `@${acc.username}`;
+        if (acc.role === 'admin') {
+          const tag = document.createElement('span');
+          tag.className = 'admin-tag admin';
+          tag.textContent = '관리자';
+          title.appendChild(tag);
+        }
+        if (acc.isBanned) {
+          const tag = document.createElement('span');
+          tag.className = 'admin-tag banned';
+          tag.textContent = '차단됨';
+          title.appendChild(tag);
+        }
+        const sub = document.createElement('span');
+        sub.className = 'admin-item-sub';
+        sub.textContent = `닉네임: ${acc.nickname || acc.username} · 가입 ${formatDateShort(acc.createdAt)}`;
+        main.appendChild(title);
+        main.appendChild(sub);
+        li.appendChild(main);
+        if (acc.role !== 'admin') {
+          const actions = document.createElement('div');
+          actions.className = 'admin-item-actions';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = acc.isBanned ? 'btn secondary small' : 'btn danger small';
+          btn.textContent = acc.isBanned ? '차단 해제' : '차단';
+          btn.addEventListener('click', () => adminToggleBan(acc, btn));
+          actions.appendChild(btn);
+          li.appendChild(actions);
+        }
+        els.adminAccountsList.appendChild(li);
+      }
+    } catch (err) {
+      if (err && err.message !== 'login_required') showAdminError(err.message);
+    }
+  }
+
+  async function adminToggleBan(acc, btn) {
+    if (state.adminBusy) return;
+    const ban = !acc.isBanned;
+    const message = ban
+      ? `@${acc.username} 계정을 차단할까요? 로그인과 채팅이 막히고 현재 접속 중인 세션도 끊어져요.`
+      : `@${acc.username} 계정의 차단을 해제할까요?`;
+    if (!window.confirm(message)) return;
+    state.adminBusy = true;
+    btn.disabled = true;
+    try {
+      await adminRequest(`/accounts/${encodeURIComponent(acc.username)}/ban`, { method: 'POST', body: { banned: ban } });
+      showToast(ban ? `@${acc.username} 계정을 차단했어요.` : `@${acc.username} 계정의 차단을 해제했어요.`);
+      await loadAdminAccounts();
+    } catch (err) {
+      btn.disabled = false;
+    }
+    state.adminBusy = false;
+  }
+
+  function switchAdminTab(tab) {
+    state.adminTab = tab;
+    const panels = { overview: els.adminPanelOverview, rooms: els.adminPanelRooms, accounts: els.adminPanelAccounts };
+    const tabs = { overview: els.adminTabOverview, rooms: els.adminTabRooms, accounts: els.adminTabAccounts };
+    for (const key of Object.keys(panels)) {
+      const active = key === tab;
+      panels[key].hidden = !active;
+      tabs[key].classList.toggle('active', active);
+      tabs[key].setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    clearAdminError();
+    if (tab === 'overview') loadAdminOverview();
+    else if (tab === 'rooms') loadAdminRooms();
+    else if (tab === 'accounts') loadAdminAccounts();
+  }
+
+  function openAdminModal() {
+    if (!isAdmin()) return;
+    closePicker();
+    clearAdminError();
+    els.adminModal.hidden = false;
+    switchAdminTab('overview');
+  }
+
+  function closeAdminModal() {
+    els.adminModal.hidden = true;
+  }
+
+  async function adminSaveFreeNotice() {
+    if (!isAdmin() || state.adminBusy) return;
+    const notice = els.adminFreeNotice.value;
+    state.adminBusy = true;
+    els.adminFreeNoticeSave.disabled = true;
+    try {
+      await adminRequest('/free/notice', { method: 'PUT', body: { notice } });
+      showToast(notice.trim() ? '자유채팅 공지를 저장했어요.' : '자유채팅 공지를 비웠어요.');
+      loadAdminOverview();
+    } catch (err) {
+      if (err && err.message !== 'login_required') showAdminError(err.message);
+    }
+    state.adminBusy = false;
+    els.adminFreeNoticeSave.disabled = false;
+  }
+
+  async function adminClearFree() {
+    if (!isAdmin() || state.adminBusy) return;
+    if (!window.confirm('자유채팅의 모든 메시지를 초기화할까요? 접속 중인 사람들의 화면에서도 바로 사라져요.')) return;
+    state.adminBusy = true;
+    els.adminFreeClear.disabled = true;
+    try {
+      const data = await adminRequest('/free/clear', { method: 'POST' });
+      showToast(`자유채팅을 초기화했어요. (${data.removed || 0}개 삭제)`);
+      loadAdminOverview();
+    } catch (err) {
+      if (err && err.message !== 'login_required') showAdminError(err.message);
+    }
+    state.adminBusy = false;
+    els.adminFreeClear.disabled = false;
+  }
+
+  function removeMessageFromDom(id) {
+    if (!id) return;
+    const rows = els.messages.querySelectorAll('.msg-row');
+    for (const row of rows) {
+      if (row.dataset.messageId === id) row.remove();
+    }
+    if (!els.messages.querySelector('.msg-row')) {
+      state.hasMessages = false;
+      state.lastSenderId = null;
+      state.lastMessageAt = 0;
+      els.messages.textContent = '';
+      showEmptyState(state.room);
+    }
+  }
+
+  async function adminDeleteMessage(id, btn) {
+    if (!isAdmin() || !id || !state.joined) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/messages/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok || !data || !data.ok) {
+        btn.disabled = false;
+        showToast((data && data.error) || '메시지를 삭제하지 못했어요.');
+        return;
+      }
+      removeMessageFromDom(id);
+      showToast('메시지를 삭제했어요.');
+    } catch (_) {
+      btn.disabled = false;
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+    }
+  }
+
+  function nicknameForJoin() {
+    const typed = getNickname();
+    if (typed) return typed;
+    return state.account ? (state.account.nickname || state.account.username) : '';
   }
 
   function updateAvatarsInMessages(userId, avatar, nickname) {
@@ -603,6 +1234,11 @@
     } else {
       refreshOwnAvatar();
       showToast('프로필 사진이 저장되었어요.');
+    }
+    if (state.account) {
+      persistAccountProfile({ avatar: state.avatar }).then((ok) => {
+        if (ok) showToast('프로필 사진을 계정에 저장했어요.');
+      });
     }
     closeProfileModal();
   }
@@ -863,6 +1499,7 @@
     const row = document.createElement('div');
     row.className = 'msg-row' + (mine ? ' mine' : '') + (isGrouped ? ' grouped' : '');
     row.dataset.senderId = msg.senderId || '';
+    row.dataset.messageId = msg.id || '';
 
     if (!mine) {
       const avatar = document.createElement('span');
@@ -897,6 +1534,16 @@
     line.appendChild(time);
     body.appendChild(line);
     row.appendChild(body);
+    if (isAdmin() && msg.id) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'msg-delete-btn';
+      delBtn.textContent = '삭제';
+      delBtn.title = '메시지 삭제 (관리자)';
+      delBtn.setAttribute('aria-label', '메시지 삭제');
+      delBtn.addEventListener('click', () => adminDeleteMessage(msg.id, delBtn));
+      row.appendChild(delBtn);
+    }
     els.messages.appendChild(row);
 
     state.lastSenderId = msg.senderId || null;
@@ -1116,6 +1763,10 @@
           state.createdRoom = null;
           hideCreatedBanner();
           if (state.you) state.you.avatar = state.avatar;
+          if (msg.you && msg.you.account) {
+            state.account = msg.you.account;
+            applyAccountHeader();
+          }
           setJoiningUi(false);
           clearEntryErrors();
           els.teamCodeInput.value = '';
@@ -1173,9 +1824,49 @@
           if (state.you && user.id === state.you.id) {
             state.avatar = user.avatar || null;
             state.you.avatar = state.avatar;
+            if (state.account && state.account.senderId === user.id) {
+              state.account.avatar = cloneAvatar(state.avatar);
+            }
             refreshOwnAvatar();
           }
           updateAvatarsInMessages(user.id, user.avatar || null, user.nickname);
+          break;
+        }
+        case 'message-deleted': {
+          if (msg.id) removeMessageFromDom(msg.id);
+          break;
+        }
+        case 'room-cleared': {
+          state.hasMessages = false;
+          clearMessages();
+          showEmptyState(state.room);
+          showToast('관리자가 대화 내용을 초기화했어요.');
+          break;
+        }
+        case 'room-settings': {
+          if (msg.room && state.room) {
+            state.room = { ...state.room, ...msg.room };
+            if (msg.room.notice) {
+              els.noticeText.textContent = msg.room.notice;
+              els.noticeBar.hidden = false;
+            } else {
+              els.noticeText.textContent = '';
+              els.noticeBar.hidden = true;
+            }
+          }
+          break;
+        }
+        case 'room-closed': {
+          const closedText = msg.message || '관리자가 이 채팅방을 닫았어요.';
+          leaveChat();
+          showToast(closedText);
+          break;
+        }
+        case 'account-banned': {
+          const bannedText = msg.message || '관리자에 의해 차단된 계정이에요.';
+          applyAccount(null);
+          if (state.joined || !els.chatView.hidden) leaveChat();
+          showToast(bannedText);
           break;
         }
         case 'error': {
@@ -1449,7 +2140,7 @@
   els.freeEnterBtn.addEventListener('click', () => {
     if (state.joining) return;
     clearEntryErrors();
-    connect({ roomKey: 'free', nickname: getNickname(), avatar: state.avatar }, { source: 'free' });
+    connect({ roomKey: 'free', nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'free' });
   });
 
   els.teamJoinForm.addEventListener('submit', (event) => {
@@ -1464,7 +2155,7 @@
       els.teamCodeInput.focus();
       return;
     }
-    connect({ roomKey: code, nickname: getNickname(), avatar: state.avatar }, { source: 'team' });
+    connect({ roomKey: code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'team' });
   });
 
   els.teamCodeInput.addEventListener('input', () => {
@@ -1577,7 +2268,7 @@
     hideCreatedBanner();
     if (state.joining) return;
     clearEntryErrors();
-    connect({ roomKey: room.code, nickname: getNickname(), avatar: state.avatar }, { source: 'team' });
+    connect({ roomKey: room.code, nickname: nicknameForJoin(), avatar: state.avatar }, { source: 'team' });
   });
 
   els.composer.addEventListener('submit', (event) => {
@@ -1600,6 +2291,41 @@
   });
 
   els.reconnectBtn.addEventListener('click', reconnect);
+
+  // Account / auth / admin wiring
+  els.openLoginBtn.addEventListener('click', () => openAuthModal('login'));
+  els.openRegisterBtn.addEventListener('click', () => openAuthModal('register'));
+  els.authTabLogin.addEventListener('click', () => { clearAuthError(); setAuthMode('login'); });
+  els.authTabRegister.addEventListener('click', () => { clearAuthError(); setAuthMode('register'); });
+  els.authSwitchBtn.addEventListener('click', () => {
+    clearAuthError();
+    setAuthMode(state.authMode === 'register' ? 'login' : 'register');
+  });
+  els.authCloseBtn.addEventListener('click', closeAuthModal);
+  els.authCancelBtn.addEventListener('click', closeAuthModal);
+  els.authUsername.addEventListener('input', () => {
+    const cleaned = els.authUsername.value.toLowerCase().replace(/\s+/g, '');
+    if (cleaned !== els.authUsername.value) els.authUsername.value = cleaned;
+    els.authUsername.classList.remove('shake');
+  });
+  els.authForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitAuthForm();
+  });
+  els.logoutBtn.addEventListener('click', logoutAccount);
+  els.globalNickname.addEventListener('change', () => {
+    if (!state.account) return;
+    persistAccountProfile({ nickname: els.globalNickname.value.trim() });
+  });
+  els.openAdminBtn.addEventListener('click', openAdminModal);
+  els.adminCloseBtn.addEventListener('click', closeAdminModal);
+  els.adminTabOverview.addEventListener('click', () => switchAdminTab('overview'));
+  els.adminTabRooms.addEventListener('click', () => switchAdminTab('rooms'));
+  els.adminTabAccounts.addEventListener('click', () => switchAdminTab('accounts'));
+  els.adminRoomsRefresh.addEventListener('click', loadAdminRooms);
+  els.adminAccountsRefresh.addEventListener('click', loadAdminAccounts);
+  els.adminFreeNoticeSave.addEventListener('click', adminSaveFreeNotice);
+  els.adminFreeClear.addEventListener('click', adminClearFree);
 
   els.presencePill.addEventListener('click', () => {
     const open = els.infoPanel.hidden;
@@ -1633,6 +2359,14 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (!els.authModal.hidden) {
+      closeAuthModal();
+      return;
+    }
+    if (!els.adminModal.hidden) {
+      closeAdminModal();
+      return;
+    }
     if (!els.leaveModal.hidden) {
       els.leaveModal.hidden = true;
       return;
@@ -1661,4 +2395,5 @@
   // Initial state
   showHomeView();
   updateCharCount();
+  loadMe();
 })();

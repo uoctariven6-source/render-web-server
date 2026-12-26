@@ -1,12 +1,28 @@
 # render-web-server · 수다방 💬
 
-누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**을 제공하는 실시간 채팅 사이트입니다.
-Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방과 대화 기록은 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
-서버가 잠들거나 재시작·재배포되어도 방 설정과 대화 기록이 그대로 유지됩니다.
+누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**, 그리고 **아이디·비밀번호 계정(회원가입/로그인)**과 **관리자 모드**를 제공하는 실시간 채팅 사이트입니다.
+Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방·대화 기록·계정·세션은 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
+서버가 잠들거나 재시작·재배포되어도 방 설정·대화 기록·계정이 그대로 유지됩니다.
 
 ## 기능
 
 - **비밀번호 없음** — 예전 `1234` 비밀번호 잠금은 완전히 제거되었습니다.
+- **계정 (아이디·비밀번호)**
+  - 회원가입: 아이디(영문·숫자·밑줄 `_` 3~20자, 대문자는 소문자로 자동 변환)와 비밀번호(4~100자), 닉네임(선택)
+  - 로그인/로그아웃: `HttpOnly` 세션 쿠키(30일). 세션 토큰은 SHA-256 해시로 `sessions` 테이블에 저장
+  - 비밀번호는 Node.js 내장 `crypto.scryptSync` + 계정별 랜덤 salt로 해시하고 `crypto.timingSafeEqual`로 검증 (해시는 어떤 응답에도 포함하지 않음)
+  - 로그인한 계정의 **닉네임과 프로필 사진(avatar)** 은 `accounts` 테이블에 저장되어, 로그아웃 후나 다른 기기에서 같은 아이디·비밀번호로 다시 로그인해도 그대로 복원
+  - 채팅 메시지의 `sender_id`가 `acct:<username>`로 연결되어 다시 로그인해도 기존 대화 내역에서 본인 메시지가 ‘내 메시지’로 표시됨
+  - `DATABASE_URL`이 없을 때는 계정·세션도 메모리로만 동작(로컬 개발용)
+- **관리자 모드** (`accounts.role = 'admin'`인 계정으로 로그인하면 자동 활성화)
+  - 헤더에 **관리자** 배지와 [관리자 모드] 버튼이 표시됨
+  - **메시지 삭제**: 자유채팅·팀 채팅의 모든 메시지 옆에 [삭제] 버튼이 보이고, 누르면 DB에서 지워지며 접속 중인 모든 클라이언트 화면에서 즉시 사라짐
+  - **자유채팅 초기화**: 관리자 패널에서 자유채팅 전체 메시지를 한 번에 삭제(접속 중인 클라이언트에도 즉시 반영)
+  - **자유채팅 공지** 설정·해제(상단 공지 배너, 접속 중인 클라이언트에 실시간 반영)
+  - **팀 채팅방 관리**: 전체 팀 방 목록(코드·이름·메시지 수·접속 인원) 조회, 방 메시지 초기화, 방 강제 닫기(삭제)
+  - **계정 관리**: 계정 목록 조회, 계정 차단/차단 해제(차단 시 로그인·채팅 불가, 모든 세션 삭제, 접속 중인 세션 강제 해제)
+  - 관리자 API는 모두 서버에서 `role === 'admin'`을 검증하며, 일반 계정이 호출하면 `403`, 로그인하지 않으면 `401`을 반환
+  - 관리자 계정은 `/api/auth/register`로는 절대 만들 수 없음 (`role`은 항상 `user`) — 아래 ‘관리자 계정’ 참고
 - **홈 화면**
   - 닉네임(선택, 비워 두면 `손님####`)과 **프로필 사진** 설정
   - **자유채팅**: 누구나 바로 입장하는 공개 채팅방
@@ -28,8 +44,25 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "2.1.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "2.2.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
+- **계정 API**
+  - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
+  - `POST /api/auth/login` — body: `{ username, password }` → `200 { ok: true, account }` + 세션 쿠키 (`401 user_not_found|wrong_password`, `403 account_banned`)
+  - `POST /api/auth/logout` — 세션 삭제 + 쿠키 만료 → `200 { ok: true }`
+  - `GET /api/auth/me` — 세션 쿠키로 현재 계정 조회 → `{ ok: true, account: { username, senderId, nickname, avatar, role, ... } | null }`
+  - `PATCH /api/auth/profile` — 로그인 필요, body: `{ nickname?, avatar? }` → `200 { ok: true, account }` (닉네임·프로필 사진을 DB 계정에 저장)
+  - `account`에는 절대 `password_hash`가 포함되지 않습니다.
+- **관리자 API** (모두 `role === 'admin'` 필요 — 미로그인 `401`, 일반 계정 `403 admin_required`)
+  - `GET /api/admin/overview` — 통계(계정·차단·팀 방·메시지 수), 접속자 목록, 자유채팅 정보
+  - `GET /api/admin/rooms` — 팀 채팅방 목록(코드·이름·메시지 수·접속 인원)
+  - `POST /api/admin/rooms/:code/clear` — 팀 방 메시지 전체 초기화(접속 클라이언트에 `room-cleared` 브로드캐스트)
+  - `DELETE /api/admin/rooms/:code` — 팀 방 강제 삭제/닫기(접속 클라이언트에 `room-closed` 후 소켓 종료)
+  - `POST /api/admin/free/clear` — 자유채팅 전체 메시지 초기화
+  - `PUT /api/admin/free/notice` — body: `{ notice }` — 자유채팅 공지 설정(빈 문자열이면 해제)
+  - `DELETE /api/admin/messages/:id` — 메시지 한 건 삭제(DB + 메모리 히스토리에서 제거, 접속 클라이언트에 `message-deleted`)
+  - `GET /api/admin/accounts` — 계정 목록(비밀번호 해시 제외, `role`·`isBanned` 포함)
+  - `POST /api/admin/accounts/:username/ban` — body: `{ banned: true|false }` — 계정 차단/해제(차단 시 세션 전체 삭제 + 접속 중 소켓에 `account-banned` 후 종료)
 - `POST /api/rooms` — 팀 채팅방 생성
   - body: `{ name, description?, wallpaper?, notice?, showJoinLeave?, maxMembers?, tag? }`
   - `wallpaper`: `{ "kind": "preset", "value": "white|cream|mint|sky|dark|dots|grid" }`,
@@ -42,7 +75,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `{ type: "message", text }` — 최대 500자, 5초에 10개까지
   - `{ type: "profile", avatar }` — 아바타 변경 (`{ type: "preset", id }`, `{ type: "image", value: "data:image/(png|jpeg|webp);base64,..." }` 또는 `https://...`, `null` = 기본)
   - `{ type: "leave" }` — 나가기
-  - 응답: `joined`, `message`, `system`, `presence`, `profile-update`, `join-error`, `error`
+  - 응답: `joined`, `message`, `system`, `presence`, `profile-update`, `join-error`, `error`, `message-deleted`, `room-cleared`, `room-closed`, `room-settings`, `account-banned`
+  - 로그인한 계정은 WebSocket 업그레이드 요청에 함께 전송되는 세션 쿠키로 식별되며, `you.id`(=`sender_id`)가 `acct:<username>`이 됩니다. 로그인하지 않으면 기존처럼 무작위 id를 쓰는 손님으로 입장합니다.
 
 ### 아바타 검증
 
@@ -59,8 +93,19 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - 스키마는 서버 시작 시 자동 생성(`CREATE TABLE IF NOT EXISTS`)
 - **rooms** — `code`(`'free'` 또는 6자리 팀 코드, PK), `is_free`, `name`, `description`, `wallpaper`(JSONB), `notice`, `show_join_leave`, `max_members`, `tag`, `created_at`
 - **messages** — `seq`(BIGSERIAL, 순서), `id`(PK), `room_code`(→ rooms.code, ON DELETE CASCADE), `sender_id`, `sender`(닉네임), `avatar`(JSONB: 프리셋/업로드 data URL/https URL/null), `text`, `type`(`chat` | `system`), `created_at`
+- **accounts** — `id`(PK), `username`(UNIQUE, 소문자 정규화), `password_hash`(scrypt: `scrypt$<salt hex>$<hash hex>`), `nickname`, `avatar`(JSONB), `role`(`user` | `admin`), `is_banned`(기본 FALSE), `created_at`, `updated_at`
+- **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일)
 - 방별 최근 `chat` 메시지 최대 100건(`MAX_HISTORY`)을 입장 시 히스토리로 복원합니다. 입장/퇴장 시스템 알림은 `type = 'system'`으로 기록되지만 히스토리로는 되돌리지 않습니다.
 - 메시지는 브로드캐스트 전에 DB에 저장을 시도하고, DB 오류가 나도 메시지 전달은 계속됩니다(오류는 로그와 `/api/health`의 `db` 상태로만 보고).
+
+## 관리자 계정
+
+관리자 계정의 비밀번호는 **저장소(이 공개 GitHub 저장소 포함)에 절대 넣지 않습니다.** 대신 두 방법 중 하나로 만듭니다.
+
+1. **환경 변수 부트스트랩** — 서버 환경 변수 `ADMIN_BOOTSTRAP_ID` / `ADMIN_BOOTSTRAP_PASSWORD`를 설정하면 서버가 시작할 때 해당 계정을 `role = 'admin'`으로 생성(없으면) 또는 승격합니다. (Render 대시보드의 Environment에서 시크릿으로 설정)
+2. **Neon DB에 직접 1개 생성** — 위와 같은 `scrypt$<salt>$<hash>` 형식으로 `accounts`에 `role = 'admin'` 행을 넣습니다.
+
+`/api/auth/register`는 항상 `role = 'user'`로만 계정을 만들며, 요청 body에 `role: 'admin'`을 보내도 무시됩니다. 관리자 계정은 차단할 수 없습니다.
 
 ## 로컬 실행
 
@@ -76,15 +121,17 @@ DATABASE_URL='postgresql://...' npm start
 ## 테스트
 
 ```bash
-# 1) v2.0.0 동작 회귀 테스트 (인메모리 서버, DB 불필요)
+# 1) v2.0/v2.2 동작 회귀 테스트 (인메모리 서버, DB 불필요)
 PORT=3100 node server.js &   # 별도 터미널
 node ../chat-verify-v2.mjs ws://127.0.0.1:3100/ws http://127.0.0.1:3100
 
 # 2) Neon 영구 저장 + 서버 재시작 복원 E2E 테스트
 NEON_DATABASE_URL='postgresql://...' npm test
+#   = node test/persistence-test.mjs && node test/account-test.mjs
 ```
 
-`test/persistence-test.mjs`는 실제 서버를 로컬에서 DATABASE_URL과 함께 띄워 자유채팅·팀 채팅·모든 방 설정을 저장하고, 서버를 재시작한 뒤 방·설정·히스토리가 그대로 복원되는지 확인한 다음 테스트 데이터를 정리합니다. (5432 포트가 막힌 샌드박스에서는 `test/neon-pg-shim.cjs`가 같은 SQL을 Neon의 443 WebSocket 엔드포인트로 보내는 `@neondatabase/serverless`로 `pg`를 바꿔 끼웁니다. Render에서는 실제 `pg`를 사용합니다.)
+`test/persistence-test.mjs`는 실제 서버를 로컬에서 DATABASE_URL과 함께 띄워 자유채팅·팀 채팅·모든 방 설정을 저장하고, 서버를 재시작한 뒤 방·설정·히스토리가 그대로 복원되는지 확인한 다음 테스트 데이터를 정리합니다.
+`test/account-test.mjs`는 회원가입 → 프로필 저장 → 메시지 전송 → 로그아웃 → 같은 아이디·비밀번호로 재로그인 → 닉네임/프로필/메시지 소유권(`acct:<username>`) 복원 → 서버 재시작 후 세션 유지까지 확인하고, 관리자 부트스트랩·관리자 API(메시지 삭제·자유채팅 초기화·공지·팀 방 초기화/닫기·계정 차단/해제)와 일반 계정의 403 차단을 검증한 뒤 테스트 계정/방/메시지를 정리합니다. (5432 포트가 막힌 샌드박스에서는 `test/neon-pg-shim.cjs`가 같은 SQL을 Neon의 443 WebSocket 엔드포인트로 보내는 `@neondatabase/serverless`로 `pg`를 바꿔 끼웁니다. Render에서는 실제 `pg`를 사용합니다.)
 
 ## Render 설정
 
@@ -96,8 +143,10 @@ NEON_DATABASE_URL='postgresql://...' npm test
 | Instance Type | Free |
 | Environment Variable | `PORT` (Render가 자동 주입) |
 | Environment Variable | `DATABASE_URL` — Neon Postgres 연결 문자열(시크릿, Render 대시보드에서 설정) |
+| Environment Variable (선택) | `ADMIN_BOOTSTRAP_ID` / `ADMIN_BOOTSTRAP_PASSWORD` — 관리자 계정을 환경 변수로 부트스트랩할 때만 설정(시크릿) |
 
 ## 버전
 
+- 2.2.0 — 아이디·비밀번호 계정(회원가입/로그인/로그아웃, scrypt 해시, 세션 쿠키, `accounts`·`sessions` 테이블), 계정 닉네임·프로필 사진 영구 저장, 메시지 소유권(`acct:<username>`), 관리자 모드(메시지 삭제·자유채팅 초기화·공지·팀 방 목록/초기화/닫기·계정 차단/해제)
 - 2.1.0 — Neon Postgres 영구 저장 추가(`pg`), 재시작 후 팀 채팅방·설정·대화 기록 복원, `/api/health`·`/api/status`에 DB 상태 표시
 - 2.0.0 — 비밀번호 잠금 제거, 자유채팅·팀 채팅(6자리 코드), 이모티콘, 프로필 사진 추가 및 라이트 테마 개편

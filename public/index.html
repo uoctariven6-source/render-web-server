@@ -19,7 +19,20 @@
         </span>
         <span class="brand-name">수다방</span>
       </div>
-      <span class="header-note">실시간 채팅</span>
+      <div class="header-right">
+        <span class="header-note" id="header-note">실시간 채팅</span>
+        <div class="auth-guest" id="auth-guest">
+          <button type="button" class="btn secondary small" id="open-login-btn">로그인</button>
+          <button type="button" class="btn primary small" id="open-register-btn">회원가입</button>
+        </div>
+        <div class="auth-user" id="auth-user" hidden>
+          <span class="avatar avatar-sm" id="header-avatar"></span>
+          <span class="auth-user-name" id="header-username"></span>
+          <span class="admin-badge" id="admin-badge" hidden>관리자</span>
+          <button type="button" class="btn secondary small" id="open-admin-btn" hidden>관리자 모드</button>
+          <button type="button" class="btn ghost small" id="logout-btn">로그아웃</button>
+        </div>
+      </div>
     </header>
 
     <main class="home-main">
@@ -33,6 +46,7 @@
           <div class="profile-box-main">
             <label for="global-nickname">닉네임 <span class="optional">선택</span></label>
             <input id="global-nickname" type="text" maxlength="20" autocomplete="off" placeholder="예: 수다왕 · 비워 두면 자동으로 정해져요" />
+            <span class="profile-account-note" id="profile-account-note">로그인하면 닉네임과 프로필 사진이 계정에 저장되고, 다른 기기에서도 이어서 쓸 수 있어요.</span>
           </div>
           <button type="button" class="btn secondary small" id="open-profile-btn">프로필 사진</button>
         </div>
@@ -113,6 +127,7 @@
           <div class="chat-title-line">
             <h2 id="chat-room-title">자유채팅</h2>
             <span class="tag-chip" id="chat-room-tag" hidden></span>
+            <span class="admin-badge" id="chat-admin-badge" hidden>관리자</span>
           </div>
           <button type="button" class="presence-pill" id="presence-pill" aria-expanded="false" aria-controls="room-info-panel" title="참여자·채팅방 정보 보기">
             <span class="online-dot" aria-hidden="true"></span>
@@ -343,6 +358,97 @@
           <button type="button" class="btn ghost" id="leave-cancel-btn">취소</button>
           <button type="button" class="btn danger" id="leave-confirm-btn">나가기</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 로그인 / 회원가입 모달 ============================== -->
+  <div id="auth-modal" class="modal-backdrop" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <div class="modal-head">
+        <h2 id="auth-modal-title">로그인</h2>
+        <button type="button" class="icon-btn" id="auth-close-btn" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-tabs" role="tablist" aria-label="로그인 또는 회원가입">
+          <button type="button" class="auth-tab active" id="auth-tab-login" role="tab" aria-selected="true">로그인</button>
+          <button type="button" class="auth-tab" id="auth-tab-register" role="tab" aria-selected="false">회원가입</button>
+        </div>
+        <form id="auth-form" novalidate>
+          <div class="field">
+            <label for="auth-username">아이디</label>
+            <input id="auth-username" type="text" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="영문·숫자·밑줄(_) 3~20자" />
+          </div>
+          <div class="field">
+            <label for="auth-pw">비밀번호</label>
+            <input id="auth-pw" type="password" maxlength="100" autocomplete="current-password" placeholder="4자 이상" />
+          </div>
+          <div class="field" id="auth-pw2-field" hidden>
+            <label for="auth-pw2">비밀번호 확인</label>
+            <input id="auth-pw2" type="password" maxlength="100" autocomplete="new-password" placeholder="비밀번호를 한 번 더 입력해 주세요" />
+          </div>
+          <div class="field" id="auth-nickname-field" hidden>
+            <label for="auth-nickname">닉네임 <span class="optional">선택</span></label>
+            <input id="auth-nickname" type="text" maxlength="20" autocomplete="nickname" placeholder="비워 두면 아이디가 닉네임이 돼요" />
+          </div>
+          <p class="form-error" id="auth-error" role="alert" hidden></p>
+          <p class="auth-hint">아이디는 영문·숫자·밑줄(_) 3~20자, 비밀번호는 4자 이상이에요. 비밀번호는 안전하게 암호화해 저장해요.</p>
+          <div class="modal-actions">
+            <button type="button" class="btn ghost" id="auth-cancel-btn">취소</button>
+            <button type="submit" class="btn primary" id="auth-submit-btn">로그인</button>
+          </div>
+        </form>
+        <button type="button" class="auth-switch" id="auth-switch-btn">계정이 없나요? 회원가입</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== 관리자 모드 패널 ============================== -->
+  <div id="admin-modal" class="modal-backdrop" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
+      <div class="modal-head">
+        <h2 id="admin-modal-title">관리자 모드</h2>
+        <button type="button" class="icon-btn" id="admin-close-btn" aria-label="닫기">✕</button>
+      </div>
+      <div class="auth-tabs admin-tabs" role="tablist" aria-label="관리자 패널 구역">
+        <button type="button" class="auth-tab active" id="admin-tab-overview" role="tab" aria-selected="true">운영</button>
+        <button type="button" class="auth-tab" id="admin-tab-rooms" role="tab" aria-selected="false">팀 채팅방</button>
+        <button type="button" class="auth-tab" id="admin-tab-accounts" role="tab" aria-selected="false">계정</button>
+      </div>
+      <div class="modal-body admin-body">
+        <p class="form-error" id="admin-error" role="alert" hidden></p>
+
+        <section id="admin-panel-overview" class="admin-panel">
+          <div class="admin-stats" id="admin-stats"></div>
+          <div class="admin-block">
+            <h3>자유채팅 공지</h3>
+            <textarea id="admin-free-notice" maxlength="300" rows="2" placeholder="자유채팅 상단에 항상 표시될 공지 (비우고 저장하면 숨겨져요)"></textarea>
+            <div class="admin-row-actions">
+              <button type="button" class="btn secondary small" id="admin-free-notice-save">공지 저장</button>
+              <button type="button" class="btn danger small" id="admin-free-clear">자유채팅 초기화</button>
+            </div>
+          </div>
+          <div class="admin-block">
+            <h3>지금 접속 중인 사람</h3>
+            <ul id="admin-online-list" class="admin-list"></ul>
+          </div>
+        </section>
+
+        <section id="admin-panel-rooms" class="admin-panel" hidden>
+          <div class="admin-block-head">
+            <h3>팀 채팅방</h3>
+            <button type="button" class="btn secondary small" id="admin-rooms-refresh">새로고침</button>
+          </div>
+          <ul id="admin-rooms-list" class="admin-list"></ul>
+        </section>
+
+        <section id="admin-panel-accounts" class="admin-panel" hidden>
+          <div class="admin-block-head">
+            <h3>계정</h3>
+            <button type="button" class="btn secondary small" id="admin-accounts-refresh">새로고침</button>
+          </div>
+          <ul id="admin-accounts-list" class="admin-list"></ul>
+        </section>
       </div>
     </div>
   </div>

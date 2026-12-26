@@ -203,8 +203,8 @@ try {
   check('health/status 응답에 DB 주소·비밀번호가 노출되지 않음',
     !/neon\.tech|postgres(?:ql)?:\/\//i.test(srv1.health.text));
   const status1 = await (await fetch(`${BASE}/api/status`)).json();
-  check('GET /api/status -> version 3.3.0, storage postgres, dbConnected true',
-    status1.version === '3.3.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
+  check('GET /api/status -> version 3.4.0, storage postgres, dbConnected true',
+    status1.version === '3.4.0' && status1.storage === 'postgres' && status1.dbConnected === true, JSON.stringify(status1));
   check('자유채팅 room row가 DB에 생성됨',
     (await sql("SELECT COUNT(*)::int AS n FROM rooms WHERE code = 'free' AND is_free = TRUE"))[0].n === 1);
   check('messages 테이블에 기존 + v3 컬럼(reply_to, reactions, edited_at)이 있음',

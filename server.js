@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.4.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 // Reaction keys rendered as hand-drawn SVG icons on the client (no unicode emoji).

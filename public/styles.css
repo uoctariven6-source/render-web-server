@@ -1,8 +1,10 @@
 /* ==========================================================================
-   수다방 · 실시간 채팅 — 소프트 프리미엄 톤업 (v3.3)
+   수다방 · 실시간 채팅 — 소프트 프리미엄 + 자연스러운 모션 (v3.4)
    - 네온/글로우/글래스 블러 없음. 얇은 헤어라인 보더 + 뉴트럴 면 + 옅은 앰비언트 그림자.
    - 모서리: 6~8px 의 절제된 네모 (모달·팝업 최대 10px, pill/블롭 금지).
    - 라이트(기본) ↔ 다크(html.dark) — 설정 탭에서 전환.
+   - 모션: 화면 전환 슬라이드/페이드·리프트, 말풍선·리액션·배너·모달·피커 등장,
+     버튼 눌림 마이크로 모션. prefers-reduced-motion: reduce 에서는 모두 즉시 처리.
    ========================================================================== */
 :root {
   --font: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
@@ -56,8 +58,9 @@
   --shadow-ambient: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 16px rgba(16, 24, 40, 0.04);
   --shadow-float: 0 1px 2px rgba(16, 24, 40, 0.05), 0 12px 32px rgba(16, 24, 40, 0.09);
 
-  /* 모션 — 160ms 절제된 전환 */
+  /* 모션 — 160ms 절제된 전환 + 등장/화면 전환용 감속 커브 */
   --t: 160ms cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* 모서리 — 둥글둥글 금지: 6~8px, 모달·팝업만 최대 10px */
   --r-xs: 4px;
@@ -176,7 +179,7 @@ select:focus-visible,
   transition: background-color var(--t), border-color var(--t), color var(--t), box-shadow var(--t), transform var(--t);
   -webkit-tap-highlight-color: transparent;
 }
-.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:active:not(:disabled) { transform: scale(0.985); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; box-shadow: var(--shadow-ambient); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
@@ -206,10 +209,10 @@ select:focus-visible,
   font-size: 14px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--t), color var(--t);
+  transition: background-color var(--t), color var(--t), transform var(--t);
 }
 .icon-btn:hover { background: var(--hover); color: var(--ink); }
-.icon-btn:active { background: var(--active); }
+.icon-btn:active { background: var(--active); transform: scale(0.94); }
 .icon-btn.small { width: 28px; height: 28px; }
 
 input[type="text"],
@@ -245,6 +248,28 @@ input[type="color"] { padding: 0; width: 34px; height: 28px; border: 1px solid v
   40%, 60% { transform: translateX(3px); }
 }
 .shake { animation: shake 0.35s ease; }
+
+/* --------------------------------------------------------------------------
+   모션 키프레임 (v3.4) — 화면 전환 · 등장 · 마이크로 인터랙션
+   -------------------------------------------------------------------------- */
+@keyframes view-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes view-enter-mobile { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes chat-slide-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes chat-slide-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes list-slide-in { from { opacity: 0.55; transform: translateX(-16%); } to { opacity: 1; transform: translateX(0); } }
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes reaction-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  55% { opacity: 1; transform: scale(1.14); }
+  78% { transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes banner-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-menu { from { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes pill-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes notify-in { from { opacity: 0; transform: translate(-50%, -14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes lightbox-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field label, .field-label, .field legend { font-size: 12px; font-weight: 600; color: var(--ink-2); }
@@ -329,10 +354,10 @@ fieldset.field { border: none; margin: 0; padding: 0; min-width: 0; }
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--t), color var(--t);
+  transition: background-color var(--t), color var(--t), transform var(--t);
 }
 .rail-item:hover { background: var(--rail-hover); color: var(--rail-ink); }
-.rail-item:active { background: var(--active); }
+.rail-item:active { background: var(--active); transform: scale(0.985); }
 .rail-item.active { background: var(--rail-active-bg); color: var(--accent); }
 html.dark .rail-item.active { color: #c9d5ff; }
 .rail-item-icon { width: 20px; height: 20px; }
@@ -355,9 +380,10 @@ html.dark .rail-item.active { color: #c9d5ff; }
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t), color var(--t);
+  transition: background-color var(--t), border-color var(--t), color var(--t), transform var(--t);
 }
 .rail-auth-btn:hover { background: var(--rail-hover); }
+.rail-auth-btn:active { transform: scale(0.97); }
 .rail-auth-btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .rail-auth-btn.primary:hover { background: var(--accent-fill-hover); }
 .rail-auth-btn.subtle { color: var(--rail-ink-2); }
@@ -384,7 +410,7 @@ html.dark .rail-item.active { color: #c9d5ff; }
   box-shadow: var(--shadow-ambient);
   z-index: 1;
 }
-.panel-tab { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.panel-tab { display: flex; flex-direction: column; flex: 1; min-height: 0; animation: view-enter 200ms var(--ease-out); }
 .panel-head { padding: 18px 16px 12px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0 0 3px; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
 .panel-head p { margin: 0; font-size: 12px; color: var(--ink-3); }
@@ -434,10 +460,10 @@ html.dark .rail-item.active { color: #c9d5ff; }
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t), box-shadow var(--t);
+  transition: background-color var(--t), border-color var(--t), box-shadow var(--t), transform var(--t);
 }
 .room-item:hover { background: var(--hover); }
-.room-item:active { background: var(--active); }
+.room-item:active { background: var(--active); transform: scale(0.985); }
 .room-item.active-room { background: var(--accent-soft); border-color: var(--accent-line); }
 .room-item-avatar {
   display: grid;
@@ -500,6 +526,7 @@ html.dark .rail-item.active { color: #c9d5ff; }
   border-radius: var(--r);
   background: var(--accent-soft);
   font-size: 12px;
+  animation: drop-in 180ms var(--ease-out);
 }
 .created-banner-icon { color: var(--accent); }
 .created-banner-text { flex: 1; min-width: 0; word-break: break-word; }
@@ -555,10 +582,11 @@ html.dark .rail-item.active { color: #c9d5ff; }
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--t), color var(--t);
+  transition: background-color var(--t), color var(--t), transform var(--t);
 }
 .seg-btn + .seg-btn { border-left: 1px solid var(--line-strong); }
 .seg-btn:hover { background: var(--hover); }
+.seg-btn:active { transform: scale(0.985); }
 .seg-btn.active { background: var(--accent-fill); color: #fff; }
 
 /* 알림 설정 */
@@ -631,6 +659,8 @@ html.dark .rail-item.active { color: #c9d5ff; }
   box-shadow: var(--shadow-float);
   overflow: hidden;
 }
+.notify-banner.is-entering { animation: notify-in 220ms var(--ease-out); }
+.notify-banner.is-leaving { pointer-events: none; }
 .notify-banner[hidden] { display: none; }
 .notify-banner-main {
   flex: 1;
@@ -667,9 +697,10 @@ html.dark .rail-item.active { color: #c9d5ff; }
   cursor: pointer;
   font-family: inherit;
   color: var(--ink-2);
-  transition: border-color var(--t), box-shadow var(--t), background-color var(--t);
+  transition: border-color var(--t), box-shadow var(--t), background-color var(--t), transform var(--t);
 }
 .chat-bg-tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow-ambient); }
+.chat-bg-tile:active { transform: scale(0.985); }
 .chat-bg-tile.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
 .chat-bg-swatch { display: block; height: 42px; border-radius: var(--r-sm); border: 1px solid rgba(0, 0, 0, 0.12); background-size: cover; background-position: center; }
 .chat-bg-label { font-size: 10.5px; font-weight: 600; text-align: center; padding-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -780,6 +811,7 @@ html.dark .chat-header { box-shadow: none; }
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);
+  animation: drop-in 180ms var(--ease-out);
 }
 .chat-search-bar input { flex: 1; }
 
@@ -788,6 +820,7 @@ html.dark .chat-header { box-shadow: none; }
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);
   font-size: 12px;
+  animation: drop-in 180ms var(--ease-out);
 }
 .info-desc { margin: 0 0 6px; color: var(--ink-2); }
 .info-desc.empty { color: var(--ink-faint); }
@@ -814,6 +847,7 @@ html.dark .chat-header { box-shadow: none; }
   background: var(--panel-2);
   font-size: 12px;
   color: var(--ink-2);
+  animation: drop-in 180ms var(--ease-out);
 }
 .notice-label {
   flex-shrink: 0;
@@ -834,6 +868,7 @@ html.dark .chat-header { box-shadow: none; }
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 12px;
+  animation: drop-in 180ms var(--ease-out);
 }
 
 /* ---------- 메시지 영역 + 배경화면 ---------- */
@@ -984,6 +1019,7 @@ html.dark .messages-wrap.chat-bg-olive-tint { --bg: #1b1f19; }
   text-align: center;
   word-break: break-word;
 }
+.system-notice.msg-enter { animation: view-enter 200ms var(--ease-out) both; }
 
 .msg-row {
   display: flex;
@@ -992,6 +1028,9 @@ html.dark .messages-wrap.chat-bg-olive-tint { --bg: #1b1f19; }
   max-width: 78%;
   min-width: 0;
 }
+/* 새로 추가되는 말풍선에만 등장 모션 (초기 히스토리 렌더에는 붙지 않음) */
+.msg-row.msg-enter { animation: msg-in 200ms var(--ease-out) both; transform-origin: 50% 100%; }
+.msg-row.mine.msg-enter { transform-origin: 100% 100%; }
 .msg-row.mine { align-self: flex-end; flex-direction: row-reverse; }
 .msg-row.grouped .avatar { visibility: hidden; }
 .msg-row .avatar { width: 30px; height: 30px; flex-shrink: 0; }
@@ -1127,6 +1166,8 @@ html.dark .msg-read.unread { color: #eab35c; }
   cursor: pointer;
   transition: background-color var(--t), border-color var(--t);
 }
+.reaction-badge:active { transform: scale(0.95); }
+.reaction-badge.pop { animation: reaction-pop 300ms var(--ease-out); }
 .reaction-badge:hover { border-color: var(--line-strong); background: var(--hover); }
 .reaction-badge.mine { border-color: var(--accent); background: var(--accent-soft); }
 .reaction-count { font-weight: 700; }
@@ -1172,7 +1213,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   cursor: pointer;
   box-shadow: var(--shadow-ambient);
   transition: background-color var(--t), border-color var(--t);
+  animation: pill-in 200ms var(--ease-out);
 }
+.new-message-pill.is-leaving { pointer-events: none; }
 
 /* ---------- 입력바 ---------- */
 .composer-area { position: relative; border-top: 1px solid var(--line); background: var(--composer-bg); padding: 9px 12px 7px; }
@@ -1229,7 +1272,7 @@ html.dark .msg-read.unread { color: #eab35c; }
   transition: background-color var(--t), transform var(--t);
 }
 .send-btn:hover { background: var(--accent-fill-hover); }
-.send-btn:active { transform: translateY(1px); }
+.send-btn:active { transform: scale(0.96); }
 .send-btn:disabled { opacity: 0.5; }
 .composer-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 0; }
 .composer-meta .muted { font-size: 10.5px; }
@@ -1248,6 +1291,7 @@ html.dark .msg-read.unread { color: #eab35c; }
   background: var(--panel-2);
   box-sizing: border-box;
   overflow: hidden;
+  animation: banner-up 200ms var(--ease-out);
 }
 .composer-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .composer-banner-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--accent); }
@@ -1271,7 +1315,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   box-shadow: var(--shadow-float);
   z-index: 30;
   overflow: hidden;
+  transform-origin: left bottom;
 }
+.emoticon-picker.pop-enter { animation: pop-menu 200ms var(--ease-out); }
 .picker-head { display: flex; align-items: center; gap: 6px; padding: 7px 6px; border-bottom: 1px solid var(--line); }
 .picker-tabs { flex: 1; display: flex; gap: 4px; min-width: 0; }
 .picker-tab {
@@ -1286,8 +1332,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--t), border-color var(--t), color var(--t);
+  transition: background-color var(--t), border-color var(--t), color var(--t), transform var(--t);
 }
+.picker-tab:active { transform: scale(0.97); }
 .picker-tab:hover { background: var(--hover); color: var(--ink); }
 .picker-tab.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .picker-grid {
@@ -1307,9 +1354,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   border-radius: var(--r);
   background: var(--panel-2);
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t);
+  transition: background-color var(--t), border-color var(--t), transform var(--t);
 }
 .picker-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.picker-item:active { transform: scale(0.94); }
 .picker-item .sticker-svg { width: 100%; height: 100%; max-width: 44px; max-height: 44px; }
 .picker-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--line); }
 .picker-hint { font-size: 10.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1329,7 +1377,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   background: var(--panel);
   z-index: 32;
   box-shadow: var(--shadow-float);
+  transform-origin: left bottom;
 }
+.plus-menu.pop-enter { animation: pop-menu 180ms var(--ease-out); }
 .plus-menu-item {
   display: flex;
   align-items: center;
@@ -1346,10 +1396,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--t), color var(--t);
+  transition: background-color var(--t), color var(--t), transform var(--t);
 }
 .plus-menu-item:hover { background: var(--hover); }
-.plus-menu-item:active { background: var(--active); }
+.plus-menu-item:active { background: var(--active); transform: scale(0.985); }
 .plus-menu-item.danger { color: var(--danger); }
 .plus-menu-hint { margin-left: auto; font-size: 10.5px; color: var(--ink-faint); }
 .plus-menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
@@ -1388,7 +1438,7 @@ html.dark .msg-read.unread { color: #eab35c; }
   padding: 16px;
   background: rgba(15, 18, 27, 0.44);
   overflow-y: auto;
-  animation: backdrop-in 160ms ease-out;
+  animation: backdrop-in 180ms ease-out;
 }
 @keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 .modal {
@@ -1402,9 +1452,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   color: var(--ink);
   box-shadow: var(--shadow-float);
   overflow: hidden;
-  animation: modal-in 160ms cubic-bezier(0.2, 0, 0, 1);
+  animation: modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes modal-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
 .modal-small { width: min(380px, 100%); }
 .modal-wide { width: min(720px, 100%); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
@@ -1427,12 +1477,14 @@ html.dark .msg-read.unread { color: #eab35c; }
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: color var(--t), border-color var(--t);
+  transition: color var(--t), border-color var(--t), transform var(--t);
 }
 .auth-tab:hover { color: var(--ink); }
+.auth-tab:active { transform: scale(0.97); }
 .auth-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 .auth-switch { border: none; background: transparent; color: var(--accent); font-family: inherit; font-size: 12px; cursor: pointer; padding: 0; text-align: center; }
 .create-success { align-items: center; text-align: center; }
+.create-success:not([hidden]) { animation: view-enter 220ms var(--ease-out); }
 .success-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r); background: var(--accent-soft); color: var(--accent); }
 .create-success h3 { margin: 0; font-size: 16px; }
 .success-room-name { margin: 0; font-size: 13px; color: var(--ink-2); }
@@ -1460,9 +1512,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
-  transition: border-color var(--t), box-shadow var(--t);
+  transition: border-color var(--t), box-shadow var(--t), transform var(--t);
 }
 .wp-tile:hover { border-color: var(--line-strong); }
+.wp-tile:active { transform: scale(0.985); }
 .wp-tile.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
 .wp-swatch { display: block; height: 40px; border-radius: var(--r-sm); border: 1px solid rgba(0, 0, 0, 0.1); }
 .avatar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
@@ -1476,9 +1529,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   background: var(--input-bg);
   cursor: pointer;
   overflow: hidden;
-  transition: border-color var(--t), box-shadow var(--t);
+  transition: border-color var(--t), box-shadow var(--t), transform var(--t);
 }
 .avatar-tile:hover { border-color: var(--line-strong); }
+.avatar-tile:active { transform: scale(0.94); }
 .avatar-tile.selected { border-color: var(--accent); outline: 1px solid var(--accent); }
 .avatar-tile .avatar { width: 100%; height: 100%; font-size: 16px; }
 .profile-preview-row { display: flex; align-items: center; gap: 12px; }
@@ -1498,7 +1552,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow-float);
+  transform-origin: 100% 0;
 }
+.msg-menu.pop-enter { animation: pop-menu 170ms var(--ease-out); }
 .msg-menu-reactions { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 3px 2px 7px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .reaction-pick {
   display: grid;
@@ -1510,9 +1566,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   border-radius: var(--r);
   background: transparent;
   cursor: pointer;
-  transition: background-color var(--t), border-color var(--t);
+  transition: background-color var(--t), border-color var(--t), transform var(--t);
 }
 .reaction-pick:hover { background: var(--hover); border-color: var(--line); }
+.reaction-pick:active { transform: scale(0.9); }
 .msg-menu-item {
   display: flex;
   align-items: center;
@@ -1527,10 +1584,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--t), color var(--t);
+  transition: background-color var(--t), color var(--t), transform var(--t);
 }
 .msg-menu-item:hover { background: var(--hover); }
-.msg-menu-item:active { background: var(--active); }
+.msg-menu-item:active { background: var(--active); transform: scale(0.985); }
 .msg-menu-item.danger { color: var(--danger); }
 
 /* 라이트박스 */
@@ -1543,8 +1600,9 @@ html.dark .msg-read.unread { color: #eab35c; }
   justify-content: center;
   padding: 40px 16px;
   background: rgba(8, 10, 14, 0.88);
+  animation: backdrop-in 180ms ease-out;
 }
-.lightbox-backdrop img { max-width: 100%; max-height: calc(100dvh - 120px); border-radius: var(--r); }
+.lightbox-backdrop img { max-width: 100%; max-height: calc(100dvh - 120px); border-radius: var(--r); animation: lightbox-in 220ms var(--ease-out); }
 .lightbox-close { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,0.3); border-radius: var(--r); background: transparent; color: #fff; cursor: pointer; }
 .lightbox-download { position: absolute; bottom: 16px; }
 
@@ -1566,9 +1624,10 @@ html.dark .msg-read.unread { color: #eab35c; }
   text-align: center;
   word-break: break-word;
   box-shadow: var(--shadow-float);
-  animation: toast-in 160ms ease-out;
 }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.toast.toast-enter { animation: toast-in 180ms var(--ease-out); }
+.toast.is-leaving { pointer-events: none; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
 
 /* 관리자 */
@@ -1595,11 +1654,18 @@ html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
 /* ==========================================================================
    반응형
    ========================================================================== */
+@media (min-width: 881px) {
+  /* 데스크톱: 탭/방 전환 시 콘텐츠 영역 페이드 + 미세 리프트 */
+  .chat-shell.room-enter { animation: view-enter 220ms var(--ease-out); }
+}
+
 @media (max-width: 1180px) {
   .app-shell { grid-template-columns: 180px minmax(250px, 300px) minmax(0, 1fr); }
 }
 
 @media (max-width: 880px) {
+  /* 모바일: 탭 전환·방 진입/뒤로가기 슬라이드 */
+  .panel-tab { animation-name: view-enter-mobile; }
   .app-shell { display: block; height: var(--app-height, 100dvh); }
   .rail {
     position: fixed;
@@ -1643,9 +1709,13 @@ html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
     border: none;
     display: none;
   }
-  .app-shell.chat-open .chat-pane { display: flex; inset: 0; }
+  .app-shell.chat-open .chat-pane { display: flex; inset: 0; animation: chat-slide-in 260ms var(--ease-out); }
   .app-shell.chat-open .list-panel { display: none; }
   .app-shell.chat-open .rail { display: none; }
+  /* 뒤로가기: 채팅 패널이 오른쪽으로 빠지고 목록이 왼쪽에서 따라 들어옴 */
+  .app-shell.chat-leaving .chat-pane { display: flex; inset: 0; animation: chat-slide-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; }
+  .app-shell.chat-leaving .list-panel { display: flex; animation: list-slide-in 240ms var(--ease-out); }
+  .app-shell.chat-leaving .rail { display: none; }
   .chat-back-btn { display: inline-flex; }
   .chat-header { padding: 6px 8px; padding-top: max(6px, env(safe-area-inset-top)); gap: 6px; min-height: 52px; }
   .chat-room-icon { width: 32px; height: 32px; font-size: 13px; }
@@ -1674,5 +1744,11 @@ html.dark .toast { background: #e9ebf1; color: #161922; border-color: #e9ebf1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; animation-delay: 0ms !important; }
+  .msg-row.msg-enter, .system-notice.msg-enter, .panel-tab, .chat-shell.room-enter,
+  .app-shell.chat-open .chat-pane, .app-shell.chat-leaving .chat-pane, .app-shell.chat-leaving .list-panel,
+  .reaction-badge.pop, .plus-menu.pop-enter, .msg-menu.pop-enter, .emoticon-picker.pop-enter,
+  .notify-banner.is-entering, .toast.toast-enter, .new-message-pill {
+    animation: none !important;
+  }
 }

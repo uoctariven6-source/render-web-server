@@ -6,6 +6,11 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.4.0 — 화면 전환·액션 애니메이션 (자연스러운 앱 모션)**
+  - **화면 전환**: 모바일(≤880px) 채팅 목록 → 채팅방 진입 시 채팅 패널이 오른쪽에서 슬라이드 인(`chat-slide-in`), 뒤로가기 시 오른쪽으로 빠지며 목록이 왼쪽에서 따라 들어옴(`chat-slide-out` + `list-slide-in`, 220ms). 하단 탭(채팅·친구·설정) 전환은 페이드+미세 슬라이드(`view-enter-mobile`). 데스크톱은 탭 전환·방 전환 시 콘텐츠 영역 페이드+미세 리프트(`view-enter`: `translateY(4px) → 0`, 200ms `cubic-bezier(0.22,1,0.36,1)`)
+  - **메시지 액션**: 새로 전송/수신된 말풍선에만 등장 모션(`msg-in`: `translateY(8px) scale(0.985) → 1`, 200ms `cubic-bezier(0.22,1,0.36,1)`, `.msg-enter`). 초기 히스토리 대량 렌더(`renderHistory`)에는 붙이지 않아 산만하지 않음. 공감 리액션 배지는 추가·토글 시 탄성 `pop`(`reaction-pop`). 입력창 위 배너(답장/수정/첨부 프리뷰)는 슬라이드-업+페이드(`banner-up`). 새 메시지 스크롤 필·인앱 알림 배너·토스트는 위·아래에서 부드럽게 진입/퇴장(Web Animations API 퇴장 모션, `prefers-reduced-motion`·미지원 환경에서는 즉시)
+  - **모달·팝업·버튼**: 모달 오버레이 딤 페이드 + 카드 `translateY(8px) scale(0.97) → 1`(`modal-in` 220ms). 더보기(+) 메뉴·메시지(⋯) 메뉴·스티커 피커는 페이드+미세 슬라이드/스케일(`pop-menu`). 채팅 검색바·방 정보·공지·연결 배너는 드롭-인(`drop-in`), 사진 라이트박스는 페이드+스케일(`lightbox-in`). 버튼·아이콘·방 목록·탭·세그먼트·피커 타일 등은 `active` 시 미세 눌림(`scale(0.985)`, 아이콘 `0.94`)
+  - **접근성**: `@media (prefers-reduced-motion: reduce)`에서 모든 등장/전환/퇴장 모션을 즉시 처리(모바일 슬라이드 지연 없음)
 - **v3.3.0 — 소프트 프리미엄 톤업 (부드럽고 고급진 UI)**
   - **절제된 모서리**: `--r-sm: 6px`, `--r: 8px`, `--r-md: 10px`(모달·팝업 최대) — 둥글둥글한 pill/블롭 없이 정돈된 네모 틀 유지
   - **라이트 모드**: `#F7F8FA` 캔버스 · `#FFFFFF` 카드 · `#F1F3F6` 보조면, 묵직한 뉴트럴 텍스트(`#161922` / `#646C7A`), 얇은 헤어라인 보더(`rgba(15, 23, 42, 0.08)`), 절제된 인디고 포인트(`#3B5BDB`)
@@ -78,7 +83,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.3.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.4.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
@@ -204,6 +209,7 @@ NEON_DATABASE_URL='postgresql://...' npm test
 
 ## 버전
 
+- 3.4.0 — 화면 전환·액션 애니메이션: 모바일 방 진입/뒤로가기 좌우 슬라이드와 탭 페이드-슬라이드, 데스크톱 탭/방 전환 페이드-리프트, 새 말풍선 등장(`msg-in`)·리액션 팝·입력창 배너 슬라이드-업·스크롤 필/인앱 알림 배너/토스트 진입·퇴장, 모달·메뉴·피커 등장 모션, 버튼 눌림 마이크로 모션, `prefers-reduced-motion` 대응
 - 3.3.0 — 소프트 프리미엄 톤업: 6~10px 절제 모서리, 뉴트럴 라이트/차콜 다크 팔레트, 인디고 포인트 컬러 `#3B5BDB`, 얇은 헤어라인 보더, 옅은 앰비언트 그림자, 160ms 마이크로 인터랙션
 - 3.2.0 — 모바일 크롬 자동완성 바 억제(textarea 입력창·Enter 전송), 카톡 스타일 실시간 알림(인앱 배너·브라우저 알림·알림음/진동·안 읽은 배지·설정 토글)
 - 3.1.0 — 플랫 네모 앱 스타일(네온·글래스 제거), 설정 내 테마·채팅 배경 6종, 직접 그린 SVG 아이콘/아바타/리액션/스티커, 답장·첨부 테두리 넘침 수정, 정확한 읽음 기준

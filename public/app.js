@@ -481,13 +481,116 @@
     return els.globalNickname.value.trim();
   }
 
+  // -------------------------------------------------------------------------
+  // Motion helpers (v3.4) — 자연스러운 등장·퇴장·화면 전환
+  // jsdom 등 Web Animations API가 없는 환경에서는 퇴장 모션 없이 즉시 처리해
+  // 기존 동작·테스트 타이밍을 그대로 유지한다.
+  // -------------------------------------------------------------------------
+  function prefersReducedMotion() {
+    try {
+      return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isMobileViewport() {
+    try {
+      return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 880px)').matches;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function canAnimateExit() {
+    return typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function' && !prefersReducedMotion();
+  }
+
+  // 같은 등장 클래스를 다시 붙여 CSS 애니메이션을 처음부터 재생
+  function retriggerEnterClass(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  function cancelExitAnimation(el) {
+    if (!el || !el._exitAnim) return;
+    const anim = el._exitAnim;
+    el._exitAnim = null;
+    try { anim.cancel(); } catch (_) {}
+    el.classList.remove('is-leaving');
+  }
+
+  function animateOutAndHide(el, keyframes, options) {
+    if (!el || el.hidden) return;
+    cancelExitAnimation(el);
+    if (!canAnimateExit()) {
+      el.hidden = true;
+      return;
+    }
+    el.classList.add('is-leaving');
+    let anim;
+    try {
+      anim = el.animate(keyframes, Object.assign({ duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }, options));
+    } catch (_) {
+      el.classList.remove('is-leaving');
+      el.hidden = true;
+      return;
+    }
+    const finish = () => {
+      if (el._exitAnim !== anim) return;
+      el._exitAnim = null;
+      el.classList.remove('is-leaving');
+      el.hidden = true;
+    };
+    el._exitAnim = anim;
+    anim.onfinish = finish;
+    anim.oncancel = () => {
+      if (el._exitAnim === anim) {
+        el._exitAnim = null;
+        el.classList.remove('is-leaving');
+      }
+    };
+  }
+
+  function showNewMessagePill() {
+    if (!els.newMessagePill || !els.newMessagePill.hidden) return;
+    cancelExitAnimation(els.newMessagePill);
+    els.newMessagePill.hidden = false;
+  }
+
+  function hideNewMessagePill(instant) {
+    const pill = els.newMessagePill;
+    if (!pill || pill.hidden) return;
+    if (instant) {
+      cancelExitAnimation(pill);
+      pill.hidden = true;
+      return;
+    }
+    animateOutAndHide(pill, [
+      { opacity: 1, transform: 'translate(-50%, 0)' },
+      { opacity: 0, transform: 'translate(-50%, 10px)' }
+    ], { duration: 150 });
+  }
+
   function showToast(text) {
     els.toast.textContent = text;
+    cancelExitAnimation(els.toast);
     els.toast.hidden = false;
+    retriggerEnterClass(els.toast, 'toast-enter');
     window.clearTimeout(state.toastTimer);
     state.toastTimer = window.setTimeout(() => {
-      els.toast.hidden = true;
+      hideToast();
     }, 2200);
+  }
+
+  function hideToast() {
+    if (!els.toast || els.toast.hidden) return;
+    animateOutAndHide(els.toast, [
+      { opacity: 1, transform: 'translate(-50%, 0)' },
+      { opacity: 0, transform: 'translate(-50%, 10px)' }
+    ], { duration: 160 });
   }
 
   async function copyText(text) {
@@ -794,10 +897,12 @@
 
   function showNotifyBanner(payload) {
     if (!els.notifyBanner) return;
+    cancelExitAnimation(els.notifyBanner);
     state.notifyBannerCode = payload.roomCode;
     if (els.notifyBannerRoom) els.notifyBannerRoom.textContent = `[${payload.roomName}]`;
     if (els.notifyBannerBody) els.notifyBannerBody.textContent = `${payload.sender}: ${payload.preview}`;
     els.notifyBanner.hidden = false;
+    retriggerEnterClass(els.notifyBanner, 'is-entering');
     window.clearTimeout(state.notifyBannerTimer);
     state.notifyBannerTimer = window.setTimeout(() => { hideNotifyBanner(); }, 4500);
   }
@@ -805,7 +910,11 @@
   function hideNotifyBanner() {
     window.clearTimeout(state.notifyBannerTimer);
     state.notifyBannerTimer = null;
-    if (els.notifyBanner) els.notifyBanner.hidden = true;
+    if (!els.notifyBanner || els.notifyBanner.hidden) return;
+    animateOutAndHide(els.notifyBanner, [
+      { opacity: 1, transform: 'translate(-50%, 0)' },
+      { opacity: 0, transform: 'translate(-50%, -14px)' }
+    ], { duration: 170 });
   }
 
   function openRoomFromNotification(rawCode) {
@@ -1209,6 +1318,7 @@
     if (!els.plusMenu) return;
     const open = typeof force === 'boolean' ? force : els.plusMenu.hidden;
     els.plusMenu.hidden = !open;
+    if (open) retriggerEnterClass(els.plusMenu, 'pop-enter');
     els.plusBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
@@ -2121,7 +2231,10 @@
     els.chatView.hidden = true;
     els.homeView.hidden = false;
     if (els.chatPlaceholder) els.chatPlaceholder.hidden = false;
-    if (els.app) els.app.classList.remove('chat-open');
+    if (els.app) {
+      els.app.classList.remove('chat-open');
+      els.app.classList.remove('chat-leaving');
+    }
     els.infoPanel.hidden = true;
     els.presencePill.setAttribute('aria-expanded', 'false');
     if (els.chatMenuBtn) els.chatMenuBtn.setAttribute('aria-expanded', 'false');
@@ -2136,10 +2249,13 @@
   }
 
   function showChatView() {
+    state.leaveSeq = (state.leaveSeq || 0) + 1;
+    if (els.app) els.app.classList.remove('chat-leaving');
     els.homeView.hidden = false;
     els.chatView.hidden = false;
     if (els.chatPlaceholder) els.chatPlaceholder.hidden = true;
     if (els.app) els.app.classList.add('chat-open');
+    retriggerEnterClass(els.chatView, 'room-enter');
     toggleChatSearch(false);
     closePlusMenu();
     window.setTimeout(() => {
@@ -2155,7 +2271,7 @@
     state.hasMessages = false;
     state.messages = new Map();
     state.lastSentReadSeq = 0;
-    els.newMessagePill.hidden = true;
+    hideNewMessagePill(true);
   }
 
   function ensureNotEmpty() {
@@ -2378,7 +2494,7 @@
     const nearBottom = isNearBottom();
     ensureNotEmpty();
     const el = document.createElement('div');
-    el.className = 'system-notice';
+    el.className = 'system-notice msg-enter';
     el.textContent = text;
     els.messages.appendChild(el);
     state.lastSenderId = null;
@@ -2387,7 +2503,7 @@
     if (nearBottom || !state.hasMessages) {
       scrollToBottom(false);
     } else {
-      els.newMessagePill.hidden = false;
+      showNewMessagePill();
     }
     return el;
   }
@@ -2573,6 +2689,7 @@
   function updateMessageReactions(messageId, reactions) {
     const msg = state.messages.get(messageId);
     if (!msg) return;
+    const prev = msg.reactions && typeof msg.reactions === 'object' ? msg.reactions : {};
     msg.reactions = reactions && typeof reactions === 'object' ? reactions : {};
     const row = findMessageRow(messageId);
     if (!row) return;
@@ -2585,6 +2702,26 @@
       body.appendChild(box);
     }
     renderReactions(box, msg);
+    // 방금 추가·변경된 공감 배지에만 살짝 튀었다 안착하는 pop 모션
+    const changed = new Set();
+    for (const key of Object.keys(msg.reactions)) {
+      const cur = Array.isArray(msg.reactions[key]) ? msg.reactions[key] : [];
+      const old = Array.isArray(prev[key]) ? prev[key] : [];
+      if (!cur.length) continue;
+      if (cur.length !== old.length || cur.join('|') !== old.join('|') || (!old.length)) changed.add(key);
+    }
+    if (!changed.size) return;
+    for (const badge of box.querySelectorAll('.reaction-badge')) {
+      if (!changed.has(badge.dataset.emoji)) continue;
+      badge.classList.remove('pop');
+      void badge.offsetWidth;
+      badge.classList.add('pop');
+      const clear = () => badge.classList.remove('pop');
+      if (typeof badge.addEventListener === 'function') {
+        badge.addEventListener('animationend', clear, { once: true });
+        window.setTimeout(clear, 500);
+      }
+    }
   }
 
   // Read receipts only count what the server reports in `reads` (room members +
@@ -2675,9 +2812,11 @@
     }
   }
 
-  function appendChatMessage(msg) {
+  function appendChatMessage(msg, opts) {
     if (!msg || !msg.id) return;
     if (state.messages.has(msg.id)) return;
+    // opts.animate === false: 초기 히스토리 대량 렌더에서는 등장 모션을 붙이지 않는다.
+    const animateIn = !(opts && opts.animate === false);
     state.messages.set(msg.id, msg);
     const date = new Date(msg.createdAt || Date.now());
     const mine = Boolean(state.you && msg.senderId === state.you.id);
@@ -2692,7 +2831,7 @@
     appendDateDividerIfNeeded(date);
 
     const row = document.createElement('div');
-    row.className = 'msg-row' + (mine ? ' mine' : '') + (isGrouped ? ' grouped' : '');
+    row.className = 'msg-row' + (mine ? ' mine' : '') + (isGrouped ? ' grouped' : '') + (animateIn ? ' msg-enter' : '');
     row.dataset.senderId = msg.senderId || '';
     row.dataset.messageId = msg.id || '';
     if (msg.senderId) {
@@ -2781,11 +2920,11 @@
 
     updateReadIndicators();
     if (mine || nearBottom) {
-      els.newMessagePill.hidden = true;
+      hideNewMessagePill(true);
       scrollToBottom(false);
       maybeSendRead();
     } else {
-      els.newMessagePill.hidden = false;
+      showNewMessagePill();
     }
   }
 
@@ -2793,7 +2932,8 @@
     clearMessages();
     state.messages = new Map();
     if (Array.isArray(history)) {
-      for (const msg of history) appendChatMessage(msg);
+      // 초기 히스토리는 산만하지 않게 등장 모션 없이 한 번에 그린다.
+      for (const msg of history) appendChatMessage(msg, { animate: false });
     }
     if (!state.hasMessages) {
       showEmptyState(state.room);
@@ -2851,6 +2991,7 @@
       els.pickerSendBtn.disabled = true;
       buildPicker();
       els.emoticonPicker.hidden = false;
+      retriggerEnterClass(els.emoticonPicker, 'pop-enter');
       els.emoticonBtn.setAttribute('aria-expanded', 'true');
     } else {
       els.emoticonPicker.hidden = true;
@@ -3318,19 +3459,35 @@
     updateCharCount();
     closePicker();
     state.pickedEmoticon = null;
-    clearMessages();
     clearEntryErrors();
     els.teamCodeInput.value = '';
-    els.participantsList.textContent = '';
-    els.participantCount.textContent = '1명 접속 중';
-    els.infoPanel.hidden = true;
-    els.presencePill.setAttribute('aria-expanded', 'false');
-    els.connectionBanner.hidden = true;
-    els.noticeBar.hidden = true;
-    els.roomCodeChip.hidden = true;
-    els.leaveModal.hidden = true;
-    applyWallpaper({ kind: 'preset', value: 'white' });
-    showHomeView();
+    const resetChatDom = () => {
+      clearMessages();
+      els.participantsList.textContent = '';
+      els.participantCount.textContent = '1명 접속 중';
+      els.infoPanel.hidden = true;
+      els.presencePill.setAttribute('aria-expanded', 'false');
+      els.connectionBanner.hidden = true;
+      els.noticeBar.hidden = true;
+      els.roomCodeChip.hidden = true;
+      els.leaveModal.hidden = true;
+      applyWallpaper({ kind: 'preset', value: 'white' });
+    };
+    const leaveSeq = (state.leaveSeq = (state.leaveSeq || 0) + 1);
+    const finishLeave = () => {
+      if (state.leaveSeq !== leaveSeq) return; // 그사이 다른 방으로 다시 들어간 경우
+      if (els.app) els.app.classList.remove('chat-leaving');
+      resetChatDom();
+      showHomeView();
+    };
+    // 모바일: 채팅 패널이 오른쪽으로 빠지며 목록으로 돌아가는 슬라이드 전환
+    const slideOut = Boolean(els.app && els.app.classList.contains('chat-open')) && isMobileViewport() && !prefersReducedMotion();
+    if (slideOut) {
+      els.app.classList.add('chat-leaving');
+      window.setTimeout(finishLeave, 220);
+    } else {
+      finishLeave();
+    }
     ensureNotifySocket();
     loadRoomList();
   }
@@ -3502,6 +3659,7 @@
     }
     els.msgMenu.style.left = `${left}px`;
     els.msgMenu.style.top = `${top}px`;
+    retriggerEnterClass(els.msgMenu, 'pop-enter');
   }
 
   function closeMsgMenu() {
@@ -4135,14 +4293,14 @@
   });
 
   els.newMessagePill.addEventListener('click', () => {
-    els.newMessagePill.hidden = true;
+    hideNewMessagePill(true);
     scrollToBottom(true);
     maybeSendRead(true);
   });
 
   els.messages.addEventListener('scroll', () => {
     if (isNearBottom()) {
-      els.newMessagePill.hidden = true;
+      hideNewMessagePill(false);
       maybeSendRead();
     }
   });

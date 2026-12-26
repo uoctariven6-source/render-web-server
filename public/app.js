@@ -499,9 +499,9 @@
     if (!els.listProfileAvatar) return;
     const loggedIn = Boolean(state.account);
     const typed = getNickname();
-    const nick = loggedIn ? accountNickname() : (typed || '손님');
+    const nick = loggedIn ? accountNickname() : (typed || '나');
     fillAvatar(els.listProfileAvatar, state.avatar, nick, loggedIn ? state.account.senderId : 'list-profile');
-    if (els.listProfileName) els.listProfileName.textContent = loggedIn ? nick : (typed ? nick : '닉네임 선택');
+    if (els.listProfileName) els.listProfileName.textContent = loggedIn ? accountNickname() : (typed || '닉네임 선택');
     if (els.listProfileSub) {
       els.listProfileSub.textContent = loggedIn
         ? `@${state.account.username} · 프로필 사진과 닉네임이 계정에 저장돼요`
@@ -1883,7 +1883,6 @@
     if (Array.isArray(history)) {
       for (const msg of history) appendChatMessage(msg);
     }
-    state.lastRenderKey = null;
     if (!state.hasMessages) {
       showEmptyState(state.room);
     } else {

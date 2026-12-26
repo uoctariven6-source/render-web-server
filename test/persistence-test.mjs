@@ -208,7 +208,7 @@ try {
   check('자유채팅 room row가 DB에 생성됨',
     (await sql("SELECT COUNT(*)::int AS n FROM rooms WHERE code = 'free' AND is_free = TRUE"))[0].n === 1);
   check('messages 테이블에 type 컬럼이 있음',
-    (await sql("SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_name = 'messages' AND column_name IN ('id','room_code','sender','avatar','text','type','created_at')"))[0].n === 7);
+    (await sql("SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'messages' AND column_name IN ('id','room_code','sender','avatar','text','type','created_at')"))[0].n === 7);
 
   // 2) 자유채팅 메시지 (프리셋 아바타 + 업로드 PNG 아바타)
   console.log('\n[2) 자유채팅 메시지 전송]');

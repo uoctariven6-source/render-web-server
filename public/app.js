@@ -158,7 +158,55 @@
     adminAccountsList: $('admin-accounts-list'),
     adminAccountsRefresh: $('admin-accounts-refresh'),
 
-    toast: $('toast')
+    toast: $('toast'),
+
+    // redesign: app shell / rail / list / chat extras
+    app: $('app'),
+    chatPane: $('chat-pane'),
+    chatPlaceholder: $('chat-placeholder'),
+    chatRoomIcon: $('chat-room-icon'),
+    chatRoomSubtitle: $('chat-room-subtitle'),
+    darkToggle: $('dark-mode-toggle'),
+    navChat: $('nav-chat'),
+    navFriends: $('nav-friends'),
+    navSettings: $('nav-settings'),
+    panelChat: $('panel-chat'),
+    panelFriends: $('panel-friends'),
+    panelSettings: $('panel-settings'),
+    roomSearch: $('room-search'),
+    listNewRoomBtn: $('list-new-room-btn'),
+    listBannerBtn: $('list-banner-btn'),
+    listProfileCard: $('list-profile-card'),
+    listProfileAvatar: $('list-profile-avatar'),
+    listProfileName: $('list-profile-name'),
+    listProfileSub: $('list-profile-sub'),
+    listProfileBadge: $('list-profile-badge'),
+    freeEnterLabel: $('free-enter-label'),
+    teamJoinLabel: $('team-join-label'),
+    teamCard: $('team-card'),
+    recentRoomsSection: $('recent-rooms-section'),
+    recentRoomsList: $('recent-rooms-list'),
+    recentRoomsEmpty: $('recent-rooms-empty'),
+    friendsList: $('friends-list'),
+    friendsEmpty: $('friends-empty'),
+    settingsAccountStatus: $('settings-account-status'),
+    settingsGuestActions: $('settings-guest-actions'),
+    settingsUserActions: $('settings-user-actions'),
+    settingsLoginBtn: $('settings-login-btn'),
+    settingsRegisterBtn: $('settings-register-btn'),
+    settingsLogoutBtn: $('settings-logout-btn'),
+    settingsAdminBtn: $('settings-admin-btn'),
+    chatSearchBtn: $('chat-search-btn'),
+    chatMenuBtn: $('chat-menu-btn'),
+    chatSearchBar: $('chat-search-bar'),
+    chatSearchInput: $('chat-search-input'),
+    chatSearchClose: $('chat-search-close'),
+    plusBtn: $('plus-btn'),
+    plusMenu: $('plus-menu'),
+    plusProfileBtn: $('plus-profile-btn'),
+    plusInfoBtn: $('plus-info-btn'),
+    plusCodeBtn: $('plus-code-btn'),
+    plusLeaveBtn: $('plus-leave-btn')
   };
 
   // -------------------------------------------------------------------------
@@ -280,7 +328,13 @@
     authMode: 'login', // 'login' | 'register'
     authBusy: false,
     adminTab: 'overview',
-    adminBusy: false
+    adminBusy: false,
+    navTab: 'chat', // 'chat' | 'friends' | 'settings'
+    recentRooms: [], // in-memory only [{ code, name, description, tag, at }] — never persisted
+    knownPeople: new Map(), // id -> { id, nickname, avatar } (people met this session)
+    onlineIds: new Set(),
+    chatSearch: '',
+    dark: false
   };
 
   // -------------------------------------------------------------------------
@@ -385,6 +439,236 @@
   }
 
   // -------------------------------------------------------------------------
+  // Theme (라이트 글래스 ↔ 다크 글래스) — saved in localStorage
+  // -------------------------------------------------------------------------
+  const THEME_KEY = 'sudabang-theme';
+
+  function applyDarkMode(dark, persist) {
+    state.dark = Boolean(dark);
+    document.documentElement.classList.toggle('dark', state.dark);
+    if (els.darkToggle) {
+      els.darkToggle.setAttribute('aria-checked', state.dark ? 'true' : 'false');
+      els.darkToggle.title = state.dark ? '라이트 모드로 전환' : '다크 모드로 전환';
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', state.dark ? '#0d0f2c' : '#3b3a86');
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, state.dark ? 'dark' : 'light'); } catch (_) {}
+    }
+  }
+
+  function initTheme() {
+    let dark = false;
+    try { dark = localStorage.getItem(THEME_KEY) === 'dark'; } catch (_) {}
+    applyDarkMode(dark, false);
+  }
+
+  // -------------------------------------------------------------------------
+  // Left rail tabs (채팅 / 친구 / 설정)
+  // -------------------------------------------------------------------------
+  function switchNavTab(tab) {
+    const next = tab === 'friends' || tab === 'settings' ? tab : 'chat';
+    state.navTab = next;
+    const panels = { chat: els.panelChat, friends: els.panelFriends, settings: els.panelSettings };
+    const buttons = { chat: els.navChat, friends: els.navFriends, settings: els.navSettings };
+    Object.keys(panels).forEach((key) => {
+      if (panels[key]) panels[key].hidden = key !== next;
+      if (buttons[key]) {
+        buttons[key].classList.toggle('active', key === next);
+        if (key === next) buttons[key].setAttribute('aria-current', 'page');
+        else buttons[key].removeAttribute('aria-current');
+      }
+    });
+    if (next === 'friends') renderFriends();
+    if (next === 'settings') refreshProfileCard();
+  }
+
+  // -------------------------------------------------------------------------
+  // List panel: search, profile card, recent team rooms, friends
+  // -------------------------------------------------------------------------
+  function applyRoomSearch() {
+    const q = (els.roomSearch ? els.roomSearch.value : '').trim().toLowerCase();
+    const items = document.querySelectorAll('#panel-chat .list-filter-item');
+    for (const item of items) {
+      const hay = (item.dataset.search || item.textContent || '').toLowerCase();
+      item.hidden = Boolean(q) && !hay.includes(q);
+    }
+  }
+
+  function refreshProfileCard() {
+    if (!els.listProfileAvatar) return;
+    const loggedIn = Boolean(state.account);
+    const typed = getNickname();
+    const nick = loggedIn ? accountNickname() : (typed || '손님');
+    fillAvatar(els.listProfileAvatar, state.avatar, nick, loggedIn ? state.account.senderId : 'list-profile');
+    if (els.listProfileName) els.listProfileName.textContent = loggedIn ? nick : (typed ? nick : '닉네임 선택');
+    if (els.listProfileSub) {
+      els.listProfileSub.textContent = loggedIn
+        ? `@${state.account.username} · 프로필 사진과 닉네임이 계정에 저장돼요`
+        : (typed ? '설정에서 프로필 사진을 바꿀 수 있어요' : '예: 수다왕 · 비워 두면 자동으로 정해져요');
+    }
+    if (els.listProfileBadge) els.listProfileBadge.textContent = loggedIn ? '로그인됨' : '설정';
+  }
+
+  function rememberRoom(room) {
+    if (!room || room.isFree || !room.code) return;
+    // Kept in memory only — never written to localStorage/sessionStorage, and the
+    // code is not shown in the list so re-entering still needs the 6-char code.
+    const entry = {
+      code: room.code,
+      name: room.name || '팀 채팅방',
+      description: room.description || '',
+      tag: room.tag || '',
+      at: Date.now()
+    };
+    state.recentRooms = [entry, ...state.recentRooms.filter((r) => r.code !== entry.code)].slice(0, 8);
+    renderRecentRooms();
+  }
+
+  function renderRecentRooms() {
+    if (!els.recentRoomsList) return;
+    els.recentRoomsList.textContent = '';
+    const rooms = state.recentRooms;
+    if (els.recentRoomsEmpty) els.recentRoomsEmpty.hidden = rooms.length > 0;
+    const iconClasses = ['violet', 'sky', 'mint', 'rose', 'amber', 'coral'];
+    rooms.forEach((room, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'list-card recent-card list-filter-item';
+      btn.dataset.search = `${room.name} ${room.description} ${room.tag} 팀 채팅방`.toLowerCase();
+      const isCurrent = Boolean(state.room && state.room.code === room.code);
+      if (isCurrent) btn.classList.add('active-room');
+      const icon = document.createElement('span');
+      icon.className = `list-icon ${iconClasses[idx % iconClasses.length]}`;
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = initialOf(room.name);
+      const text = document.createElement('span');
+      text.className = 'list-card-text';
+      const title = document.createElement('strong');
+      title.textContent = room.name;
+      const sub = document.createElement('span');
+      sub.className = 'list-card-sub';
+      sub.textContent = isCurrent ? '지금 대화 중이에요' : (room.description || '팀 채팅방 · 코드로 입장');
+      text.appendChild(title);
+      text.appendChild(sub);
+      const meta = document.createElement('span');
+      meta.className = 'list-card-meta';
+      const badge = document.createElement('span');
+      badge.className = 'list-badge';
+      badge.textContent = isCurrent ? '대화 중' : '코드로 입장';
+      meta.appendChild(badge);
+      btn.appendChild(icon);
+      btn.appendChild(text);
+      btn.appendChild(meta);
+      btn.addEventListener('click', () => {
+        if (isCurrent && !els.chatView.hidden) return;
+        switchNavTab('chat');
+        showToast(`‘${room.name}’ 방은 팀 코드를 다시 입력해야 들어갈 수 있어요.`);
+        if (els.teamCard && typeof els.teamCard.scrollIntoView === 'function') {
+          els.teamCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+        window.setTimeout(() => { try { els.teamCodeInput.focus(); } catch (_) {} }, 120);
+      });
+      els.recentRoomsList.appendChild(btn);
+    });
+    applyRoomSearch();
+  }
+
+  function rememberPeople(list) {
+    if (!Array.isArray(list)) return false;
+    let changed = false;
+    for (const p of list) {
+      if (!p || !p.id) continue;
+      const prev = state.knownPeople.get(p.id);
+      const nextAvatar = p.avatar || null;
+      if (!prev || prev.nickname !== p.nickname || JSON.stringify(prev.avatar || null) !== JSON.stringify(nextAvatar)) {
+        state.knownPeople.set(p.id, { id: p.id, nickname: p.nickname || '익명', avatar: nextAvatar });
+        changed = true;
+      }
+    }
+    if (changed && state.navTab === 'friends') renderFriends();
+    return changed;
+  }
+
+  function renderFriends() {
+    if (!els.friendsList) return;
+    els.friendsList.textContent = '';
+    const people = Array.from(state.knownPeople.values());
+    if (els.friendsEmpty) els.friendsEmpty.hidden = people.length > 0;
+    for (const person of people) {
+      const li = document.createElement('li');
+      li.className = 'friend-item';
+      const av = document.createElement('span');
+      av.className = 'avatar';
+      fillAvatar(av, person.avatar, person.nickname, person.id);
+      const info = document.createElement('span');
+      info.className = 'friend-info';
+      const name = document.createElement('span');
+      name.className = 'friend-name';
+      const isMe = state.you && person.id === state.you.id;
+      name.textContent = isMe ? `${person.nickname} (나)` : person.nickname;
+      const status = document.createElement('span');
+      status.className = 'friend-status';
+      status.textContent = state.onlineIds.has(person.id) ? '지금 같은 방에 있어요' : '함께 대화했던 사람';
+      info.appendChild(name);
+      info.appendChild(status);
+      li.appendChild(av);
+      li.appendChild(info);
+      if (state.onlineIds.has(person.id)) {
+        const dot = document.createElement('span');
+        dot.className = 'friend-online';
+        dot.title = '접속 중';
+        li.appendChild(dot);
+      }
+      els.friendsList.appendChild(li);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Chat header helpers: info panel, in-room search, plus menu
+  // -------------------------------------------------------------------------
+  function toggleInfoPanel(force) {
+    const open = typeof force === 'boolean' ? force : els.infoPanel.hidden;
+    els.infoPanel.hidden = !open;
+    els.presencePill.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (els.chatMenuBtn) els.chatMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function applyChatSearch() {
+    const q = (els.chatSearchInput ? els.chatSearchInput.value : '').trim().toLowerCase();
+    state.chatSearch = q;
+    const rows = els.messages.querySelectorAll('.msg-row');
+    for (const row of rows) {
+      row.hidden = Boolean(q) && !(row.textContent || '').toLowerCase().includes(q);
+    }
+  }
+
+  function toggleChatSearch(force) {
+    if (!els.chatSearchBar) return;
+    const open = typeof force === 'boolean' ? force : els.chatSearchBar.hidden;
+    els.chatSearchBar.hidden = !open;
+    if (open) {
+      window.setTimeout(() => { try { els.chatSearchInput.focus(); } catch (_) {} }, 30);
+    } else {
+      els.chatSearchInput.value = '';
+      applyChatSearch();
+    }
+  }
+
+  function closePlusMenu() {
+    if (!els.plusMenu || els.plusMenu.hidden) return;
+    els.plusMenu.hidden = true;
+    els.plusBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function togglePlusMenu(force) {
+    if (!els.plusMenu) return;
+    const open = typeof force === 'boolean' ? force : els.plusMenu.hidden;
+    els.plusMenu.hidden = !open;
+    els.plusBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  // -------------------------------------------------------------------------
   // Avatars
   // -------------------------------------------------------------------------
   function fillAvatar(node, avatar, name, seed) {
@@ -437,6 +721,7 @@
     fillAvatar(els.chatAvatarPreview, state.avatar, nick || '나', state.you ? state.you.id : 'me');
     fillAvatar(els.headerAvatar, state.avatar, state.account ? accountNickname() : '', state.account ? state.account.senderId : 'header-avatar');
     if (!els.profileModal.hidden) updateProfilePreview();
+    refreshProfileCard();
   }
 
   // -------------------------------------------------------------------------
@@ -474,6 +759,16 @@
       els.profileAccountNote.textContent = '로그인하면 닉네임과 프로필 사진이 계정에 저장되고, 다른 기기에서도 이어서 쓸 수 있어요.';
       els.profileAccountNote.classList.remove('logged-in');
     }
+    if (els.settingsAccountStatus) {
+      els.settingsAccountStatus.textContent = loggedIn
+        ? (admin
+          ? `관리자 계정 @${account.username}(으)로 로그인됨 · 관리자 모드가 활성화되어 있어요`
+          : `@${account.username} 계정으로 로그인됨 · 닉네임과 프로필 사진이 계정에 저장돼요`)
+        : '로그인하지 않았어요. 로그인하면 닉네임·프로필 사진과 대화 내역이 계정에 이어져요.';
+    }
+    if (els.settingsGuestActions) els.settingsGuestActions.hidden = loggedIn;
+    if (els.settingsUserActions) els.settingsUserActions.hidden = !loggedIn;
+    if (els.settingsAdminBtn) els.settingsAdminBtn.hidden = !admin;
     fillAvatar(els.headerAvatar, state.avatar, loggedIn ? accountNickname() : '', loggedIn ? account.senderId : 'header-avatar');
   }
 
@@ -1268,23 +1563,34 @@
     els.freeEnterBtn.disabled = state.joining;
     els.teamJoinBtn.disabled = state.joining;
     els.successEnterBtn.disabled = state.joining;
-    els.freeEnterBtn.textContent = state.joining && source === 'free' ? '연결 중…' : '자유채팅 입장';
-    els.teamJoinBtn.textContent = state.joining && source === 'team' ? '입장하는 중…' : '팀 채팅 입장';
+    if (els.freeEnterLabel) els.freeEnterLabel.textContent = state.joining && source === 'free' ? '연결 중…' : '자유채팅 입장';
+    if (els.teamJoinLabel) els.teamJoinLabel.textContent = state.joining && source === 'team' ? '입장하는 중…' : '팀 채팅 입장';
   }
 
   function showHomeView() {
     els.chatView.hidden = true;
     els.homeView.hidden = false;
+    if (els.chatPlaceholder) els.chatPlaceholder.hidden = false;
+    if (els.app) els.app.classList.remove('chat-open');
     els.infoPanel.hidden = true;
     els.presencePill.setAttribute('aria-expanded', 'false');
+    if (els.chatMenuBtn) els.chatMenuBtn.setAttribute('aria-expanded', 'false');
+    closePlusMenu();
     els.connectionBanner.hidden = true;
     document.title = '수다방 · 실시간 채팅';
     refreshOwnAvatar();
+    refreshProfileCard();
+    renderRecentRooms();
+    renderFriends();
   }
 
   function showChatView() {
-    els.homeView.hidden = true;
+    els.homeView.hidden = false;
     els.chatView.hidden = false;
+    if (els.chatPlaceholder) els.chatPlaceholder.hidden = true;
+    if (els.app) els.app.classList.add('chat-open');
+    toggleChatSearch(false);
+    closePlusMenu();
     window.setTimeout(() => {
       try { els.messageInput.focus(); } catch (_) {}
     }, 30);
@@ -1361,6 +1667,14 @@
     els.chatRoomTitle.textContent = r.name;
     document.title = `${r.name} · 수다방`;
 
+    if (els.chatRoomIcon) {
+      els.chatRoomIcon.textContent = r.isFree ? '💬' : initialOf(r.name);
+      els.chatRoomIcon.classList.toggle('free', Boolean(r.isFree));
+    }
+    if (els.chatRoomSubtitle) {
+      els.chatRoomSubtitle.textContent = r.notice || r.description || (r.isFree ? '누구나 자유롭게 이야기하는 공간이에요' : '팀 채팅방');
+    }
+
     if (r.tag) {
       els.chatRoomTag.textContent = r.tag;
       els.chatRoomTag.hidden = false;
@@ -1420,6 +1734,9 @@
     els.participantCount.textContent = max > 0 ? `${count} / ${max}명 접속 중` : `${count}명 접속 중`;
 
     const list = Array.isArray(payload.participants) ? payload.participants : [];
+    state.onlineIds = new Set(list.map((p) => p && p.id).filter(Boolean));
+    rememberPeople(list);
+    if (state.navTab === 'friends') renderFriends();
     els.participantsList.textContent = '';
     for (const p of list) {
       const li = document.createElement('li');
@@ -1500,6 +1817,9 @@
     row.className = 'msg-row' + (mine ? ' mine' : '') + (isGrouped ? ' grouped' : '');
     row.dataset.senderId = msg.senderId || '';
     row.dataset.messageId = msg.id || '';
+    if (msg.senderId) {
+      rememberPeople([{ id: msg.senderId, nickname: msg.nickname, avatar: msg.avatar || null }]);
+    }
 
     if (!mine) {
       const avatar = document.createElement('span');
@@ -1569,6 +1889,7 @@
     } else {
       scrollToBottom(false);
     }
+    applyChatSearch();
   }
 
   // -------------------------------------------------------------------------
@@ -1762,6 +2083,7 @@
           state.room = msg.room || null;
           state.createdRoom = null;
           hideCreatedBanner();
+          rememberRoom(msg.room);
           if (state.you) state.you.avatar = state.avatar;
           if (msg.you && msg.you.account) {
             state.account = msg.you.account;
@@ -1853,6 +2175,10 @@
               els.noticeText.textContent = '';
               els.noticeBar.hidden = true;
             }
+            if (els.chatRoomSubtitle) {
+              els.chatRoomSubtitle.textContent = msg.room.notice || state.room.description || (state.room.isFree ? '누구나 자유롭게 이야기하는 공간이에요' : '팀 채팅방');
+            }
+            renderRecentRooms();
           }
           break;
         }
@@ -2087,6 +2413,7 @@
 
   function showCreateSuccess(room) {
     hideCreatedBanner();
+    rememberRoom(room);
     els.successRoomName.textContent = room.name;
     els.successCode.textContent = room.code;
     els.copyCodeBtn.textContent = '코드 복사';
@@ -2111,7 +2438,8 @@
   // Event wiring
   // -------------------------------------------------------------------------
   els.globalNickname.addEventListener('input', () => {
-    if (els.chatView.hidden) refreshOwnAvatar();
+    refreshOwnAvatar();
+    refreshProfileCard();
   });
 
   els.homeAvatarBtn.addEventListener('click', openProfileModal);
@@ -2327,11 +2655,53 @@
   els.adminFreeNoticeSave.addEventListener('click', adminSaveFreeNotice);
   els.adminFreeClear.addEventListener('click', adminClearFree);
 
-  els.presencePill.addEventListener('click', () => {
-    const open = els.infoPanel.hidden;
-    els.infoPanel.hidden = !open;
-    els.presencePill.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
+  els.presencePill.addEventListener('click', () => toggleInfoPanel());
+
+  // Redesign wiring: dark mode, rail tabs, list search, chat header tools
+  if (els.darkToggle) {
+    els.darkToggle.addEventListener('click', () => {
+      applyDarkMode(!state.dark, true);
+      showToast(state.dark ? '다크 모드로 바꿨어요 🌙' : '라이트 모드로 바꿨어요 ☀️');
+    });
+  }
+  if (els.navChat) els.navChat.addEventListener('click', () => switchNavTab('chat'));
+  if (els.navFriends) els.navFriends.addEventListener('click', () => switchNavTab('friends'));
+  if (els.navSettings) els.navSettings.addEventListener('click', () => switchNavTab('settings'));
+  if (els.roomSearch) els.roomSearch.addEventListener('input', applyRoomSearch);
+  if (els.listNewRoomBtn) els.listNewRoomBtn.addEventListener('click', openCreateModal);
+  if (els.listProfileCard) els.listProfileCard.addEventListener('click', () => switchNavTab('settings'));
+  if (els.listBannerBtn) {
+    els.listBannerBtn.addEventListener('click', () => {
+      switchNavTab('chat');
+      if (els.roomSearch) {
+        els.roomSearch.value = '';
+        applyRoomSearch();
+        try { els.roomSearch.focus(); } catch (_) {}
+      }
+    });
+  }
+  if (els.settingsLoginBtn) els.settingsLoginBtn.addEventListener('click', () => openAuthModal('login'));
+  if (els.settingsRegisterBtn) els.settingsRegisterBtn.addEventListener('click', () => openAuthModal('register'));
+  if (els.settingsLogoutBtn) els.settingsLogoutBtn.addEventListener('click', logoutAccount);
+  if (els.settingsAdminBtn) els.settingsAdminBtn.addEventListener('click', openAdminModal);
+
+  if (els.chatMenuBtn) els.chatMenuBtn.addEventListener('click', () => toggleInfoPanel());
+  if (els.chatSearchBtn) els.chatSearchBtn.addEventListener('click', () => toggleChatSearch());
+  if (els.chatSearchClose) els.chatSearchClose.addEventListener('click', () => toggleChatSearch(false));
+  if (els.chatSearchInput) els.chatSearchInput.addEventListener('input', applyChatSearch);
+  if (els.plusBtn) els.plusBtn.addEventListener('click', (event) => { event.stopPropagation(); closePicker(); togglePlusMenu(); });
+  if (els.plusProfileBtn) els.plusProfileBtn.addEventListener('click', () => { closePlusMenu(); openProfileModal(); });
+  if (els.plusInfoBtn) els.plusInfoBtn.addEventListener('click', () => { closePlusMenu(); toggleInfoPanel(true); });
+  if (els.plusCodeBtn) {
+    els.plusCodeBtn.addEventListener('click', async () => {
+      closePlusMenu();
+      const code = state.room && state.room.code ? state.room.code : '';
+      if (!code) { showToast('자유채팅에는 팀 코드가 없어요.'); return; }
+      const ok = await copyText(code);
+      showToast(ok ? '팀 코드를 복사했어요.' : '복사하지 못했어요.');
+    });
+  }
+  if (els.plusLeaveBtn) els.plusLeaveBtn.addEventListener('click', () => { closePlusMenu(); requestLeave(); });
 
   els.roomCodeChip.addEventListener('click', async () => {
     const code = els.roomCodeChip.textContent;
@@ -2350,6 +2720,10 @@
   });
 
   document.addEventListener('click', (event) => {
+    if (els.plusMenu && !els.plusMenu.hidden) {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      if (!path.includes(els.plusMenu) && !path.includes(els.plusBtn)) closePlusMenu();
+    }
     if (els.emoticonPicker.hidden) return;
     // composedPath() keeps the original path even if a click handler rebuilt part of the picker.
     const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
@@ -2381,7 +2755,9 @@
     }
     if (!els.emoticonPicker.hidden) {
       closePicker();
+      return;
     }
+    if (els.plusMenu && !els.plusMenu.hidden) closePlusMenu();
   });
 
   window.addEventListener('beforeunload', () => {
@@ -2393,6 +2769,11 @@
   });
 
   // Initial state
+  initTheme();
+  switchNavTab('chat');
+  refreshProfileCard();
+  renderRecentRooms();
+  renderFriends();
   showHomeView();
   updateCharCount();
   loadMe();

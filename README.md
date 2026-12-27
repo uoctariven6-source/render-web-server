@@ -6,6 +6,12 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.7.0 — 업데이트에도 로그인·데이터 유지 (슬라이딩 세션 · 로그인 상태 유지 · 토큰 복원 · 콜드 스타트 재시도)**
+  - **슬라이딩 세션**: 인증 요청(`/api/auth/me`·계정/친구/구름/관리자 API·WebSocket) 시 세션 만료까지 29일 미만이 남았으면 `sessions.expires_at`을 현재 시각 + 30일로 연장하고 `sudabang_sid` 쿠키(Max-Age 30일)도 함께 갱신합니다. 29일 이상 남았으면 아무것도 바꾸지 않습니다.
+  - **로그인 상태 유지 체크박스**: 로그인·회원가입 모달에 기본 체크 ON인 `로그인 상태 유지` 체크박스 추가. ON이면 30일 지속 쿠키 + 세션 토큰을 응답으로 받아 `localStorage`(`sudabang-session-token`)에도 보관하고, OFF면 `Max-Age` 없는 브라우저 세션 쿠키만 발급해 브라우저를 닫으면 로그아웃됩니다.
+  - **쿠키 유실 후 토큰 복원**: 모바일 브라우저·PWA·웹뷰에서 쿠키가 사라져도 모든 `/api/*` 요청과 `/api/auth/me`가 `Authorization: Bearer <token>`(또는 `X-Session-Token`) 헤더로 세션을 복원하고, 서버는 `Set-Cookie`를 다시 내려줘 이어지는 WebSocket 연결까지 계정 상태로 인증합니다. 복원 직후 게스트로 열려 있던 방·구름·알림 소켓은 계정 상태로 다시 연결됩니다. 명시적 로그아웃 시 서버 세션과 저장 토큰을 즉시 삭제합니다.
+  - **Render 무료 콜드 스타트 재시도**: `/api/auth/me`가 502/503/504/네트워크 오류로 실패하면 바로 게스트로 포기하지 않고 짧게 간격을 늘려가며 재시도(총 약 1분)해 로그인 상태를 복원하고, 탭으로 돌아오거나 온라인이 되면 한 번 더 시도합니다.
+  - **데이터 보존 정책**: `DEPLOY_POLICY.md` — 업데이트·재배포 시 프로덕션 DB 테이블을 절대 초기화/삭제하지 않으며, 테스트는 격리 스키마(`npm test`), 스키마 변경은 무손실(`IF NOT EXISTS`)로만 작성합니다.
 - **v3.6.0 — PWA · 웹 푸시(VAPID) 상단 알림**
   - **홈 화면 앱(PWA)**: `public/manifest.webmanifest` (`name`/`short_name` `수다방`, `display: standalone`, `start_url: /`, `theme_color: #3B5BDB`, `background_color: #F7F8FA`, 192×192 · 512×512 PNG + maskable + SVG 아이콘), `public/icons/*` (직접 그린 말풍선 아이콘 — 192/512/maskable-512/apple-touch-180/badge-72), `index.html`에 manifest 링크 · `theme-color` · Apple/Android 메타 태그. Chrome·Safari에서 홈 화면에 설치해 네이티브 앱처럼 실행됩니다.
   - **서비스 워커** (`public/sw.js`): `install` → `skipWaiting`, `activate` → `clients.claim()`, `push` 이벤트에서 `showNotification(title, { body, icon, badge, tag, renotify: true, vibrate, data: { roomId, url } })`, `notificationclick` 시 열린 같은 출처 탭에 `sudabang-open-room` 메시지를 보내 포커스 + 해당 방으로 바로 이동(없으면 `/?room=...` 새 창), installable 조건을 위한 경량 `fetch` 리스너. `/sw.js`는 `Cache-Control: no-cache` · `Service-Worker-Allowed: /`로 제공.
@@ -60,7 +66,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - **비밀번호 없음** — 예전 `1234` 비밀번호 잠금은 제거되었습니다.
 - **계정 (아이디·비밀번호)**
   - 회원가입: 아이디(영문·숫자·밑줄 `_` 3~20자, 대문자는 소문자로 자동 변환)와 비밀번호(4~100자), 닉네임(선택)
-  - 로그인/로그아웃: `HttpOnly` 세션 쿠키(30일). 세션 토큰은 SHA-256 해시로 `sessions` 테이블에 저장
+  - 로그인/로그아웃: `HttpOnly` 세션 쿠키 `sudabang_sid`(Max-Age 30일, 슬라이딩 연장 — 만료 29일 미만 시 현재+30일로 연장). 세션 토큰은 SHA-256 해시로 `sessions` 테이블에 저장. 로그인·회원가입 모달의 `로그인 상태 유지`(기본 ON)를 켜면 토큰을 `localStorage`에도 보관해 쿠키가 유실돼도 `Authorization: Bearer` 헤더로 복원하고, 끄면 브라우저 세션 쿠키만 발급합니다. 자세한 내용은 `DEPLOY_POLICY.md` 참고
   - 비밀번호는 Node.js 내장 `crypto.scryptSync` + 계정별 랜덤 salt로 해시하고 `crypto.timingSafeEqual`로 검증 (해시는 어떤 응답에도 포함하지 않음)
   - 로그인한 계정의 **닉네임과 프로필 사진(avatar)** 은 `accounts` 테이블에 저장되어, 로그아웃 후나 다른 기기에서 같은 아이디·비밀번호로 다시 로그인해도 그대로 복원
   - 채팅 메시지의 `sender_id`가 `acct:<username>`로 연결되어 다시 로그인해도 기존 대화 내역에서 본인 메시지가 ‘내 메시지’로 표시됨
@@ -95,13 +101,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.5.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.7.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
-  - `POST /api/auth/register` — body: `{ username, password, nickname? }` → `201 { ok: true, account }` (`400 invalid_username|invalid_password`, `409 username_taken`)
-  - `POST /api/auth/login` — body: `{ username, password }` → `200 { ok: true, account }` + 세션 쿠키 (`401 user_not_found|wrong_password`, `403 account_banned`)
-  - `POST /api/auth/logout` — 세션 삭제 + 쿠키 만료 → `200 { ok: true }`
-  - `GET /api/auth/me` — 세션 쿠키로 현재 계정 조회 → `{ ok: true, account: { username, senderId, nickname, avatar, role, ... } | null }`
+  - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
+  - `POST /api/auth/login` — body: `{ username, password, remember? }` (remember 기본 true) → `200 { ok: true, account, remember, token }` + 세션 쿠키 (`401 user_not_found|wrong_password`, `403 account_banned`). remember=false면 `Max-Age` 없는 세션 쿠키 + `token: null`
+  - `POST /api/auth/logout` — 쿠키와 `Authorization: Bearer` 토큰의 세션을 모두 삭제 + 쿠키 만료 → `200 { ok: true }`
+  - `GET /api/auth/me` — 세션 쿠키 또는 `Authorization: Bearer <token>` / `X-Session-Token` 헤더로 현재 계정 조회 → `{ ok: true, account: { username, senderId, nickname, avatar, role, ... } | null, remember?, sessionSource? }`. 만료 29일 미만이면 만료 연장 + `Set-Cookie` 갱신, 헤더로 복원된 경우에도 `Set-Cookie`를 다시 내려 WebSocket 인증을 이어 줍니다. 모든 `/api/*` 인증 API가 같은 헤더 복원을 지원합니다
   - `PATCH /api/auth/profile` — 로그인 필요, body: `{ nickname?, avatar? }` → `200 { ok: true, account }` (닉네임·프로필 사진을 DB 계정에 저장)
   - `account`에는 절대 `password_hash`가 포함되지 않습니다.
 - **관리자 API** (모두 `role === 'admin'` 필요 — 미로그인 `401`, 일반 계정 `403 admin_required`)
@@ -185,7 +191,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - **account_rooms** — `username`(→ accounts.username, ON DELETE CASCADE), `room_code`(→ rooms.code, ON DELETE CASCADE), `joined_at` — 로그인 계정이 참여 중인 팀 채팅방
 - **room_reads** — `room_code`(→ rooms.code, ON DELETE CASCADE), `user_id`, `last_read_seq`, `updated_at` — 방별 읽음 위치
 - **accounts** — `id`(PK), `username`(UNIQUE, 소문자 정규화), `password_hash`(scrypt: `scrypt$<salt hex>$<hash hex>`), `nickname`, `avatar`(JSONB), `role`(`user` | `admin`), `is_banned`(기본 FALSE), `created_at`, `updated_at`
-- **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일)
+- **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일, 슬라이딩 연장), `remember`(v3.7, BOOLEAN 기본 TRUE — 로그인 상태 유지 여부, 쿠키 Max-Age·슬라이딩 갱신 방식 결정)
+- 데이터 보존·배포 원칙은 [`DEPLOY_POLICY.md`](./DEPLOY_POLICY.md) — 업데이트/재배포 시 프로덕션 DB(`accounts`, `sessions`, `rooms`, `messages`, `account_rooms`, `room_reads`, `friends`, `cloud_avatars`, `push_subscriptions`, `attachments`)를 절대 초기화·삭제하지 않습니다.
 - **cloud_avatars** (v3.5) — `username`(PK, → accounts.username, ON DELETE CASCADE), `avatar`(JSONB: 구름 아바타 구성), `updated_at`
 - **friends** (v3.5) — `username`(→ accounts.username, ON DELETE CASCADE), `friend_id`(친구 사용자 id: `acct:<username>` 또는 게스트 소켓 id), `nickname`, `cloud_avatar`(JSONB), `created_at`, PK(`username`, `friend_id`). 게스트의 친구 목록은 브라우저 `localStorage`(`sudabang-friends`)에 저장됩니다.
 - **push_subscriptions** (v3.6) — `endpoint`(PK, HTTPS 푸시 서비스 주소), `p256dh`, `auth`(웹 푸시 암호화 키), `account_id`(로그인 계정 `acct:<username>`, 게스트는 NULL), `guest_id`(브라우저 익명 id), `rooms_json`(JSONB 구독 중인 방 코드 배열 — 자유채팅 `free` 포함), `muted`(알림 끔 여부), `updated_at`
@@ -242,7 +249,7 @@ node cloud-verify.mjs
 `test/run-isolated.mjs`는 연결 문자열의 `options=-c search_path=<임시 스키마>`를 붙여 테스트와 테스트가 띄우는 서버를 모두 임시 스키마에 연결하고, 전후 `public` 스키마 스냅샷이 같은지도 확인합니다.
 
 `test/persistence-test.mjs`는 실제 서버를 로컬에서 DATABASE_URL과 함께 띄워 자유채팅·팀 채팅·모든 방 설정을 저장하고, 서버를 재시작한 뒤 방·설정·히스토리가 그대로 복원되는지 확인한 다음 테스트 데이터를 정리합니다.
-`test/account-test.mjs`는 회원가입 → 프로필 저장 → 메시지 전송 → 로그아웃 → 같은 아이디·비밀번호로 재로그인 → 닉네임/프로필/메시지 소유권(`acct:<username>`) 복원 → 서버 재시작 후 세션 유지까지 확인하고, 관리자 부트스트랩·관리자 API(메시지 삭제·자유채팅 초기화·공지·팀 방 초기화/닫기·계정 차단/해제)와 일반 계정의 403 차단을 검증한 뒤 테스트 계정/방/메시지를 정리합니다. (5432 포트가 막힌 샌드박스에서는 `test/neon-pg-shim.cjs`가 같은 SQL을 Neon의 443 WebSocket 엔드포인트로 보내는 `@neondatabase/serverless`로 `pg`를 바꿔 끼웁니다. Render에서는 실제 `pg`를 사용합니다.)
+`test/account-test.mjs`는 회원가입 → 프로필 저장 → 메시지 전송 → 로그아웃 → 같은 아이디·비밀번호로 재로그인 → 닉네임/프로필/메시지 소유권(`acct:<username>`) 복원 → 슬라이딩 세션 연장(만료 29일 미만 시 +30일 연장 + 쿠키 갱신, 29일 이상이면 유지) → 로그인 상태 유지 ON/OFF(쿠키 Max-Age vs 세션 쿠키, 토큰 발급/미발급) → 쿠키 유실 후 `Authorization: Bearer`/`X-Session-Token` 복원 + `Set-Cookie` 재발급 + 복원 쿠키로 WebSocket 계정 입장 → 로그아웃 시 토큰·세션 무효화 → 서버 재시작 후 세션 유지까지 확인하고, 관리자 부트스트랩·관리자 API(메시지 삭제·자유채팅 초기화·공지·팀 방 초기화/닫기·계정 차단/해제)와 일반 계정의 403 차단을 검증한 뒤 테스트 계정/방/메시지를 정리합니다. (5432 포트가 막힌 샌드박스에서는 `test/neon-pg-shim.cjs`가 같은 SQL을 Neon의 443 WebSocket 엔드포인트로 보내는 `@neondatabase/serverless`로 `pg`를 바꿔 끼웁니다. Render에서는 실제 `pg`를 사용합니다.)
 
 ## Render 설정
 
@@ -258,6 +265,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 3.7.0 — 업데이트에도 로그인·데이터 유지: 세션 슬라이딩 연장(만료 29일 미만 시 +30일 + 쿠키 갱신), 로그인·회원가입 모달 `로그인 상태 유지` 체크박스(기본 ON, ON=30일 쿠키+localStorage 토큰 / OFF=브라우저 세션 쿠키), 쿠키 유실 시 `Authorization: Bearer`·`X-Session-Token` 헤더 복원 + `Set-Cookie` 재발급 + WebSocket 계정 재연결, 로그아웃 시 저장 토큰·세션 무효화, Render 콜드 스타트 `/api/auth/me` 재시도, `DEPLOY_POLICY.md`(프로덕션 DB 미초기화·격리 스키마 테스트·무손실 스키마 변경)
 - 3.5.0 — 구름 공간(Cloud Space): 1600×1000 부유 월드(랜덤 스폰·`float`·패럴랙스 구름·드래그 패닝·카메라 추종·클릭/터치·WASD 이동), 입체 구름 아바타 빌더(계정 `cloud_avatars`·게스트 `localStorage`), 혼잣말 생각 풍선과 거리 기반 입체 말풍선(크기·투명도·블러·`···` 응성거림·StereoPanner 팝 사운드·대화 로그), 아바타 클릭 프로필 팝오버 → 친구 추가(`friends`)·친구 탭·6자리 팀 채팅방 바로 만들기·실시간 초대 배너
 - 3.4.0 — 화면 전환·액션 애니메이션: 모바일 방 진입/뒤로가기 좌우 슬라이드와 탭 페이드-슬라이드, 데스크톱 탭/방 전환 페이드-리프트, 새 말풍선 등장(`msg-in`)·리액션 팝·입력창 배너 슬라이드-업·스크롤 필/인앱 알림 배너/토스트 진입·퇴장, 모달·메뉴·피커 등장 모션, 버튼 눌림 마이크로 모션, `prefers-reduced-motion` 대응
 - 3.3.0 — 소프트 프리미엄 톤업: 6~10px 절제 모서리, 뉴트럴 라이트/차콜 다크 팔레트, 인디고 포인트 컬러 `#3B5BDB`, 얇은 헤어라인 보더, 옅은 앰비언트 그림자, 160ms 마이크로 인터랙션

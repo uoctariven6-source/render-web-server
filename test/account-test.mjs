@@ -14,6 +14,7 @@
 //  test/neon-pg-shim.cjs, which lets the same SQL run over Neon's 443 endpoint.)
 
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -62,8 +63,8 @@ const sql = async (text, params) => (await pool.query(text, params)).rows;
 // ---------------------------------------------------------------------------
 // HTTP + WebSocket helpers
 // ---------------------------------------------------------------------------
-async function call(method, apiPath, { body, cookie } = {}) {
-  const headers = {};
+async function call(method, apiPath, { body, cookie, headers: extraHeaders } = {}) {
+  const headers = Object.assign({}, extraHeaders || {});
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (cookie) headers['Cookie'] = cookie;
   const res = await fetch(`${BASE}${apiPath}`, {
@@ -243,8 +244,8 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('GET /api/health -> version 3.6.0, storage postgres, db.connected:true',
-    srv.health.body.version === '3.6.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
+  check('GET /api/health -> version 3.7.0, storage postgres, db.connected:true',
+    srv.health.body.version === '3.7.0' && srv.health.body.storage === 'postgres' && srv.health.body.db.connected === true,
     srv.health.text);
   const teamCols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'account_rooms'")).map((r) => r.column_name);
   check('account_rooms 테이블 (username/room_code/joined_at) 생성됨',
@@ -254,8 +255,8 @@ try {
     ['id', 'username', 'password_hash', 'nickname', 'avatar', 'role', 'is_banned', 'created_at', 'updated_at'].every((c) => accountCols.includes(c)),
     accountCols.join(','));
   const sessionCols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'sessions'")).map((r) => r.column_name);
-  check('sessions 테이블 컬럼 (token_hash/username/expires_at)',
-    ['token_hash', 'username', 'expires_at'].every((c) => sessionCols.includes(c)), sessionCols.join(','));
+  check('sessions 테이블 컬럼 (token_hash/username/expires_at/remember)',
+    ['token_hash', 'username', 'expires_at', 'remember'].every((c) => sessionCols.includes(c)), sessionCols.join(','));
   const adminRow = (await sql('SELECT * FROM accounts WHERE username = $1', [TEST_ADMIN]))[0];
   check('관리자 부트스트랩 계정 생성됨 (role=admin)',
     Boolean(adminRow) && adminRow.role === 'admin' && adminRow.is_banned === false, JSON.stringify(adminRow && { ...adminRow, password_hash: '[hidden]' }));
@@ -284,6 +285,10 @@ try {
     !JSON.stringify(reg.json).includes('password_hash') && !JSON.stringify(reg.json).includes('scrypt$') && !JSON.stringify(reg.json).includes(TEST_USER_PW));
   check('세션 쿠키 발급 (HttpOnly)',
     reg.sid.length > 20 && reg.rawCookies.some((c) => /HttpOnly/i.test(c)), JSON.stringify(reg.rawCookies));
+  check('회원가입(로그인 유지 기본 ON) 응답: 세션 토큰 + remember:true, 쿠키 Max-Age 30일',
+    typeof reg.json.token === 'string' && reg.json.token.length > 20 && reg.json.remember === true &&
+    reg.rawCookies.some((c) => c.startsWith('sudabang_sid=') && /Max-Age=2592000/i.test(c)),
+    JSON.stringify({ remember: reg.json.remember, tokenLen: String(reg.json.token || '').length }));
   const userCookie = reg.cookie;
 
   const userRow = (await sql('SELECT * FROM accounts WHERE username = $1', [TEST_USER]))[0];
@@ -303,6 +308,7 @@ try {
   const me1 = await call('GET', '/api/auth/me', { cookie: userCookie });
   check('GET /api/auth/me (쿠키) -> 로그인한 계정 반환, 해시 없음',
     me1.status === 200 && me1.json.account && me1.json.account.username === TEST_USER && me1.json.account.role === 'user' &&
+    me1.json.sessionSource === 'cookie' && me1.json.remember === true &&
     !JSON.stringify(me1.json).includes('password_hash') && !JSON.stringify(me1.json).includes('scrypt$'));
   const meAnon = await call('GET', '/api/auth/me');
   check('GET /api/auth/me (쿠키 없음) -> account:null', meAnon.status === 200 && meAnon.json.ok === true && meAnon.json.account === null);
@@ -370,6 +376,115 @@ try {
     login.sid.length > 20, JSON.stringify(login.json));
   const userCookie2 = login.cookie;
 
+  // 5-1) Sliding session + 로그인 상태 유지(remember) + Bearer 토큰 복원
+  console.log('\n[5-1) 슬라이딩 세션 연장 · 로그인 상태 유지 · 토큰 복원]');
+  const loginToken = login.json.token;
+  const loginSessionRow = (await sql('SELECT token_hash, remember, expires_at FROM sessions WHERE username = $1', [TEST_USER]))[0];
+  check('로그인(기본: 로그인 상태 유지 ON) 응답: 세션 토큰 + remember:true',
+    typeof loginToken === 'string' && loginToken.length > 20 && login.json.remember === true &&
+    Boolean(loginSessionRow) && loginSessionRow.remember === true,
+    JSON.stringify({ remember: login.json.remember, tokenLen: String(loginToken || '').length, dbRemember: loginSessionRow && loginSessionRow.remember }));
+  check('로그인 유지 ON 쿠키: Max-Age=2592000(30일), HttpOnly',
+    login.rawCookies.some((c) => c.startsWith('sudabang_sid=') && /Max-Age=2592000/i.test(c) && /HttpOnly/i.test(c)),
+    JSON.stringify(login.rawCookies));
+
+  // 만료까지 10일(<29일) 남은 세션 -> /api/auth/me 호출 시 현재 시각 + 30일로 연장 + 쿠키 재발급
+  const initialDaysLeft = (new Date(loginSessionRow.expires_at).getTime() - Date.now()) / 86400000;
+  check('로그인 직후 세션 만료는 현재 + 약 30일', initialDaysLeft > 29.9 && initialDaysLeft <= 30.05, String(initialDaysLeft));
+  await sql("UPDATE sessions SET expires_at = NOW() + INTERVAL '10 days' WHERE username = $1", [TEST_USER]);
+  const meSlide = await call('GET', '/api/auth/me', { cookie: userCookie2 });
+  const slidRow = (await sql('SELECT token_hash, expires_at FROM sessions WHERE username = $1', [TEST_USER]))[0];
+  const slidDaysLeft = (new Date(slidRow.expires_at).getTime() - Date.now()) / 86400000;
+  check('슬라이딩: 만료 29일 미만 -> /api/auth/me 시 만료가 현재+30일로 연장',
+    meSlide.status === 200 && meSlide.json.account && meSlide.json.account.username === TEST_USER && slidDaysLeft > 29.9 && slidDaysLeft <= 30.05,
+    JSON.stringify({ slidDaysLeft, expires: slidRow.expires_at }));
+  check('슬라이딩: 토큰은 그대로(같은 세션) + sudabang_sid 쿠키 Max-Age 30일로 재발급',
+    slidRow.token_hash === loginSessionRow.token_hash && meSlide.sid === login.sid &&
+    meSlide.rawCookies.some((c) => c.startsWith('sudabang_sid=') && /Max-Age=2592000/i.test(c) && /HttpOnly/i.test(c)),
+    JSON.stringify({ sidSame: meSlide.sid === login.sid, cookies: meSlide.rawCookies }));
+
+  // 만료까지 29일 이상 남았으면 연장·쿠키 재발급 모두 하지 않음
+  await sql("UPDATE sessions SET expires_at = NOW() + INTERVAL '29 days 12 hours' WHERE username = $1", [TEST_USER]);
+  const beforeNoSlide = (await sql('SELECT expires_at FROM sessions WHERE username = $1', [TEST_USER]))[0].expires_at;
+  const meNoSlide = await call('GET', '/api/auth/me', { cookie: userCookie2 });
+  const afterNoSlide = (await sql('SELECT expires_at FROM sessions WHERE username = $1', [TEST_USER]))[0].expires_at;
+  check('슬라이딩: 만료 29일 이상 남음 -> 연장하지 않고 Set-Cookie도 없음',
+    meNoSlide.json.account && meNoSlide.rawCookies.length === 0 &&
+    new Date(afterNoSlide).getTime() === new Date(beforeNoSlide).getTime(),
+    JSON.stringify({ cookies: meNoSlide.rawCookies, sameExpiry: new Date(afterNoSlide).getTime() === new Date(beforeNoSlide).getTime() }));
+
+  // 쿠키 유실 시나리오: 쿠키 없이 Authorization: Bearer 토큰만으로 세션 복원 + Set-Cookie 재발급
+  const meBearer = await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${loginToken}` } });
+  check('쿠키 없이 Bearer 토큰만으로 /api/auth/me -> 계정 복원 (sessionSource: header)',
+    meBearer.status === 200 && meBearer.json.account && meBearer.json.account.username === TEST_USER &&
+    meBearer.json.sessionSource === 'header' && meBearer.json.remember === true,
+    JSON.stringify({ account: meBearer.json.account && meBearer.json.account.username, source: meBearer.json.sessionSource }));
+  check('토큰 복원 시 Set-Cookie(sudabang_sid, Max-Age 30일, HttpOnly) 재발급',
+    meBearer.sid === login.sid && meBearer.rawCookies.some((c) => c.startsWith('sudabang_sid=') && /Max-Age=2592000/i.test(c) && /HttpOnly/i.test(c)),
+    JSON.stringify(meBearer.rawCookies));
+  const restoredCookie = meBearer.cookie;
+  const wsb = wsClient('bearer-restored', restoredCookie);
+  clients.push(wsb);
+  const jb = await joinRoom(wsb, { room: 'free', nickname: '계정닉네임' });
+  check('복원된 쿠키로 WebSocket 입장 -> 계정 상태(acct:<username>)로 연결',
+    jb.you.id === `acct:${TEST_USER}` && jb.you.account && jb.you.account.username === TEST_USER,
+    JSON.stringify(jb.you));
+  await wsb.close();
+
+  const meXToken = await call('GET', '/api/auth/me', { headers: { 'X-Session-Token': loginToken } });
+  check('X-Session-Token 헤더로도 세션 복원',
+    meXToken.status === 200 && meXToken.json.account && meXToken.json.account.username === TEST_USER && meXToken.json.sessionSource === 'header',
+    JSON.stringify(meXToken.json));
+  const roomsBearer = await call('GET', '/api/account/rooms', { headers: { Authorization: `Bearer ${loginToken}` } });
+  check('Bearer 토큰으로 다른 인증 API(/api/account/rooms)도 복원',
+    roomsBearer.status === 200 && roomsBearer.json.ok === true, JSON.stringify(roomsBearer.json));
+
+  // 로그인 상태 유지 OFF: 브라우저 세션 쿠키(Max-Age/Expires 없음), 토큰 미발급, DB remember=false
+  const offLogin = await call('POST', '/api/auth/login', { body: { username: TEST_USER, password: TEST_USER_PW, remember: false } });
+  check('로그인 유지 OFF -> 토큰 미발급(token:null), remember:false',
+    offLogin.status === 200 && offLogin.json.account && offLogin.json.remember === false && offLogin.json.token === null,
+    JSON.stringify({ remember: offLogin.json.remember, token: offLogin.json.token }));
+  check('로그인 유지 OFF -> 세션 쿠키(Max-Age/Expires 없음, HttpOnly)',
+    offLogin.rawCookies.some((c) => c.startsWith('sudabang_sid=') && /HttpOnly/i.test(c) && !/Max-Age/i.test(c) && !/Expires/i.test(c)),
+    JSON.stringify(offLogin.rawCookies));
+  const offCookie = offLogin.cookie;
+  const offSessions = await sql('SELECT remember FROM sessions WHERE username = $1 AND remember = FALSE', [TEST_USER]);
+  check('DB 세션: remember=false로 저장', offSessions.length === 1 && offSessions[0].remember === false, JSON.stringify(offSessions));
+  const meOff = await call('GET', '/api/auth/me', { cookie: offCookie });
+  check('로그인 유지 OFF 세션 쿠키로 /api/auth/me -> 계정 (sessionSource: cookie)',
+    meOff.status === 200 && meOff.json.account && meOff.json.account.username === TEST_USER && meOff.json.sessionSource === 'cookie',
+    JSON.stringify(meOff.json.account && { u: meOff.json.account.username, s: meOff.json.sessionSource }));
+  await sql("UPDATE sessions SET expires_at = NOW() + INTERVAL '5 days' WHERE username = $1 AND remember = FALSE", [TEST_USER]);
+  const meOffSlide = await call('GET', '/api/auth/me', { cookie: offCookie });
+  const offSlid = (await sql('SELECT expires_at FROM sessions WHERE username = $1 AND remember = FALSE', [TEST_USER]))[0];
+  const offSlidDays = (new Date(offSlid.expires_at).getTime() - Date.now()) / 86400000;
+  check('로그인 유지 OFF 슬라이딩 -> 만료는 연장, 쿠키는 세션 쿠키 유지(Max-Age 없음)',
+    meOffSlide.json.account && offSlidDays > 29.9 && offSlidDays <= 30.05 &&
+    meOffSlide.rawCookies.some((c) => c.startsWith('sudabang_sid=') && !/Max-Age/i.test(c) && !/Expires/i.test(c)),
+    JSON.stringify({ offSlidDays, cookies: meOffSlide.rawCookies }));
+  const offLogout = await call('POST', '/api/auth/logout', { cookie: offCookie });
+  check('로그인 유지 OFF 세션 로그아웃 -> remember=false 세션 삭제',
+    offLogout.status === 200 && (await sql('SELECT COUNT(*)::int AS n FROM sessions WHERE username = $1 AND remember = FALSE', [TEST_USER]))[0].n === 0);
+
+  // 명시적 로그아웃 시 토큰 무효화 (Bearer 헤더만으로 로그아웃해도 서버 세션 삭제)
+  const extraLogin = await call('POST', '/api/auth/login', { body: { username: TEST_USER, password: TEST_USER_PW, remember: true } });
+  const extraToken = extraLogin.json.token;
+  check('추가 로그인(로그인 유지 ON) 토큰 발급됨', typeof extraToken === 'string' && extraToken.length > 20);
+  const bearerLogout = await call('POST', '/api/auth/logout', { headers: { Authorization: `Bearer ${extraToken}` } });
+  check('Bearer 토큰으로 POST /api/auth/logout -> ok, 쿠키 만료(Max-Age=0)',
+    bearerLogout.status === 200 && bearerLogout.json.ok === true && bearerLogout.rawCookies.some((c) => /Max-Age=0/i.test(c)),
+    JSON.stringify(bearerLogout.rawCookies));
+  const meAfterTokenLogout = await call('GET', '/api/auth/me', { headers: { Authorization: `Bearer ${extraToken}` } });
+  check('로그아웃한 토큰으로 /api/auth/me -> account:null (토큰 무효화, 쿠키 재발급 없음)',
+    meAfterTokenLogout.status === 200 && meAfterTokenLogout.json.ok === true && meAfterTokenLogout.json.account === null &&
+    meAfterTokenLogout.rawCookies.length === 0,
+    JSON.stringify({ account: meAfterTokenLogout.json.account, cookies: meAfterTokenLogout.rawCookies }));
+  const extraHash = crypto.createHash('sha256').update(extraToken).digest('hex');
+  check('로그아웃한 토큰의 세션은 DB에서도 삭제됨',
+    (await sql('SELECT COUNT(*)::int AS n FROM sessions WHERE token_hash = $1', [extraHash]))[0].n === 0);
+  const remainingSessions = (await sql('SELECT COUNT(*)::int AS n FROM sessions WHERE username = $1', [TEST_USER]))[0].n;
+  check('남은 세션은 재로그인 세션 1개뿐', remainingSessions === 1, String(remainingSessions));
+
   // 6) Re-login restores message ownership
   console.log('\n[6) 재로그인 후 프로필/메시지 소유권 복원]');
   const u2 = wsClient('account-2', userCookie2);
@@ -397,7 +512,7 @@ try {
     ADMIN_BOOTSTRAP_ID: TEST_ADMIN,
     ADMIN_BOOTSTRAP_PASSWORD: TEST_ADMIN_PW
   });
-  check('재시작 후 health: version 3.6.0, db.connected', srv.health.body.version === '3.6.0' && srv.health.body.db.connected === true);
+  check('재시작 후 health: version 3.7.0, db.connected', srv.health.body.version === '3.7.0' && srv.health.body.db.connected === true);
   const meAfterRestart = await call('GET', '/api/auth/me', { cookie: userCookie2 });
   check('재시작 후에도 저장된 세션 쿠키로 로그인 유지 (/api/auth/me)',
     meAfterRestart.status === 200 && meAfterRestart.json.account && meAfterRestart.json.account.username === TEST_USER &&

@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.6.0';
+const APP_VERSION = '3.7.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -87,6 +87,9 @@ const MIN_PASSWORD_LENGTH = 4;
 const MAX_PASSWORD_LENGTH = 100;
 const SESSION_COOKIE = 'sudabang_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Sliding session: whenever under 29 days remain until expiry, the session is
+// extended back to a full 30 days on the next authenticated request.
+const SESSION_SLIDE_THRESHOLD_MS = 29 * 24 * 60 * 60 * 1000;
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 };
 const AUTH_WINDOW_MS = 60 * 1000;
@@ -464,8 +467,10 @@ const SCHEMA_SQL = [
     token_hash TEXT PRIMARY KEY,
     username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    expires_at TIMESTAMPTZ NOT NULL
+    expires_at TIMESTAMPTZ NOT NULL,
+    remember BOOLEAN NOT NULL DEFAULT TRUE
   )`,
+  `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS remember BOOLEAN NOT NULL DEFAULT TRUE`,
   `CREATE INDEX IF NOT EXISTS sessions_username_idx ON sessions (username)`,
   `CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to JSONB`,
@@ -915,14 +920,16 @@ function pushTestAllowed(req) {
 }
 
 async function accountFromSessionRequest(req) {
-  const token = sessionTokenFromRequest(req);
-  if (!token) return null;
-  try {
-    return await findAccountBySessionToken(token);
-  } catch (err) {
-    reportDbError('session lookup', err);
-    return null;
+  for (const candidate of sessionTokensFromRequest(req)) {
+    try {
+      const account = await findAccountBySessionToken(candidate.token);
+      if (account) return account;
+    } catch (err) {
+      reportDbError('session lookup', err);
+      return null;
+    }
   }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1383,9 +1390,35 @@ function parseCookieHeader(header) {
   return out;
 }
 
-function sessionTokenFromRequest(req) {
+// Session token sent as `Authorization: Bearer <token>` or `X-Session-Token`.
+// Mobile browsers / PWAs / in-app webviews can drop the HttpOnly cookie when
+// the app is closed and reopened; the client keeps the token in localStorage
+// (when "로그인 상태 유지" is on) and restores the session with it.
+function headerSessionToken(req) {
+  const headers = req && req.headers ? req.headers : {};
+  const auth = typeof headers.authorization === 'string' ? headers.authorization.trim() : '';
+  if (auth) {
+    const match = /^Bearer\s+(.+)$/i.exec(auth);
+    if (match && match[1].trim()) return match[1].trim();
+  }
+  const alt = headers['x-session-token'];
+  if (typeof alt === 'string' && alt.trim()) return alt.trim();
+  return '';
+}
+
+function sessionTokensFromRequest(req) {
   const cookies = parseCookieHeader(req && req.headers ? req.headers.cookie : '');
-  return cookies[SESSION_COOKIE] || '';
+  const list = [];
+  const cookieToken = cookies[SESSION_COOKIE] || '';
+  if (cookieToken) list.push({ token: cookieToken, source: 'cookie' });
+  const headerToken = headerSessionToken(req);
+  if (headerToken && headerToken !== cookieToken) list.push({ token: headerToken, source: 'header' });
+  return list;
+}
+
+function sessionTokenFromRequest(req) {
+  const candidates = sessionTokensFromRequest(req);
+  return candidates.length ? candidates[0].token : '';
 }
 
 function isSecureRequest(req) {
@@ -1393,14 +1426,17 @@ function isSecureRequest(req) {
   return Boolean(req && req.secure) || proto === 'https';
 }
 
-function setSessionCookie(req, res, token) {
+// persistent=false issues a browser-session cookie (no Max-Age/Expires) used
+// when "로그인 상태 유지" is off: closing the browser ends the login.
+function setSessionCookie(req, res, token, options = {}) {
+  const persistent = options.persistent !== false;
   const parts = [
     `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
+    'SameSite=Lax'
   ];
+  if (persistent) parts.push(`Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
   if (isSecureRequest(req)) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
@@ -1500,14 +1536,18 @@ async function updateAccountRecord(username, updates) {
   return rec;
 }
 
-async function createSessionToken(username) {
+async function createSessionToken(username, options = {}) {
+  const remember = options.remember !== false;
   const token = crypto.randomBytes(32).toString('base64url');
   const tokenHash = sha256Hex(token);
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
   if (db.pool) {
-    await dbQuery('INSERT INTO sessions (token_hash, username, expires_at) VALUES ($1, $2, $3)', [tokenHash, username, expiresAt]);
+    await dbQuery(
+      'INSERT INTO sessions (token_hash, username, expires_at, remember) VALUES ($1, $2, $3, $4)',
+      [tokenHash, username, expiresAt, remember]
+    );
   } else {
-    memorySessions.set(tokenHash, { username, expiresAt });
+    memorySessions.set(tokenHash, { username, expiresAt, remember });
   }
   return token;
 }
@@ -1532,16 +1572,21 @@ async function deleteSessionsForUser(username) {
   }
 }
 
-async function findAccountBySessionToken(token) {
+// Returns { account, expiresAt, remember, tokenHash } for a valid, unexpired token.
+async function findSessionByToken(token) {
   if (!token) return null;
   const tokenHash = sha256Hex(token);
   if (db.pool) {
     const res = await dbQuery(
-      `SELECT a.* FROM sessions s JOIN accounts a ON a.username = s.username
-       WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
+      `SELECT a.*, s.expires_at AS session_expires_at, s.remember AS session_remember
+         FROM sessions s JOIN accounts a ON a.username = s.username
+        WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
       [tokenHash]
     );
-    return res.rows[0] || null;
+    const row = res.rows[0];
+    if (!row) return null;
+    const { session_expires_at: sessionExpiresAt, session_remember: sessionRemember, ...account } = row;
+    return { account, expiresAt: sessionExpiresAt, remember: sessionRemember !== false, tokenHash };
   }
   const session = memorySessions.get(tokenHash);
   if (!session) return null;
@@ -1549,7 +1594,85 @@ async function findAccountBySessionToken(token) {
     memorySessions.delete(tokenHash);
     return null;
   }
-  return memoryAccounts.get(session.username) || null;
+  const account = memoryAccounts.get(session.username) || null;
+  if (!account) return null;
+  return { account, expiresAt: session.expiresAt, remember: session.remember !== false, tokenHash };
+}
+
+// Extends a session to now + 30 days. Returns the new expiry (ISO string) or null.
+async function renewSessionByTokenHash(tokenHash) {
+  if (!tokenHash) return null;
+  const nextExpiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  if (db.pool) {
+    const res = await dbQuery(
+      'UPDATE sessions SET expires_at = $2 WHERE token_hash = $1 RETURNING expires_at',
+      [tokenHash, nextExpiresAt]
+    );
+    if (!res.rows[0]) return null;
+    return isoString(res.rows[0].expires_at) || nextExpiresAt;
+  }
+  const session = memorySessions.get(tokenHash);
+  if (!session) return null;
+  session.expiresAt = nextExpiresAt;
+  return nextExpiresAt;
+}
+
+// Sliding renewal: when under 29 days remain, push the expiry back out to 30 days.
+async function slideSessionIfNeeded(found) {
+  if (!found) return false;
+  const remainingMs = new Date(found.expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(remainingMs) || remainingMs >= SESSION_SLIDE_THRESHOLD_MS) return false;
+  try {
+    const renewed = await renewSessionByTokenHash(found.tokenHash);
+    if (renewed) {
+      found.expiresAt = renewed;
+      return true;
+    }
+  } catch (err) {
+    reportDbError('session slide', err);
+  }
+  return false;
+}
+
+// Session lookup without an HTTP response (WebSocket upgrade, push subscribe):
+// still slides the expiry when due, just cannot refresh the cookie.
+async function findAccountBySessionToken(token) {
+  const found = await findSessionByToken(token);
+  if (!found) return null;
+  if (found.account && !found.account.is_banned) await slideSessionIfNeeded(found);
+  return found.account;
+}
+
+// Resolves a logged-in account for an HTTP request: the HttpOnly cookie first,
+// then the Authorization: Bearer / X-Session-Token header (cookie lost on
+// mobile/PWA reopen). Slides the session when under 29 days remain and sends
+// a refreshed Set-Cookie — also whenever the session was restored from the
+// header — so a following WebSocket upgrade is authenticated as well.
+// Returns { account, token, source, remember, tokenHash } or null.
+async function resolveRequestSession(req, res) {
+  for (const candidate of sessionTokensFromRequest(req)) {
+    let found = null;
+    try {
+      found = await findSessionByToken(candidate.token);
+    } catch (err) {
+      reportDbError('session lookup', err);
+      return null;
+    }
+    if (!found) continue;
+    const banned = Boolean(found.account && found.account.is_banned);
+    const slid = banned ? false : await slideSessionIfNeeded(found);
+    if (res && !banned && (slid || candidate.source === 'header')) {
+      setSessionCookie(req, res, candidate.token, { persistent: found.remember });
+    }
+    return {
+      account: found.account,
+      token: candidate.token,
+      source: candidate.source,
+      remember: found.remember,
+      tokenHash: found.tokenHash
+    };
+  }
+  return null;
 }
 
 function storageUnavailable(res, context, err) {
@@ -1620,20 +1743,37 @@ function authInput(body) {
   };
 }
 
+// "로그인 상태 유지" (default ON). true => 30-day persistent cookie + token in
+// the response so the client can keep it in localStorage; false => browser
+// session cookie (no Max-Age) and no token returned.
+function parseRememberFlag(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  if (!Object.prototype.hasOwnProperty.call(b, 'remember') || b.remember === undefined || b.remember === null) return true;
+  if (typeof b.remember === 'string') {
+    return !['0', 'false', 'off', 'no'].includes(b.remember.trim().toLowerCase());
+  }
+  return Boolean(b.remember);
+}
+
 // ---------------------------------------------------------------------------
 // HTTP API — accounts & sessions
 // ---------------------------------------------------------------------------
 app.get('/api/auth/me', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.json({ ok: true, account: null });
     if (account.is_banned) {
-      try { await deleteSessionToken(token); } catch (_) { /* ignore */ }
+      try { await deleteSessionToken(session.token); } catch (_) { /* ignore */ }
       clearSessionCookie(req, res);
       return res.json({ ok: true, account: null, code: 'account_banned' });
     }
-    res.json({ ok: true, account: publicAccount(account) });
+    res.json({
+      ok: true,
+      account: publicAccount(account),
+      remember: session.remember,
+      sessionSource: session.source
+    });
   } catch (err) {
     next(err);
   }
@@ -1676,9 +1816,15 @@ app.post('/api/auth/register', async (req, res, next) => {
       throw err;
     }
 
-    const token = await createSessionToken(username);
-    setSessionCookie(req, res, token);
-    res.status(201).json({ ok: true, account: publicAccount(account) });
+    const remember = parseRememberFlag(req.body);
+    const token = await createSessionToken(username, { remember });
+    setSessionCookie(req, res, token, { persistent: remember });
+    res.status(201).json({
+      ok: true,
+      account: publicAccount(account),
+      remember,
+      token: remember ? token : null
+    });
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'register', err);
@@ -1706,9 +1852,15 @@ app.post('/api/auth/login', async (req, res, next) => {
       return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요. 관리자에게 문의해 주세요.' });
     }
 
-    const token = await createSessionToken(username);
-    setSessionCookie(req, res, token);
-    res.json({ ok: true, account: publicAccount(account) });
+    const remember = parseRememberFlag(req.body);
+    const token = await createSessionToken(username, { remember });
+    setSessionCookie(req, res, token, { persistent: remember });
+    res.json({
+      ok: true,
+      account: publicAccount(account),
+      remember,
+      token: remember ? token : null
+    });
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'login', err);
@@ -1718,7 +1870,10 @@ app.post('/api/auth/login', async (req, res, next) => {
 
 app.post('/api/auth/logout', async (req, res) => {
   try {
-    await deleteSessionToken(sessionTokenFromRequest(req));
+    // Delete every session token presented (cookie and/or Authorization header).
+    for (const candidate of sessionTokensFromRequest(req)) {
+      await deleteSessionToken(candidate.token);
+    }
   } catch (err) {
     reportDbError('logout', err);
   }
@@ -1728,8 +1883,8 @@ app.post('/api/auth/logout', async (req, res) => {
 
 app.patch('/api/auth/profile', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요. 관리자에게 문의해 주세요.' });
 
@@ -1760,9 +1915,9 @@ app.patch('/api/auth/profile', async (req, res, next) => {
 // ---------------------------------------------------------------------------
 async function requireAdmin(req, res, next) {
   try {
-    const token = sessionTokenFromRequest(req);
-    if (!token) return res.status(401).json({ ok: false, code: 'login_required', error: '관리자 로그인이 필요해요.' });
-    const account = await findAccountBySessionToken(token);
+    if (!sessionTokensFromRequest(req).length) return res.status(401).json({ ok: false, code: 'login_required', error: '관리자 로그인이 필요해요.' });
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '관리자 로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     if (account.role !== 'admin') {
@@ -2178,8 +2333,8 @@ app.post('/api/rooms', async (req, res, next) => {
   // Creating a team room counts as joining it for logged-in accounts.
   let membershipUser = null;
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = token ? await findAccountBySessionToken(token) : null;
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (account && !account.is_banned) {
       membershipUser = account.username;
       await addAccountRoom(account.username, code);
@@ -2232,8 +2387,8 @@ async function buildRoomListing(room) {
 // Team rooms the logged-in account has joined (and has not explicitly left).
 app.get('/api/account/rooms', async (req, res) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     const codes = await listAccountRoomCodes(account.username);
@@ -2257,8 +2412,8 @@ app.get('/api/account/rooms', async (req, res) => {
 // Explicit leave over HTTP (fallback when the WebSocket is not connected).
 app.post('/api/account/rooms/:code/leave', async (req, res) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     const code = String(req.params.code || '').trim().toUpperCase();
     if (!CODE_PATTERN.test(code)) {
@@ -2469,8 +2624,8 @@ app.get('/api/cloud/info', (req, res) => {
 
 app.get('/api/cloud/avatar', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.json({ ok: true, guest: true, cloudAvatar: null });
     const cloudAvatar = await loadCloudAvatarFor(account.username);
     res.json({ ok: true, guest: false, cloudAvatar });
@@ -2481,8 +2636,8 @@ app.get('/api/cloud/avatar', async (req, res, next) => {
 
 app.put('/api/cloud/avatar', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -2507,8 +2662,8 @@ function cleanFriendId(raw) {
 
 app.get('/api/friends', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     const friends = await listFriendsFor(account.username);
@@ -2526,8 +2681,8 @@ app.get('/api/friends', async (req, res, next) => {
 
 app.post('/api/friends', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -2557,8 +2712,8 @@ app.post('/api/friends', async (req, res, next) => {
 
 app.delete('/api/friends/:friendId', async (req, res, next) => {
   try {
-    const token = sessionTokenFromRequest(req);
-    const account = await findAccountBySessionToken(token);
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
     if (!account) return res.status(401).json({ ok: false, code: 'login_required', error: '로그인이 필요해요.' });
     if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
     const friendId = cleanFriendId(decodeURIComponent(String(req.params.friendId || '')));

@@ -137,6 +137,7 @@
     authSubmitBtn: $('auth-submit-btn'),
     authCancelBtn: $('auth-cancel-btn'),
     authSwitchBtn: $('auth-switch-btn'),
+    authRemember: $('auth-remember'),
 
     // admin modal
     adminModal: $('admin-modal'),
@@ -402,6 +403,7 @@
   const NOTIFY_SOUND_KEY = 'sudabang-notify-sound';
   const PUSH_ENABLED_KEY = 'sudabang-push-enabled';
   const GUEST_ID_KEY = 'sudabang-guest-id';
+  const SESSION_TOKEN_KEY = 'sudabang-session-token';
   const CLOUD_AVATAR_KEY = 'sudabang-cloud-avatar';
   const CLOUD_FRIENDS_KEY = 'sudabang-friends';
   const CLOUD_DIRECT_ROOMS_KEY = 'sudabang-cloud-rooms';
@@ -1162,7 +1164,7 @@
   async function loadPushConfig(force) {
     if (pushConfig.loaded && !force) return pushConfig;
     try {
-      const res = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
+      const res = await authFetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
       const data = await res.json();
       if (data && data.ok) {
         pushConfig.enabled = Boolean(data.enabled);
@@ -1302,7 +1304,7 @@
     const key = JSON.stringify({ endpoint: payload.endpoint, rooms, muted, accountKey, guestId });
     if (!force && key === pushRuntime.lastSyncKey) return true;
     try {
-      const res = await fetch('/api/push/subscribe', {
+      const res = await authFetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1396,7 +1398,7 @@
       pushRuntime.lastSyncKey = '';
       if (endpoint) {
         try {
-          await fetch('/api/push/unsubscribe', {
+          await authFetch('/api/push/unsubscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -1427,7 +1429,7 @@
     }
     if (els.pushTestBtn) els.pushTestBtn.disabled = true;
     try {
-      const res = await fetch('/api/push/test', {
+      const res = await authFetch('/api/push/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1538,7 +1540,7 @@
     if (canOpenRoomInList(code)) return true;
     if (!state.account) return guestRoomCodes().includes(code);
     try {
-      const res = await fetch('/api/account/rooms', { credentials: 'same-origin' });
+      const res = await authFetch('/api/account/rooms', { credentials: 'same-origin' });
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.rooms)) {
         return data.rooms.some((r) => r && String(r.code || '').toUpperCase() === code);
@@ -1720,7 +1722,7 @@
     let freeListing = null;
     try {
       if (state.account) {
-        const res = await fetch('/api/account/rooms', { credentials: 'same-origin' });
+        const res = await authFetch('/api/account/rooms', { credentials: 'same-origin' });
         if (res.ok) {
           const data = await res.json();
           if (data && data.ok) {
@@ -1730,7 +1732,7 @@
         }
       } else {
         const codes = guestRoomCodes();
-        const res = await fetch('/api/rooms/browse', {
+        const res = await authFetch('/api/rooms/browse', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ codes })
@@ -2157,7 +2159,7 @@
   async function persistAccountProfile(updates) {
     if (!state.account) return false;
     try {
-      const res = await fetch('/api/auth/profile', {
+      const res = await authFetch('/api/auth/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -2181,14 +2183,116 @@
     }
   }
 
-  async function loadMe() {
+  // -------------------------------------------------------------------------
+  // Login persistence (v3.7)
+  //   - Primary session: HttpOnly `sudabang_sid` cookie (Max-Age 30일, 슬라이딩 연장).
+  //   - “로그인 상태 유지” ON: the session token from the auth response is also
+  //     kept in localStorage so a cookie lost on mobile browsers / PWAs / webviews
+  //     is restored via `Authorization: Bearer`.
+  //   - Explicit logout clears the stored token (and the server deletes it).
+  // -------------------------------------------------------------------------
+  function storedSessionToken() {
+    try { return localStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function storeSessionToken(token) {
     try {
-      const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-      const data = await res.json();
-      if (data && data.ok && data.account) applyAccount(data.account);
-    } catch (_) {
-      /* offline: stay as guest */
+      if (token) localStorage.setItem(SESSION_TOKEN_KEY, token);
+      else localStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch (_) { /* storage unavailable */ }
+  }
+
+  function authFetch(url, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    const token = storedSessionToken();
+    if (token && !headers.Authorization && !headers.authorization) headers.Authorization = `Bearer ${token}`;
+    const init = Object.assign({ credentials: 'same-origin' }, opts);
+    init.headers = headers;
+    return fetch(url, init);
+  }
+
+  // Render 무료 인스턴스는 15분 유휴 후 잠들고 깨는 동안(콜드 스타트)
+  // /api/auth/me 가 502/503/504 또는 네트워크 오류로 실패할 수 있다. 이때
+  // 바로 게스트로 포기하지 않고 짧게 재시도해 로그인 상태를 복원한다.
+  const ME_RETRY_DELAYS_MS = [1000, 1500, 2500, 3500, 5000, 6000, 8000, 10000, 10000, 10000];
+  let meLoadPromise = null;
+  let meRetrying = false;
+
+  function sleepMs(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  function isTransientMeResponse(res) {
+    if (!res) return true;
+    return res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500;
+  }
+
+  // 쿠키 유실 후 Bearer 토큰으로 계정이 복원되면 서버가 Set-Cookie도 다시
+  // 내려준다. 게스트로 열려 있던 소켓(방·구름 공간·목록 알림)도 계정 상태로
+  // 다시 연결해 WebSocket 인증까지 이어지게 한다.
+  function refreshSocketsForRestoredAccount() {
+    if (state.session && (state.ws || state.joined || state.joining)) {
+      const roomKey = state.room ? roomKeyOf(state.room) : state.session.roomKey;
+      connect({
+        roomKey,
+        nickname: nicknameForJoin() || state.session.nickname,
+        avatar: state.avatar || state.session.avatar || null
+      }, { source: roomKey === 'free' ? 'free' : 'team' });
+      return;
     }
+    if (state.cloud && state.cloud.open && (state.cloud.ws || state.cloud.joining)) {
+      connectCloud();
+    }
+    if (!state.ws && !state.joined) {
+      closeNotifySocket();
+      ensureNotifySocket();
+    }
+  }
+
+  async function loadMe() {
+    if (meLoadPromise) return meLoadPromise;
+    meLoadPromise = (async () => {
+      const token = storedSessionToken();
+      for (let attempt = 0; attempt <= ME_RETRY_DELAYS_MS.length; attempt += 1) {
+        let res = null;
+        let data = null;
+        let transient = false;
+        try {
+          res = await authFetch('/api/auth/me');
+          if (isTransientMeResponse(res)) {
+            transient = true;
+          } else {
+            try { data = await res.json(); } catch (_) { data = null; }
+            if (!data || data.ok !== true) transient = !res.ok;
+          }
+        } catch (_) {
+          transient = true;
+        }
+        if (!transient) {
+          if (data && data.ok && data.account) {
+            applyAccount(data.account);
+            if (data.sessionSource === 'header' && token) refreshSocketsForRestoredAccount();
+            return data.account;
+          }
+          if (token) storeSessionToken(''); // 만료·로그아웃된 저장 토큰 정리
+          return null;
+        }
+        if (!meRetrying) {
+          meRetrying = true;
+          if (token) showToast('서버를 깨우는 중이에요. 잠시만 기다려 주세요…');
+        }
+        if (attempt >= ME_RETRY_DELAYS_MS.length) {
+          if (token) showToast('서버 연결이 늦어지고 있어요. 연결되면 로그인이 자동으로 이어져요.');
+          return null;
+        }
+        await sleepMs(ME_RETRY_DELAYS_MS[attempt]);
+      }
+      return null;
+    })().finally(() => {
+      meRetrying = false;
+      meLoadPromise = null;
+    });
+    return meLoadPromise;
   }
 
   function clearAuthError() {
@@ -2275,10 +2379,12 @@
       const nickname = els.authNickname.value.trim();
       if (nickname) payload.nickname = nickname;
     }
+    const remember = els.authRemember ? Boolean(els.authRemember.checked) : true;
+    payload.remember = remember;
 
     setAuthBusy(true);
     try {
-      const res = await fetch(register ? '/api/auth/register' : '/api/auth/login', {
+      const res = await authFetch(register ? '/api/auth/register' : '/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -2292,6 +2398,9 @@
         return;
       }
       setAuthBusy(false);
+      // “로그인 상태 유지” ON일 때만 세션 토큰을 localStorage에 보관한다.
+      // OFF로 로그인하면 브라우저 세션 쿠키만 쓰고 저장 토큰은 지운다.
+      storeSessionToken(remember && data.token ? data.token : '');
       applyAccount(data.account);
       closeAuthModal();
       const name = data.account.nickname || data.account.username;
@@ -2309,10 +2418,12 @@
 
   async function logoutAccount() {
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      await authFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch (_) {
       /* ignore */
     }
+    // 명시적 로그아웃: localStorage에 보관한 세션 토큰도 즉시 삭제한다.
+    storeSessionToken('');
     if (!els.adminModal.hidden) closeAdminModal();
     applyAccount(null);
     showToast('로그아웃했어요.');
@@ -2333,7 +2444,7 @@
   }
 
   async function adminRequest(path, opts = {}) {
-    const res = await fetch(`/api/admin${path}`, {
+    const res = await authFetch(`/api/admin${path}`, {
       method: opts.method || 'GET',
       headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -2342,6 +2453,7 @@
     let data = null;
     try { data = await res.json(); } catch (_) {}
     if (res.status === 401) {
+      storeSessionToken('');
       applyAccount(null);
       closeAdminModal();
       showToast('다시 로그인해 주세요.');
@@ -2650,7 +2762,7 @@
     if (!isAdmin() || !id || !state.joined) return;
     btn.disabled = true;
     try {
-      const res = await fetch(`/api/admin/messages/${encodeURIComponent(id)}`, {
+      const res = await authFetch(`/api/admin/messages/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         credentials: 'same-origin'
       });
@@ -4139,7 +4251,7 @@
       if (state.ws && state.ws.readyState === WebSocket.OPEN) {
         try { state.ws.send(JSON.stringify({ type: 'leave-room' })); } catch (_) {}
       } else if (state.account) {
-        fetch(`/api/account/rooms/${encodeURIComponent(room.code)}/leave`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+        authFetch(`/api/account/rooms/${encodeURIComponent(room.code)}/leave`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
       }
       if (!state.account) removeGuestRoom(room.code);
       state.unreadCounts.delete(room.code);
@@ -4532,7 +4644,7 @@
         text: caption || ''
       };
       if (state.replyTarget) payload.replyTo = state.replyTarget.id;
-      const res = await fetch('/api/attachments', {
+      const res = await authFetch('/api/attachments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -4701,7 +4813,7 @@
     c.avatarLoaded = true;
     if (state.account) {
       try {
-        const res = await fetch('/api/cloud/avatar', { credentials: 'same-origin' });
+        const res = await authFetch('/api/cloud/avatar', { credentials: 'same-origin' });
         const data = await res.json();
         if (data && data.ok) c.avatar = data.cloudAvatar ? cloudNormalizeAvatar(data.cloudAvatar) : null;
       } catch (_) { /* keep current */ }
@@ -4735,7 +4847,7 @@
     const c = state.cloud;
     if (state.account) {
       try {
-        const res = await fetch('/api/friends', { credentials: 'same-origin' });
+        const res = await authFetch('/api/friends', { credentials: 'same-origin' });
         const data = await res.json();
         if (data && data.ok && Array.isArray(data.friends)) {
           c.friends = data.friends.map((f) => ({ ...f, cloudAvatar: f.cloudAvatar ? cloudNormalizeAvatar(f.cloudAvatar) : null }));
@@ -4781,7 +4893,7 @@
     };
     if (state.account) {
       try {
-        const res = await fetch('/api/friends', {
+        const res = await authFetch('/api/friends', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -4815,7 +4927,7 @@
     const c = state.cloud;
     if (state.account) {
       try {
-        const res = await fetch(`/api/friends/${encodeURIComponent(friendId)}`, { method: 'DELETE', credentials: 'same-origin' });
+        const res = await authFetch(`/api/friends/${encodeURIComponent(friendId)}`, { method: 'DELETE', credentials: 'same-origin' });
         if (!res.ok) { showToast('친구를 삭제하지 못했어요.'); return; }
       } catch (_) {
         showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
@@ -4837,7 +4949,7 @@
     const myNick = nicknameForJoin() || '손님';
     const name = `${myNick} · ${(target && target.nickname) || '친구'}`.slice(0, 40);
     try {
-      const res = await fetch('/api/rooms', {
+      const res = await authFetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -4916,7 +5028,7 @@
     if (code && !/^[A-Z0-9]{6}$/.test(code)) code = null;
     if (code) {
       try {
-        const res = await fetch(`/api/rooms/${code}`);
+        const res = await authFetch(`/api/rooms/${code}`);
         if (!res.ok) code = null;
       } catch (_) { /* try creating a fresh one */ }
     }
@@ -5835,7 +5947,7 @@
     }
     if (state.account) {
       try {
-        const res = await fetch('/api/cloud/avatar', {
+        const res = await authFetch('/api/cloud/avatar', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -6329,7 +6441,7 @@
 
     setCreatingUi(true);
     try {
-      const res = await fetch('/api/rooms', {
+      const res = await authFetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -6726,4 +6838,13 @@
   updateCharCount();
   loadMe().then(() => { handleInitialRoomFromUrl().catch(() => {}); });
   ensureNotifySocket();
+
+  // 콜드 스타트 재시도가 끝난 뒤에도, 탭으로 돌아오거나 네트워크가 다시 연결될 때
+  // 저장된 로그인 토큰이 있으면 계정 복원을 한 번 더 시도한다.
+  window.addEventListener('online', () => {
+    if (!state.account && storedSessionToken()) loadMe().catch(() => {});
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !state.account && storedSessionToken()) loadMe().catch(() => {});
+  });
 })();

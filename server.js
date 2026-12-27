@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.7.0';
+const APP_VERSION = '3.8.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -39,6 +39,14 @@ const MAX_MESSAGE_LENGTH = 500;
 // people near them. Positions/bubbles are synced over the existing WebSocket.
 const CLOUD_WORLD = { width: 1600, height: 1000 };
 const CLOUD_SPAWN_MARGIN = { x: 150, y: 170 };
+// v3.8: 구름 마을 3D 섬 위에서 랜덤 스폰 (클라이언트 public/cloud-3d.js 의 ISLANDS 와 맞춤)
+const CLOUD_SPAWN_ZONES = [
+  { x: 800, y: 500, minR: 72, r: 122, weight: 3 }, // 구름 광장 (분수대 주변 링)
+  { x: 470, y: 300, minR: 50, r: 68, weight: 2 },  // 카페 섬 (오두막 바깥 링)
+  { x: 1120, y: 285, minR: 42, r: 68, weight: 2 }, // 전망대 풍차 섬 (풍차 타워 바깥)
+  { x: 480, y: 705, minR: 50, r: 68, weight: 2 },  // 우체국 섬
+  { x: 1115, y: 710, minR: 52, r: 68, weight: 2 }  // 별빛 집 섬
+];
 const CLOUD_HEARING_RADIUS = 520; // world units — client fades bubbles past this
 const MAX_CLOUD_TEXT_LENGTH = 200;
 const MAX_CLOUD_BUBBLE_LOG = 40;
@@ -3538,11 +3546,47 @@ function cloudNicknameFor(raw, account) {
   return nickname;
 }
 
+function randomCloudIslandPoint() {
+  const minX = CLOUD_SPAWN_MARGIN.x;
+  const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
+  const minY = CLOUD_SPAWN_MARGIN.y;
+  const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
+  const total = CLOUD_SPAWN_ZONES.reduce((sum, z) => sum + z.weight, 0);
+  let pick = Math.random() * total;
+  let zone = CLOUD_SPAWN_ZONES[0];
+  for (const z of CLOUD_SPAWN_ZONES) {
+    pick -= z.weight;
+    if (pick <= 0) { zone = z; break; }
+  }
+  const angle = Math.random() * Math.PI * 2;
+  const minR = zone.minR || 0;
+  const dist = minR + Math.sqrt(Math.random()) * (zone.r - minR);
+  const x = Math.round(zone.x + Math.cos(angle) * dist);
+  const y = Math.round(zone.y + Math.sin(angle) * dist);
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y))
+  };
+}
+
 function randomCloudSpawn() {
   const minX = CLOUD_SPAWN_MARGIN.x;
   const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
   const minY = CLOUD_SPAWN_MARGIN.y;
   const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
+  // 구름 마을 섬 위 랜덤 스폰 (다른 사람과 180 이상 이격) — v3.8
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const p = randomCloudIslandPoint();
+    let tooClose = false;
+    for (const c of cloudClients) {
+      if (Math.hypot((Number(c.cloudX) || 0) - p.x, (Number(c.cloudY) || 0) - p.y) < 180) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (!tooClose) return p;
+  }
+  // 모두 가까우면(사람이 많을 때) 기존처럼 월드 전체 랜덤
   for (let attempt = 0; attempt < 16; attempt += 1) {
     const x = crypto.randomInt(minX, maxX + 1);
     const y = crypto.randomInt(minY, maxY + 1);

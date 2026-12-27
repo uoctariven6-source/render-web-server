@@ -489,13 +489,16 @@
       keys: new Set(),
       raf: null, lastFrame: 0, lastMoveSentAt: 0, lastSent: { x: 0, y: 0 },
       lastBubbleTick: 0,
-      view: { scale: 1, cx: 800, cy: 500, panX: 0, panY: 0, vw: 0, vh: 0, drag: null, draggingActive: false },
+      view: { scale: 1, cx: 800, cy: 500, panX: 0, panY: 0, vw: 0, vh: 0, drag: null, draggingActive: false, pinch: null },
       popoverId: null,
       logOpen: false,
       friends: [], friendsLoaded: false,
       invite: null, inviteTimer: null,
       keyBound: false, skyBuilt: false,
-      lastInviteResult: null
+      lastInviteResult: null,
+      // v3.8: Three.js 구름 마을 3D (WebGL) — 불가 환경에서는 기존 2D 월드로 폴백
+      mode3d: false, three: null, preview: null, modLoading: null,
+      lostSince: 0, rebuildCount: 0
     }
   };
 
@@ -4779,6 +4782,89 @@
   //   - 혼잣말(생각 풍선) / 거리 기반 입체 말풍선(크기·투명도·블러·응성거림)
   //   - 아바타 클릭 → 프로필 팝오버 → 친구 추가 · 채팅방 생성/실시간 초대
   // =========================================================================
+  // ---- v3.8: Three.js 구름 마을 3D 어댑터 (public/cloud-3d.js ES 모듈) ----
+  function cloudGet3DModule() {
+    const c = state.cloud;
+    if (window.SUDACloud3D) return Promise.resolve(window.SUDACloud3D);
+    if (c.modLoading) return c.modLoading;
+    c.modLoading = new Promise((resolve) => {
+      let done = false;
+      const finish = (mod) => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('sudabang:cloud3d-ready', onReady);
+        window.clearTimeout(timer);
+        c.modLoading = null;
+        resolve(mod || window.SUDACloud3D || null);
+      };
+      const onReady = (event) => finish((event && event.detail) || window.SUDACloud3D || null);
+      window.addEventListener('sudabang:cloud3d-ready', onReady);
+      const timer = window.setTimeout(() => finish(window.SUDACloud3D || null), 2200);
+    });
+    return c.modLoading;
+  }
+
+  async function ensureCloud3D() {
+    const c = state.cloud;
+    if (c.three) return c.three;
+    const mod = await cloudGet3DModule();
+    if (!mod || !mod.available || typeof mod.createWorld !== 'function') return null;
+    try {
+      const world = mod.createWorld(els.cloudViewport);
+      if (!world) return null;
+      mod.world = world;
+      c.three = world;
+      return world;
+    } catch (err) {
+      console.warn('[cloud3d] world init failed:', err && err.message);
+      return null;
+    }
+  }
+
+  // WebGL 컨텍스트를 더 이상 만들 수 없으면 기존 2D DOM 월드로 안전하게 폴백합니다.
+  function cloudFallbackTo2D() {
+    const c = state.cloud;
+    c.mode3d = false;
+    c.three = null;
+    c.lostSince = 0;
+    if (window.SUDACloud3D) window.SUDACloud3D.world = null;
+    if (els.cloudViewport) els.cloudViewport.classList.remove('cloud-3d');
+    for (const p of c.participants.values()) {
+      if (p.artEl) {
+        p.artEl.className = 'cloud-avatar-art';
+        p.artEl.innerHTML = cloudAvatarMarkup(p.cloudAvatar || null, 120);
+      }
+    }
+    cloudLayout();
+    for (const p of c.participants.values()) updateCloudParticipantDom(p);
+  }
+
+  // WebGL 컨텍스트가 복구되지 않을 때(모바일 배경 전환 등) 3D 월드를 다시 만듭니다.
+  function rebuildCloud3D() {
+    const c = state.cloud;
+    const mod = window.SUDACloud3D;
+    if (!mod || !mod.available || typeof mod.createWorld !== 'function') { cloudFallbackTo2D(); return false; }
+    try { if (c.three) c.three.dispose(); } catch (_) {}
+    c.three = null;
+    try {
+      const world = mod.createWorld(els.cloudViewport);
+      if (!world) { cloudFallbackTo2D(); return false; }
+      mod.world = world;
+      c.three = world;
+      c.lostSince = 0;
+      const { vw, vh } = cloudViewportSize();
+      world.resize(vw, vh);
+      world.syncParticipants(cloudSnapshotParticipants());
+      if (c.you) world.setFocus(c.myPos.x, c.myPos.y);
+      if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
+      return true;
+    } catch (err) {
+      console.warn('[cloud3d] rebuild failed:', err && err.message);
+      cloudFallbackTo2D();
+      return false;
+    }
+  }
+
   function cloudNormalizeAvatar(cfg) {
     if (window.SUDA && typeof window.SUDA.normalizeCloudAvatar === 'function') return window.SUDA.normalizeCloudAvatar(cfg);
     return { ...CLOUD_DEFAULT_AVATAR };
@@ -5233,9 +5319,40 @@
     });
   }
 
+  const CLOUD_AVATAR_3D_HEIGHT = 112; // 월드 단위 — 구름 마을 3D 아바타 키(오버레이/클릭 영역 오프셋)
+
+  function cloudSnapshotParticipants() {
+    const c = state.cloud;
+    const out = [];
+    for (const p of c.participants.values()) {
+      const isMe = cloudIsMe(p.id);
+      out.push({
+        id: p.id,
+        x: isMe ? c.myPos.x : p.dx,
+        y: isMe ? c.myPos.y : p.dy,
+        cloudAvatar: p.cloudAvatar || null,
+        isMe
+      });
+    }
+    return out;
+  }
+
   function renderCloudParticipantArt(p) {
     if (!p || !p.artEl) return;
-    p.artEl.innerHTML = cloudAvatarMarkup(p.cloudAvatar || null, 120);
+    const c = state.cloud;
+    const norm = cloudNormalizeAvatar(p.cloudAvatar || null);
+    if (c.mode3d) {
+      // 3D: 실제 지오메트리는 WebGL이 그리고, HTML art 레이어는 클릭 판정과 상태 클래스만 맡는다.
+      p.artEl.innerHTML = '';
+      p.artEl.className = `cloud-avatar-art cav-3d-hit cav-body-${norm.body} cav-theme-${norm.theme}`;
+      if (p.el) {
+        p.el.className = 'cloud-avatar' + (cloudIsMe(p.id) ? ' me' : '') + ` cav-body-${norm.body} cav-theme-${norm.theme}`;
+      }
+      if (c.three) c.three.updateAvatar(p.id, norm);
+    } else {
+      p.artEl.className = 'cloud-avatar-art';
+      p.artEl.innerHTML = cloudAvatarMarkup(norm, 120);
+    }
     const label = cloudIsMe(p.id) ? `나 (${p.nickname})` : p.nickname;
     if (p.nameEl) p.nameEl.textContent = label;
     if (p.artEl) {
@@ -5246,8 +5363,24 @@
 
   function updateCloudParticipantDom(p) {
     if (!p || !p.el) return;
-    const x = cloudIsMe(p.id) ? state.cloud.myPos.x : p.dx;
-    const y = cloudIsMe(p.id) ? state.cloud.myPos.y : p.dy;
+    const c = state.cloud;
+    const isMe = cloudIsMe(p.id);
+    const x = isMe ? c.myPos.x : p.dx;
+    const y = isMe ? c.myPos.y : p.dy;
+    p.el.dataset.wx = x.toFixed(1);
+    p.el.dataset.wy = y.toFixed(1);
+    if (c.mode3d && c.three) {
+      // 3D 좌표를 화면 픽셀로 투영(Project): 발밑 → 왼쪽/위, 키 → --av-h
+      const foot = c.three.project(x, y, 0);
+      const head = c.three.project(x, y, CLOUD_AVATAR_3D_HEIGHT + 6);
+      p.el.style.left = `${foot.x.toFixed(1)}px`;
+      p.el.style.top = `${foot.y.toFixed(1)}px`;
+      const hpx = Math.max(26, Math.min(460, foot.y - head.y));
+      p.el.style.setProperty('--av-h', `${hpx.toFixed(1)}px`);
+      p.el.style.setProperty('--av-w', `${(hpx * 0.88).toFixed(1)}px`);
+      p.el.style.opacity = foot.visible ? '' : '0';
+      return;
+    }
     p.el.style.left = `${x.toFixed(1)}px`;
     p.el.style.top = `${y.toFixed(1)}px`;
   }
@@ -5256,7 +5389,10 @@
     const c = state.cloud;
     if (!els.cloudAvatars) return;
     for (const el of Array.from(els.cloudAvatars.children)) {
-      if (!c.participants.has(el.dataset.id)) el.remove();
+      if (!c.participants.has(el.dataset.id)) {
+        if (c.mode3d && c.three && el.dataset.id) c.three.removeAvatar(el.dataset.id);
+        el.remove();
+      }
     }
     for (const p of c.participants.values()) {
       if (!p.el) buildCloudParticipantDom(p);
@@ -5270,6 +5406,7 @@
         }
       }
     }
+    if (c.mode3d && c.three) c.three.syncParticipants(cloudSnapshotParticipants());
   }
 
   function updateCloudCount(n) {
@@ -5475,6 +5612,12 @@
     const { vw, vh } = cloudViewportSize();
     c.view.vw = vw;
     c.view.vh = vh;
+    if (c.mode3d && c.three) {
+      c.three.resize(vw, vh);
+      if (c.you) c.three.setFocus(c.myPos.x, c.myPos.y);
+      for (const p of c.participants.values()) updateCloudParticipantDom(p);
+      return;
+    }
     const compact = vw <= 720;
     const fit = Math.min(vw / CLOUD_WORLD.width, vh / CLOUD_WORLD.height);
     const scale = compact ? Math.max(0.5, Math.min(0.8, vw / 620)) : Math.max(0.6, Math.min(1.05, fit * 1.16));
@@ -5503,6 +5646,7 @@
 
   function applyCloudCamera() {
     const c = state.cloud;
+    if (c.mode3d && c.three) return; // 3D: 카메라는 Three.js가 직접 갱신
     const { vw, vh, scale, cx, cy } = c.view;
     if (!els.cloudWorld) return;
     const tx = vw / 2 - cx * scale;
@@ -5531,7 +5675,7 @@
     c.lastFrame = 0;
     const step = (ts) => {
       if (!c.open) { c.raf = null; return; }
-      const dt = c.lastFrame ? Math.min(0.05, (ts - c.lastFrame) / 1000) : 0.016;
+      const dt = c.lastFrame ? Math.min(0.3, (ts - c.lastFrame) / 1000) : 0.016;
       c.lastFrame = ts;
       cloudFrame(dt, ts);
       c.raf = window.requestAnimationFrame(step);
@@ -5607,8 +5751,30 @@
       if (Math.abs(p.x - p.dx) > 0.05 || Math.abs(p.y - p.dy) > 0.05) {
         p.dx += (p.x - p.dx) * k;
         p.dy += (p.y - p.dy) * k;
-        updateCloudParticipantDom(p);
+        if (!c.mode3d) updateCloudParticipantDom(p);
       }
+    }
+
+    if (c.mode3d && c.three) {
+      const nowMs = ts || ((window.performance && performance.now) ? performance.now() : Date.now());
+      if (typeof c.three.isContextLost === 'function' && c.three.isContextLost()) {
+        // WebGL 컨텍스트 손실: 잠시 기다린 뒤에도 복구되지 않으면 3D 월드를 다시 만들고,
+        // 그래도 안 되면 cloudFallbackTo2D()로 2D 폴백합니다.
+        if (!c.lostSince) c.lostSince = nowMs;
+        else if (nowMs - c.lostSince > 1000 && c.rebuildCount < 2) {
+          c.rebuildCount += 1;
+          if (rebuildCloud3D()) {
+            for (const p of c.participants.values()) updateCloudParticipantDom(p);
+          }
+        }
+      } else {
+        c.lostSince = 0;
+        c.three.frame(dt, ts || 0, { participants: cloudSnapshotParticipants() });
+      }
+      for (const p of c.participants.values()) updateCloudParticipantDom(p);
+      updateCloudBubbleDistances(false);
+      if (c.popoverId) positionCloudPopover();
+      return;
     }
 
     if (!c.view.draggingActive) clampCloudCamera(false);
@@ -5672,14 +5838,24 @@
     const vp = els.cloudViewport;
     if (!vp || vp.dataset.bound === '1') return;
     vp.dataset.bound = '1';
+    const pointers = new Map(); // v3.8: 핀치 줌(멀티터치) 추적
     vp.addEventListener('pointerdown', (event) => {
       const c = state.cloud;
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-join-hint'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
+      }
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (c.mode3d && pointers.size === 2) {
+        const pts = Array.from(pointers.values());
+        c.view.pinch = { dist: Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) };
+        c.view.drag = null;
+        c.view.draggingActive = false;
+        vp.classList.remove('is-dragging');
+        return;
       }
       c.view.drag = {
         pointerId: event.pointerId,
@@ -5691,6 +5867,17 @@
     });
     vp.addEventListener('pointermove', (event) => {
       const c = state.cloud;
+      if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (c.mode3d && pointers.size === 2 && c.view.pinch) {
+        const pts = Array.from(pointers.values());
+        const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+        if (c.three && dist > 0) {
+          const factor = Math.max(0.8, Math.min(1.25, c.view.pinch.dist / dist));
+          if (Math.abs(factor - 1) > 0.0015) c.three.zoomBy(factor);
+        }
+        c.view.pinch.dist = dist;
+        return;
+      }
       const drag = c.view.drag;
       if (!drag || drag.pointerId !== event.pointerId) return;
       const dx = event.clientX - drag.lastX;
@@ -5704,15 +5891,21 @@
         closeCloudPopover();
       }
       if (drag.moved) {
-        const scale = c.view.scale || 1;
-        const { minX, maxX, minY, maxY } = cloudCameraBounds();
-        c.view.cx = Math.max(minX, Math.min(maxX, c.view.cx - dx / scale));
-        c.view.cy = Math.max(minY, Math.min(maxY, c.view.cy - dy / scale));
-        applyCloudCamera();
+        if (c.mode3d && c.three) {
+          c.three.orbitBy(dx, dy); // 3D: 드래그로 카메라 회전(Orbit)
+        } else {
+          const scale = c.view.scale || 1;
+          const { minX, maxX, minY, maxY } = cloudCameraBounds();
+          c.view.cx = Math.max(minX, Math.min(maxX, c.view.cx - dx / scale));
+          c.view.cy = Math.max(minY, Math.min(maxY, c.view.cy - dy / scale));
+          applyCloudCamera();
+        }
       }
     });
     const endDrag = (event) => {
       const c = state.cloud;
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) c.view.pinch = null;
       const drag = c.view.drag;
       if (!drag || drag.pointerId !== event.pointerId) return;
       c.view.drag = null;
@@ -5720,11 +5913,21 @@
       if (drag.moved) {
         c.view.draggingActive = false;
         vp.classList.remove('is-dragging');
-        c.view.panX = c.view.cx - c.myPos.x;
-        c.view.panY = c.view.cy - c.myPos.y;
+        if (!c.mode3d) {
+          c.view.panX = c.view.cx - c.myPos.x;
+          c.view.panY = c.view.cy - c.myPos.y;
+        }
         return;
       }
       if (event.type === 'pointerup' && c.joined) {
+        if (c.mode3d && c.three) {
+          const world = c.three.pick(event.clientX, event.clientY); // Raycaster: 바다/구름 섬 클릭
+          if (world) {
+            c.myTarget = { x: world.x, y: world.y };
+            closeCloudPopover();
+          }
+          return;
+        }
         const rect = vp.getBoundingClientRect();
         const world = cloudScreenToWorld(event.clientX - rect.left, event.clientY - rect.top);
         c.myTarget = {
@@ -5736,6 +5939,13 @@
     };
     vp.addEventListener('pointerup', endDrag);
     vp.addEventListener('pointercancel', endDrag);
+    vp.addEventListener('wheel', (event) => {
+      const c = state.cloud;
+      if (!c.open || !c.mode3d || !c.three) return;
+      event.preventDefault();
+      const dy = Math.max(-140, Math.min(140, event.deltaY));
+      c.three.zoomBy(Math.exp(dy * 0.0012));
+    }, { passive: false });
   }
 
   // ---- 프로필 팝오버 (아바타 클릭) ----
@@ -5836,14 +6046,21 @@
     if (!c.popoverId || !els.cloudPopover || els.cloudPopover.hidden) return;
     const p = c.participants.get(c.popoverId);
     if (!p) return;
-    const screen = cloudWorldToScreen(p.dx, p.dy);
     const vw = c.view.vw;
     const vh = c.view.vh;
     const popW = els.cloudPopover.offsetWidth || 244;
     const popH = els.cloudPopover.offsetHeight || 190;
+    let screen = null;
+    let baseScale = c.view.scale;
+    if (c.mode3d && c.three) {
+      screen = c.three.project(p.dx, p.dy, CLOUD_AVATAR_3D_HEIGHT * 0.92);
+      baseScale = 1;
+    } else {
+      screen = cloudWorldToScreen(p.dx, p.dy);
+    }
     let left = screen.x - popW / 2;
-    let top = screen.y - 92 * c.view.scale - popH - 14;
-    if (top < 8) top = screen.y + 76 * c.view.scale + 12;
+    let top = screen.y - 92 * baseScale - popH - 14;
+    if (top < 8) top = screen.y + 76 * baseScale + 12;
     left = Math.max(8, Math.min(vw - popW - 8, left));
     top = Math.max(8, Math.min(vh - popH - 8, top));
     els.cloudPopover.style.left = `${Math.round(left)}px`;
@@ -5861,9 +6078,27 @@
     els.cloudAvatarError.hidden = !message;
   }
 
+  function cloudPreview3dActive() {
+    const c = state.cloud;
+    return Boolean(c.preview && c.preview.setAvatar);
+  }
+
   function renderCloudAvatarModal() {
     if (!cloudAvatarDraft) return;
-    els.cloudAvatarPreview.innerHTML = cloudAvatarMarkup(cloudAvatarDraft, 156);
+    const c = state.cloud;
+    if (cloudPreview3dActive() && c.preview.setAvatar(cloudAvatarDraft)) {
+      // v3.8: 실제 3D 회전 미리보기 (옵션을 바꾸면 즉시 지오메트리 재조립)
+      els.cloudAvatarPreview.classList.add('cav-3d');
+      els.cloudAvatarPreview.dataset.body = cloudAvatarDraft.body;
+      els.cloudAvatarPreview.dataset.theme = cloudAvatarDraft.theme;
+    } else {
+      if (c.preview && els.cloudAvatarPreview.classList.contains('cav-3d')) {
+        // 3D 미리보기를 만들 수 없으면 SVG 폴백
+        try { c.preview.stop(); } catch (_) {}
+        els.cloudAvatarPreview.classList.remove('cav-3d');
+      }
+      els.cloudAvatarPreview.innerHTML = cloudAvatarMarkup(cloudAvatarDraft, 156);
+    }
     els.cloudAvatarOptions.textContent = '';
     const options = (window.SUDA && window.SUDA.CLOUD_AVATAR_OPTIONS) || {};
     const groups = [
@@ -5921,18 +6156,56 @@
     }
   }
 
-  function openCloudAvatarModal() {
+  async function openCloudAvatarModal() {
     const c = state.cloud;
     if (c.open && !c.avatarLoaded) ensureCloudAvatarLoaded();
     cloudAvatarDraft = cloudNormalizeAvatar(c.avatar || null);
     cloudAvatarError('');
-    renderCloudAvatarModal();
+    // v3.8: WebGL이 있으면 3D 회전 미리보기 렌더러 준비 (없으면 기존 SVG 폴백)
+    if (!c.preview) {
+      const mod = await cloudGet3DModule();
+      if (mod && mod.available && typeof mod.createAvatarPreview === 'function') {
+        try {
+          const prev = mod.createAvatarPreview(els.cloudAvatarPreview);
+          if (prev) {
+            c.preview = prev;
+            mod.preview = prev;
+          }
+        } catch (err) {
+          console.warn('[cloud3d] preview init failed:', err && err.message);
+          c.preview = null;
+        }
+      }
+    }
     els.cloudAvatarModal.hidden = false;
+    if (c.preview) {
+      let started = false;
+      try { started = Boolean(c.preview.start(cloudAvatarDraft)); } catch (_) { started = false; }
+      if (started) {
+        els.cloudAvatarPreview.classList.add('cav-3d');
+      } else {
+        c.preview = null;
+        els.cloudAvatarPreview.classList.remove('cav-3d');
+      }
+    }
+    renderCloudAvatarModal();
+    if (c.preview) window.requestAnimationFrame(() => { try { if (state.cloud.preview) state.cloud.preview.resize(); } catch (_) {} });
     try { els.cloudAvatarSaveBtn.focus(); } catch (_) {}
+  }
+
+  function disposeCloudPreview() {
+    const c = state.cloud;
+    if (!c.preview) return;
+    try { c.preview.dispose(); } catch (_) {}
+    c.preview = null;
+    if (window.SUDACloud3D) window.SUDACloud3D.preview = null;
+    if (els.cloudAvatarPreview) els.cloudAvatarPreview.classList.remove('cav-3d');
   }
 
   function closeCloudAvatarModal() {
     if (els.cloudAvatarModal) els.cloudAvatarModal.hidden = true;
+    // 모달을 닫을 때 미리보기 WebGL 컨텍스트를 반환해 모바일/저사양에서도 컨텍스트를 아낍니다.
+    disposeCloudPreview();
     cloudAvatarDraft = null;
   }
 
@@ -6016,12 +6289,14 @@
     for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
     c.bubbles.clear();
     c.participants.clear();
+    if (c.three) { try { c.three.clearAvatars(); } catch (_) {} }
     c.log = [];
     c.you = null;
     c.myTarget = null;
     c.keys.clear();
     c.view.drag = null;
     c.view.draggingActive = false;
+    c.view.pinch = null;
     c.view.panX = 0;
     c.view.panY = 0;
     c.popoverId = null;
@@ -6036,6 +6311,7 @@
     if (els.cloudView) els.cloudView.hidden = true;
     if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
     if (els.cloudAvatarModal) els.cloudAvatarModal.hidden = true;
+    disposeCloudPreview();
     cloudAvatarDraft = null;
     hideCloudStatus();
     if (els.app) els.app.classList.remove('cloud-mode');
@@ -6052,11 +6328,27 @@
     if (els.app) els.app.classList.add('cloud-mode');
     els.cloudView.hidden = false;
     els.cloudPopover.hidden = true;
+    c.rebuildCount = 0;
+    c.lostSince = 0;
     buildCloudSky();
     bindCloudKeys();
     bindCloudPointer();
     await ensureCloudAvatarLoaded();
     if (!c.open) return;
+    // v3.8: Three.js 구름 마을(WebGL) 우선 — 불가 환경(jsdom 등)은 기존 2D 월드로 폴백
+    if (!c.mode3d) {
+      if (els.cloudJoinHint) els.cloudJoinHint.hidden = false;
+      if (els.cloudJoinHintText) els.cloudJoinHintText.textContent = '구름 마을을 불러오는 중…';
+      const world = await ensureCloud3D();
+      if (!c.open) return;
+      if (world) {
+        c.mode3d = true;
+        c.rebuildCount = 0;
+        c.lostSince = 0;
+        if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
+        cloudLayout();
+      }
+    }
     connectCloud();
     window.requestAnimationFrame(() => { if (c.open) cloudLayout(); });
   }
@@ -6229,6 +6521,7 @@
             if (p.bubbleEl && p.bubbleEl.record) removeCloudBubble(p.bubbleEl.record.id, { keepLog: true });
             if (p.el) p.el.remove();
             c.participants.delete(msg.id);
+            if (c.three) { try { c.three.removeAvatar(msg.id); } catch (_) {} }
           }
         }
         updateCloudCount(msg.count != null ? msg.count : c.participants.size);
@@ -6282,7 +6575,7 @@
     if (els.cloudComposerHint) {
       els.cloudComposerHint.textContent = think
         ? '혼잣말은 아바타 위에 몽글몽글한 생각 풍선으로 떠 있다가 잠시 뒤 서서히 사라져요'
-        : '가까울수록 또렷하게 들려요 · 멀어지면 작고 흐려져요 · 반경 밖이면 ··· 로 들려요 · 클릭/드래그 이동, WASD·방향키 이동';
+        : '가까울수록 또렷하게 들려요 · 멀어지면 작고 흐려져요 · 반경 밖이면 ··· 로 들려요 · 드래그 회전, 휠 줌, 클릭/터치·WASD 이동';
     }
   }
 
@@ -6317,6 +6610,10 @@
 
   function recenterCloudCamera() {
     const c = state.cloud;
+    if (c.mode3d && c.three) {
+      c.three.recenter(); // 3D: 기본 Orbit 각도·줌·내 위치로 부드럽게 복귀
+      return;
+    }
     c.view.panX = 0;
     c.view.panY = 0;
     if (c.you) {
@@ -6822,6 +7119,22 @@
     }
     closeSocket();
   });
+
+  // v3.8: 구름 마을 3D 디버그/검증 핸들 (읽기 전용 스냅샷)
+  window.__sudabangCloud3d = () => {
+    const c = state.cloud;
+    const mod = window.SUDACloud3D || null;
+    return {
+      mode3d: Boolean(c.mode3d),
+      moduleLoaded: Boolean(mod),
+      moduleAvailable: mod ? Boolean(mod.available) : null,
+      three: mod ? mod.three : null,
+      world: c.three ? c.three.debug() : null,
+      preview: c.preview ? c.preview.debug() : null,
+      project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
+      viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()
+    };
+  };
 
   // Initial state
   setupViewport();

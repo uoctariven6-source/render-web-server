@@ -240,8 +240,8 @@ try {
   check('rooms_json 은 jsonb', roomsType && roomsType.data_type === 'jsonb', JSON.stringify(roomsType));
 
   const health = await (await fetch(`${BASE}/api/health`)).json();
-  check('GET /api/health -> version 3.7.0, push.enabled true',
-    health.version === '3.7.0' && health.push && health.push.enabled === true, JSON.stringify(health));
+  check('GET /api/health -> version 3.8.0, push.enabled true',
+    health.version === '3.8.0' && health.push && health.push.enabled === true, JSON.stringify(health));
   const vapid = await call(BASE, 'GET', '/api/push/vapid-public-key');
   check('GET /api/push/vapid-public-key -> enabled true + 공개키 반환 (개인키 미노출)',
     vapid.status === 200 && vapid.json.ok === true && vapid.json.enabled === true && vapid.json.publicKey === VAPID.publicKey &&

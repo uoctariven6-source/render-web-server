@@ -425,7 +425,7 @@ try {
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.0.0 + db connected', health2.version === '4.0.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.0.1 + db connected', health2.version === '4.0.1' && health2.db.connected === true);
   const citAfter = (await call('GET', '/api/cloud/citizen', { cookie: ckA })).json.citizen;
   check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items, equipped accessories/vehicle/home and totalEarned', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.totalEarned === 1000, JSON.stringify(citAfter));
   const rowAfter = await tierRows(USERS.A);

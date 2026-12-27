@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.0.0';
+const APP_VERSION = '4.0.1';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 

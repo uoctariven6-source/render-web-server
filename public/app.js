@@ -294,6 +294,8 @@
     cloudSendBtn: $('cloud-send-btn'),
     cloudComposerHint: $('cloud-composer-hint'),
     cloudStatus: $('cloud-status'),
+    cloud3dRetry: $('cloud-3d-retry'),
+    cloud3dRetryLabel: $('cloud-3d-retry-label'),
     cloudPopover: $('cloud-popover'),
     cloudJoinHint: $('cloud-join-hint'),
     cloudJoinHintText: $('cloud-join-hint-text'),
@@ -534,6 +536,51 @@
 
   // 구름 도시 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤 — v4.0 5층 도시)
   const CLOUD_WORLD = { width: 6000, height: 3800 };
+  // v4.0.1: 2D 폴백에서도 장소가 사라지지 않도록 3D 도시(cloud-city.js CITY_BLOCKS/CITY_ROADS)와
+  // 같은 좌표·이름·층 테마로 그리는 2D 구름 도시 지도 데이터.
+  const CLOUD_FLOOR_THEMES = [
+    null,
+    { id: 'day', name: '1층 · 구름 광장', ground: '#ded8f5', block: '#efeaff', lawn: '#9fe0b2', road: '#8b91b8', lane: '#fff7d6', accent: '#3b5bdb', ink: '#2f3a66', labelBg: 'rgba(255,255,255,0.86)', tower: '#dfe6ff' },
+    { id: 'mint', name: '2층 · 민트 가든', ground: '#d3f2e6', block: '#e2f8ee', lawn: '#86ddb3', road: '#7fa8a0', lane: '#fffbe6', accent: '#17997a', ink: '#1d4a3e', labelBg: 'rgba(255,255,255,0.86)', tower: '#d7f4ea' },
+    { id: 'sunset', name: '3층 · 노을 타운', ground: '#f5dfc8', block: '#fbe7d4', lawn: '#e8c97a', road: '#a88f86', lane: '#fff2cf', accent: '#e06b2d', ink: '#5a3320', labelBg: 'rgba(255,250,242,0.88)', tower: '#ffe4c9' },
+    { id: 'rose', name: '4층 · 로즈 힐', ground: '#f4d9e8', block: '#fae3ef', lawn: '#f0bfd4', road: '#9c8598', lane: '#fff0f6', accent: '#c53f7a', ink: '#5a2742', labelBg: 'rgba(255,247,251,0.88)', tower: '#ffe0ec' },
+    { id: 'starlight', name: '5층 · 별빛 스카이', ground: '#2c3260', block: '#333a72', lawn: '#3f7f8f', road: '#4a518c', lane: '#ffe9a8', accent: '#c9a227', ink: '#f2f4ff', labelBg: 'rgba(22,28,64,0.86)', tower: '#3a4180' }
+  ];
+  const CLOUD_CITY_BLOCKS = [
+    { id: 'restaurant', name: '구름 식당', wx: 735, wy: 440, w: 1160, d: 640, kind: 'restaurant' },
+    { id: 'mart', name: '구름 마트', wx: 2250, wy: 440, w: 1180, d: 640, kind: 'mart' },
+    { id: 'accessory', name: '악세서리 상점', wx: 3750, wy: 440, w: 1160, d: 640, kind: 'accessory' },
+    { id: 'cafe', name: '구름 카페', wx: 5265, wy: 420, w: 1080, d: 600, kind: 'cafe' },
+    { id: 'workA', name: '일터 A', wx: 735, wy: 1425, w: 1160, d: 640, kind: 'work', jobSlot: 0 },
+    { id: 'park', name: '구름 공원', wx: 2250, wy: 1425, w: 1300, d: 740, kind: 'park' },
+    { id: 'dealer', name: '자동차 전시장', wx: 3750, wy: 1425, w: 1160, d: 640, kind: 'dealer' },
+    { id: 'workB', name: '일터 B', wx: 5265, wy: 1425, w: 1160, d: 640, kind: 'work', jobSlot: 1 },
+    { id: 'sports', name: '구름 운동장', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'sports' },
+    { id: 'housing', name: '주거 단지', wx: 2250, wy: 2375, w: 1300, d: 740, kind: 'housing' },
+    { id: 'library', name: '구름 도서관', wx: 3750, wy: 2375, w: 1160, d: 640, kind: 'library' },
+    { id: 'towers', name: '구름 타워', wx: 5265, wy: 2375, w: 1200, d: 700, kind: 'towers' },
+    { id: 'garden', name: '구름 정원', wx: 735, wy: 3340, w: 1300, d: 740, kind: 'garden' },
+    { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
+    { id: 'parking', name: '구름 주차장', wx: 3750, wy: 3340, w: 1300, d: 740, kind: 'parking' },
+    { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
+  ];
+  const CLOUD_FLOOR_JOBS = [
+    null,
+    ['구름 오피스', '물류센터'],
+    ['클라우드 금융', '부티크'],
+    ['테크 랩', '디자인 스튜디오'],
+    ['아트 갤러리', '하늘 법무법인'],
+    ['하늘 의회', '벤처 캐피탈']
+  ];
+  const CLOUD_CITY_ROADS = {
+    horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
+    vertical: [{ x: 1500, w: 180 }, { x: 3000, w: 240 }, { x: 4500, w: 180 }]
+  };
+  const CLOUD_PLACE_FILL = {
+    restaurant: '#fff0dc', cafe: '#f6e3cf', mart: '#e4f0ff', accessory: '#ffe6f2', work: '#e8ecff',
+    dealer: '#e6edf7', library: '#fff6d9', towers: '#eae6ff', hotel: '#ffe9e2', parking: '#d7dcec',
+    housing: '#eafaf0', park: '#e2f8e8', sports: '#e3f4ff', garden: '#eefbe6', farm: '#fbf6dc'
+  };
   const CLOUD_HEARING_RADIUS = 780;
   const CLOUD_CLOSE_RADIUS = 170; // world units — full clarity inside this distance
   const CLOUD_MOVE_SPEED = 190; // v4.0: 사람이 자연스럽게 걷는 속도 (기존 600 → 190)
@@ -5008,32 +5055,70 @@
   //   - 아바타 클릭 → 프로필 팝오버 → 친구 추가 · 채팅방 생성/실시간 초대
   // =========================================================================
   // ---- v3.8: Three.js 구름 마을 3D 어댑터 (public/cloud-3d.js ES 모듈) ----
+  // v4.0.1: 모듈 로딩 타임아웃을 넉넉히(15초) 두고, script 오류 이벤트가 났을 때만 즉시 실패합니다.
+  const CLOUD3D_LOAD_TIMEOUT_MS = 15000;
+  let cloud3dScriptFailed = false;
+  window.addEventListener('error', (event) => {
+    const t = event && event.target;
+    if (t && t.tagName === 'SCRIPT' && /\/cloud-3d\.js(\?|$)/.test(t.src || '')) {
+      cloud3dScriptFailed = true;
+      try { t.dataset.sudabangFailed = '1'; } catch (_) {}
+    }
+  }, true);
+
   function cloudGet3DModule() {
     const c = state.cloud;
     if (window.SUDACloud3D) return Promise.resolve(window.SUDACloud3D);
     if (c.modLoading) return c.modLoading;
+    if (cloud3dScriptFailed) return Promise.resolve(null);
     c.modLoading = new Promise((resolve) => {
       let done = false;
       const finish = (mod) => {
         if (done) return;
         done = true;
         window.removeEventListener('sudabang:cloud3d-ready', onReady);
+        window.removeEventListener('error', onResourceError, true);
         window.clearTimeout(timer);
         c.modLoading = null;
         resolve(mod || window.SUDACloud3D || null);
       };
       const onReady = (event) => finish((event && event.detail) || window.SUDACloud3D || null);
+      const onResourceError = (event) => {
+        const t = event && event.target;
+        if (t && t.tagName === 'SCRIPT' && /\/cloud-3d\.js(\?|$)/.test(t.src || '')) finish(null);
+      };
       window.addEventListener('sudabang:cloud3d-ready', onReady);
-      const timer = window.setTimeout(() => finish(window.SUDACloud3D || null), 2200);
+      window.addEventListener('error', onResourceError, true);
+      // 모바일 실제 네트워크에서 5개 모듈(three 680KB + kit/avatar/city/3d) 다운로드·파싱이
+      // 2.2초를 넘기면 2D로 영구 폴백되던 문제(v4.0.0) → 15초까지 기다립니다.
+      const timer = window.setTimeout(() => finish(window.SUDACloud3D || null), CLOUD3D_LOAD_TIMEOUT_MS);
     });
     return c.modLoading;
+  }
+
+  function cloudRetryLoad3DModule() {
+    if (window.SUDACloud3D) return;
+    if (state.cloud.modLoading) return; // 이미 로딩 중
+    cloud3dScriptFailed = false;
+    try {
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.src = `/cloud-3d.js?retry=${Date.now()}`;
+      s.dataset.retry = '1';
+      s.addEventListener('error', () => { cloud3dScriptFailed = true; });
+      document.body.appendChild(s);
+    } catch (_) {}
   }
 
   async function ensureCloud3D() {
     const c = state.cloud;
     if (c.three) return c.three;
     const mod = await cloudGet3DModule();
-    if (!mod || !mod.available || typeof mod.createWorld !== 'function') return null;
+    if (!mod) return null;
+    if (!mod.available && typeof mod.refreshAvailability === 'function') {
+      try { mod.refreshAvailability(); } catch (_) {}
+    }
+    if (!mod.available || typeof mod.createWorld !== 'function') return null;
     try {
       const world = mod.createWorld(els.cloudViewport);
       if (!world) return null;
@@ -5045,6 +5130,99 @@
       return null;
     }
   }
+
+  // v4.0.1: 2D 폴백 상태에서도 상단에 3D 전환 재시도 버튼을 보여 줍니다.
+  function showCloud3DRetry() {
+    if (!state.cloud.open) return;
+    if (els.cloud3dRetry) {
+      els.cloud3dRetry.hidden = false;
+      els.cloud3dRetry.disabled = false;
+      if (els.cloud3dRetryLabel) els.cloud3dRetryLabel.textContent = '3D로 다시 시도';
+    }
+    if (els.cloudViewport) els.cloudViewport.classList.add('cloud-2d-fallback');
+  }
+
+  function hideCloud3DRetry() {
+    if (els.cloud3dRetry) els.cloud3dRetry.hidden = true;
+    if (els.cloudViewport) els.cloudViewport.classList.remove('cloud-2d-fallback');
+  }
+
+  // 2D 상태(!c.mode3d)에서 3D 월드가 준비되면(늦게 로드된 모듈·재시도 포함) 즉시 3D로 승격합니다.
+  function cloudPromoteTo3D(world) {
+    const c = state.cloud;
+    if (!world || c.mode3d) return false;
+    c.three = world;
+    c.mode3d = true;
+    c.rebuildCount = 0;
+    c.lostSince = 0;
+    if (window.SUDACloud3D) window.SUDACloud3D.world = world;
+    if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
+    hideCloud3DRetry();
+    const placesEl = document.getElementById('cloud-places');
+    if (placesEl) placesEl.hidden = true;
+    try {
+      const { vw, vh } = cloudViewportSize();
+      world.resize(vw, vh);
+      try { world.setFloor(c.floor || 1); } catch (_) {}
+      world.syncParticipants(cloudSnapshotParticipants());
+      if (c.you) world.setFocus(c.myPos.x, c.myPos.y);
+    } catch (err) {
+      console.warn('[cloud3d] promote init failed:', err && err.message);
+    }
+    for (const p of c.participants.values()) renderCloudParticipantArt(p);
+    for (const p of c.participants.values()) updateCloudParticipantDom(p);
+    cloudLayout();
+    return true;
+  }
+
+  async function retryCloud3D() {
+    const c = state.cloud;
+    if (!c.open) return;
+    if (c.mode3d && c.three) { hideCloud3DRetry(); return; }
+    if (els.cloud3dRetry) els.cloud3dRetry.disabled = true;
+    if (els.cloud3dRetryLabel) els.cloud3dRetryLabel.textContent = '3D 불러오는 중…';
+    try {
+      if (!window.SUDACloud3D && !c.modLoading) cloudRetryLoad3DModule();
+      const mod = window.SUDACloud3D || await cloudGet3DModule();
+      let world = null;
+      if (mod) {
+        if (!mod.available && typeof mod.refreshAvailability === 'function') {
+          try { mod.refreshAvailability(); } catch (_) {}
+        }
+        world = await ensureCloud3D();
+      }
+      if (world && c.open && !c.mode3d) {
+        cloudPromoteTo3D(world);
+        for (const p of c.participants.values()) updateCloudParticipantDom(p);
+        showToast('3D 구름 도시로 전환했어요.');
+        return;
+      }
+      if (c.open && !c.mode3d) {
+        showCloud3DRetry();
+        showToast('아직 3D 화면을 열 수 없어요. 2D로 계속 보여 드려요.');
+      }
+    } catch (_) {
+      if (c.open && !c.mode3d) showCloud3DRetry();
+    } finally {
+      if (els.cloud3dRetry) els.cloud3dRetry.disabled = false;
+      if (els.cloud3dRetryLabel) els.cloud3dRetryLabel.textContent = '3D로 다시 시도';
+    }
+  }
+
+  // 타임아웃 뒤 모듈이 늦게 도착해도, 구름 공간이 열려 있고 2D 상태라면 즉시 3D로 자동 승격합니다.
+  window.addEventListener('sudabang:cloud3d-ready', () => {
+    const c = state.cloud;
+    if (!c.open || c.mode3d) return;
+    ensureCloud3D().then((world) => {
+      if (!c.open || c.mode3d) return;
+      if (world) {
+        cloudPromoteTo3D(world);
+        for (const p of c.participants.values()) updateCloudParticipantDom(p);
+      } else {
+        showCloud3DRetry();
+      }
+    }).catch(() => { if (c.open && !c.mode3d) showCloud3DRetry(); });
+  });
 
   // WebGL 컨텍스트를 더 이상 만들 수 없으면 기존 2D DOM 월드로 안전하게 폴백합니다.
   function cloudFallbackTo2D() {
@@ -5062,6 +5240,10 @@
         p.artEl.innerHTML = cloudAvatarMarkup(p.cloudAvatar || null, 120);
       }
     }
+    // v4.0.1: 2D 폴백에서도 장소들이 좌표에 맞게 보이도록 지도를 다시 그립니다.
+    buildCloudPlaces();
+    renderCloudPlacesForFloor(c.floor || 1);
+    showCloud3DRetry();
     cloudLayout();
     for (const p of c.participants.values()) updateCloudParticipantDom(p);
   }
@@ -5073,7 +5255,9 @@
     const c = state.cloud;
     const mod = window.SUDACloud3D;
     if (!c.rebuildLog) c.rebuildLog = [];
-    if (!mod || !mod.available || typeof mod.createWorld !== 'function') { c.rebuildLog.push({ t: Date.now(), ok: false, why: 'no-module' }); cloudFallbackTo2D(); return false; }
+    if (!mod || typeof mod.createWorld !== 'function') { c.rebuildLog.push({ t: Date.now(), ok: false, why: 'no-module' }); cloudFallbackTo2D(); return false; }
+    if (!mod.available && typeof mod.refreshAvailability === 'function') { try { mod.refreshAvailability(); } catch (_) {} }
+    if (!mod.available) { c.rebuildLog.push({ t: Date.now(), ok: false, why: 'webgl-unavailable' }); cloudFallbackTo2D(); return false; }
     let world = null;
     try { world = mod.createWorld(els.cloudViewport); } catch (err) { console.warn('[cloud3d] rebuild failed:', err && err.message); world = null; }
     if (!world) {
@@ -5086,6 +5270,7 @@
     try {
       mod.world = world;
       c.three = world;
+      c.mode3d = true;
       c.lostSince = 0;
       const { vw, vh } = cloudViewportSize();
       world.resize(vw, vh);
@@ -5093,6 +5278,7 @@
       world.syncParticipants(cloudSnapshotParticipants());
       if (c.you) world.setFocus(c.myPos.x, c.myPos.y);
       if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
+      hideCloud3DRetry();
       c.rebuildLog.push({ t: Date.now(), ok: true, attempt: c.rebuildCount });
       return true;
     } catch (err) {
@@ -5466,6 +5652,102 @@
     return `<svg viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">` +
       `<g fill="${fill}"><ellipse cx="60" cy="66" rx="48" ry="24"/><ellipse cx="104" cy="52" rx="44" ry="30"/><ellipse cx="146" cy="66" rx="40" ry="22"/><ellipse cx="100" cy="74" rx="78" ry="18"/></g>` +
       `<g fill="${shade}" opacity="0.5"><ellipse cx="100" cy="86" rx="70" ry="8"/></g></svg>`;
+  }
+
+  // ---- v4.0.1: 2D 폴백 구름 도시 지도 (장소가 사라지지 않게 3D와 같은 좌표·이름으로) ----
+  function buildCloudPlaces() {
+    const c = state.cloud;
+    if (!els.cloudWorld) return;
+    let layer = document.getElementById('cloud-places');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'cloud-places';
+      layer.className = 'cloud-places';
+      layer.setAttribute('aria-hidden', 'true');
+      els.cloudWorld.insertBefore(layer, els.cloudWorld.firstChild);
+    }
+    renderCloudPlacesForFloor(c.floor || 1);
+  }
+
+  function renderCloudPlacesForFloor(floor) {
+    const c = state.cloud;
+    const layer = document.getElementById('cloud-places');
+    if (!layer) return;
+    if (c.mode3d) { layer.hidden = true; return; }
+    layer.hidden = false;
+    const f = Math.max(1, Math.min(5, Number(floor) || 1));
+    const theme = CLOUD_FLOOR_THEMES[f] || CLOUD_FLOOR_THEMES[1];
+    layer.textContent = '';
+    layer.dataset.floor = String(f);
+    layer.dataset.theme = theme.id;
+    layer.dataset.themeName = theme.name;
+    layer.dataset.places = String(CLOUD_CITY_BLOCKS.length + 2);
+    layer.style.setProperty('--cp-ground', theme.ground);
+    layer.style.setProperty('--cp-block', theme.block);
+    layer.style.setProperty('--cp-lawn', theme.lawn);
+    layer.style.setProperty('--cp-road', theme.road);
+    layer.style.setProperty('--cp-lane', theme.lane);
+    layer.style.setProperty('--cp-accent', theme.accent);
+    layer.style.setProperty('--cp-ink', theme.ink);
+    layer.style.setProperty('--cp-label-bg', theme.labelBg);
+    layer.style.setProperty('--cp-tower', theme.tower);
+
+    const mk = (tag, cls, styles) => {
+      const el = document.createElement(tag);
+      el.className = cls;
+      if (styles) for (const k of Object.keys(styles)) el.style[k] = styles[k];
+      return el;
+    };
+    const label = (text) => {
+      const s = document.createElement('span');
+      s.className = 'cloud-place-label';
+      s.textContent = text;
+      return s;
+    };
+
+    layer.appendChild(mk('div', 'cloud-place-ground'));
+    // 대로 3 horizontal + 3 vertical · 중앙 차선
+    for (const r of CLOUD_CITY_ROADS.horizontal) {
+      layer.appendChild(mk('div', 'cloud-place-road h', { left: '0px', top: `${r.y - r.w / 2}px`, width: `${CLOUD_WORLD.width}px`, height: `${r.w}px` }));
+      layer.appendChild(mk('div', 'cloud-place-lane h', { left: '0px', top: `${r.y - 4}px`, width: `${CLOUD_WORLD.width}px`, height: '8px' }));
+    }
+    for (const r of CLOUD_CITY_ROADS.vertical) {
+      layer.appendChild(mk('div', 'cloud-place-road v', { left: `${r.x - r.w / 2}px`, top: '0px', width: `${r.w}px`, height: `${CLOUD_WORLD.height}px` }));
+      layer.appendChild(mk('div', 'cloud-place-lane v', { left: `${r.x - 4}px`, top: '0px', width: '8px', height: `${CLOUD_WORLD.height}px` }));
+    }
+
+    const jobs = CLOUD_FLOOR_JOBS[f] || CLOUD_FLOOR_JOBS[1];
+    for (const b of CLOUD_CITY_BLOCKS) {
+      const name = b.kind === 'work' ? (jobs[b.jobSlot || 0] || b.name) : (b.kind === 'housing' ? '주거 단지 · 집 5채' : b.name);
+      const el = mk('div', `cloud-place cloud-place-block kind-${b.kind}`, {
+        left: `${b.wx - b.w / 2}px`, top: `${b.wy - b.d / 2}px`, width: `${b.w}px`, height: `${b.d}px`,
+        '--cp-fill': CLOUD_PLACE_FILL[b.kind] || theme.block
+      });
+      el.dataset.place = b.id;
+      el.dataset.kind = b.kind;
+      el.dataset.name = name;
+      el.appendChild(label(name));
+      if (b.kind === 'housing') {
+        const houses = mk('div', 'cloud-place-houses');
+        for (let i = 0; i < 5; i += 1) houses.appendChild(mk('span', 'cloud-place-house'));
+        el.appendChild(houses);
+      }
+      layer.appendChild(el);
+    }
+
+    // 중앙 광장 다이얼 + 엘리베이터 타워 (3D와 같은 중심 3000,1900)
+    const plaza = mk('div', 'cloud-place cloud-place-plaza', { left: '2600px', top: '1500px', width: '800px', height: '800px' });
+    plaza.dataset.place = 'plaza';
+    plaza.dataset.kind = 'plaza';
+    plaza.dataset.name = '중앙 광장';
+    const tower = mk('div', 'cloud-place-elevator', { left: '300px', top: '300px', width: '200px', height: '200px' });
+    tower.dataset.place = 'elevator';
+    tower.dataset.kind = 'elevator';
+    tower.dataset.name = '층 이동 엘리베이터';
+    tower.textContent = '엘리베이터';
+    plaza.appendChild(tower);
+    plaza.appendChild(label('중앙 광장'));
+    layer.appendChild(plaza);
   }
 
   function buildCloudSky() {
@@ -6118,7 +6400,7 @@
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
@@ -6606,6 +6888,7 @@
     disposeCloudPreview();
     cloudAvatarDraft = null;
     hideCloudStatus();
+    hideCloud3DRetry();
     if (els.app) els.app.classList.remove('cloud-mode');
     if (els.cloudCount) els.cloudCount.textContent = '0명 이 층에 있는 중';
     if (!opts.keepNotify) ensureNotifySocket();
@@ -6623,6 +6906,7 @@
     c.rebuildCount = 0;
     c.lostSince = 0;
     buildCloudSky();
+    buildCloudPlaces();
     bindCloudKeys();
     bindCloudPointer();
     await ensureCloudAvatarLoaded();
@@ -6637,11 +6921,12 @@
       const world = await ensureCloud3D();
       if (!c.open) return;
       if (world) {
-        c.mode3d = true;
-        c.rebuildCount = 0;
-        c.lostSince = 0;
-        if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
-        cloudLayout();
+        cloudPromoteTo3D(world);
+      } else {
+        // v4.0.1: WebGL을 지금 쓸 수 없어도 2D 지도(장소·아바타)로 계속하고, 다시 시도 버튼을 보여 줍니다.
+        buildCloudPlaces();
+        renderCloudPlacesForFloor(c.floor || 1);
+        showCloud3DRetry();
       }
     }
     connectCloud();
@@ -6749,6 +7034,7 @@
           if (!hadAccount) window.setTimeout(() => { autoEnablePushForLogin().catch(() => {}); }, 0);
         }
         if (c.three && typeof c.three.setFloor === 'function') { try { c.three.setFloor(c.floor); } catch (_) {} }
+        if (!c.mode3d) { buildCloudPlaces(); renderCloudPlacesForFloor(c.floor); }
         c.myPos.x = c.you.x;
         c.myPos.y = c.you.y;
         c.myTarget = null;
@@ -7211,6 +7497,7 @@
     c.participants.clear();
     if (els.cloudAvatars) els.cloudAvatars.textContent = '';
     if (c.three) { try { c.three.setFloor(floor); c.three.clearAvatars(); } catch (_) {} }
+    renderCloudPlacesForFloor(floor);
     const list = (data && Array.isArray(data.participants)) ? data.participants : [];
     for (const p of list) if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
     if (c.you && !c.participants.has(c.you.id)) {
@@ -8012,6 +8299,7 @@
   if (els.cloudLogToggle) els.cloudLogToggle.addEventListener('click', () => toggleCloudLog());
   if (els.cloudLogClose) els.cloudLogClose.addEventListener('click', () => toggleCloudLog(false));
   if (els.cloudRecenterBtn) els.cloudRecenterBtn.addEventListener('click', recenterCloudCamera);
+  if (els.cloud3dRetry) els.cloud3dRetry.addEventListener('click', retryCloud3D);
   if (els.cloudModeTalk) els.cloudModeTalk.addEventListener('click', () => setCloudMode('talk'));
   if (els.cloudModeThink) els.cloudModeThink.addEventListener('click', () => setCloudMode('think'));
   if (els.cloudSendBtn) els.cloudSendBtn.addEventListener('click', sendCloudMessage);
@@ -8056,7 +8344,7 @@
   if (els.cloudViewport) {
     els.cloudViewport.addEventListener('pointerdown', (event) => {
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx'))) return;
+      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx'))) return;
       if (state.cloud.popoverId) closeCloudPopover();
     }, true);
   }
@@ -8288,6 +8576,20 @@
       citizen: c.citizen || null, citizenGuest: Boolean(c.citizenGuest),
       joined: Boolean(c.joined), myPos: { x: c.myPos.x, y: c.myPos.y },
       moveSpeed: CLOUD_MOVE_SPEED, vehicleSpeed: CLOUD_VEHICLE_SPEED,
+      // v4.0.1: 2D 폴백 지도 · 3D 재시도 버튼 · 모듈 로딩 상태
+      moduleLoading: Boolean(c.modLoading),
+      retry3dVisible: Boolean(els.cloud3dRetry && !els.cloud3dRetry.hidden),
+      places2d: (() => {
+        const l = document.getElementById('cloud-places');
+        if (!l) return null;
+        const blocks = [...l.querySelectorAll('.cloud-place-block')];
+        return {
+          hidden: Boolean(l.hidden), floor: Number(l.dataset.floor) || 1, theme: l.dataset.theme || '',
+          count: l.querySelectorAll('.cloud-place').length, blocks: blocks.length,
+          names: blocks.map((e) => e.dataset.name || ''),
+          plaza: Boolean(l.querySelector('.cloud-place-plaza')), elevator: Boolean(l.querySelector('.cloud-place-elevator'))
+        };
+      })(),
       spots: (c.three && c.three.spots) || (mod && mod.SPOTS) || null,
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
       viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()

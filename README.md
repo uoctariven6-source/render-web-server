@@ -6,6 +6,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v4.0.1 — 3D 로딩·모바일 WebGL 안정화 (2D 강제 폴백·장소 사라짐 수정)**
+  - **모듈 로딩 타임아웃 제거**: `<head>`에 `three.module.min.js`·`cloud-kit.js`·`cloud-avatar.js`·`cloud-city.js`·`cloud-3d.js` `<link rel="modulepreload">` 병렬 프리로드, `cloudGet3DModule()` 타임아웃 2.2초 → **15초** (`CLOUD3D_LOAD_TIMEOUT_MS`), `script[src^="/cloud-3d.js"]` `error` 이벤트 시에만 즉시 실패 처리.
+  - **늦은 도착 자동 3D 승격**: 타임아웃 뒤에도 `sudabang:cloud3d-ready`가 도착하고 구름 공간이 열린 2D 상태(`!mode3d`)면 즉시 `ensureCloud3D()`로 3D 승격(`cloudPromoteTo3D`).
+  - **모바일 WebGL2 안전화**: `getContext('webgl2', attrs)`를 여러 속성 조합으로 재시도(`antialias:false`·`powerPreference:'default'` 등), 모바일(≤900px·터치)은 처음부터 **antialias:false · pixelRatio≤1.5 · 그림자 512** 안전 프로파일, 지원 확인용 컨텍스트의 강제 `loseContext()` 제거(프로브 컨텍스트를 첫 월드에 재사용).
+  - **'3D로 다시 시도' 버튼**: `cloudFallbackTo2D()`·WebGL 불가 시 화면 상단에 재시도 버튼(`#cloud-3d-retry`) → `refreshAvailability()` + 3D 재진입.
+  - **2D 폴백 지도**: WebGL을 정말 쓸 수 없어도 16개 장소(광장·식당·카페·마트·악세서리 상점·일터 2·자동차 전시장·주거 단지·공원·운동장·도서관·타워·정원·농장·주차장·호텔)와 중앙 광장·엘리베이터를 3D와 같은 좌표·이름·층 테마로 표시해 장소가 사라지지 않습니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `4.0.1`로 올렸습니다.
 - **v4.0.0 — 5층 구름 도시 대개편 (6000×3800 · 걷기 190/차량 440 · 사람형 3D 아바타 · 실제로 앉는 의자 · 경제·직업·운 · 상점·차량·주택 · 5층 계급)**
   - **자연스러운 걷기 & 사람형 3D 아바타**: 도보 이동 속도를 600 → **190**으로 낮춰 실제 사람 걷기 속도감을 만들고, 차량 탑승 시 **440**으로 빠르게 주행합니다. 아바타는 머리·목·몸통(의상)·양팔(어깨 관절)·양다리(무릎 관절)·발·구름 받침대로 비율을 잡은 **휴머노이드 3D 모델**(걷기 팔·다리 스윙, **의자 앉기 무릎 굽힘**, 운전 자세)로 다시 만들었습니다. 기존 `cloud_avatars` 7개 옵션(체형 4·테마 8·눈 6·헤어 5·액세서리 8·받침대 5·오라 4)과 100% 호환되며, 상점 악세서리(모자·비니·선글라스·헤드폰·리본·꽃·왕관·후광·날개)가 아바타에 바로 장착됩니다.
   - **초대형 5층 구름 도시 (6000×3800)**: 대로(가로 3·세로 3)·사거리·횡단보도 24·가로등·신호등·가로수·가로수길·16개 구역 블록으로 구획화해 수백 명이 동시에 들어와도 붐비지 않습니다. 모든 사용자는 **1층(새내기)**에서 시작해 일하고 돈을 모아 **2층(1,000) → 3층(4,000) → 4층(12,000) → 5층(30,000)**으로 승급하며, 층마다 테마 색감(1층 하늘 구름 광장 · 2층 민트 가든 · 3층 노을 애비뉴 · 4층 로즈 타운 · 5층 별빛 스카이)·고도·보상 배율(×1.0/1.6/2.4/3.4/4.8)·상점·일터·주택 등급이 달라집니다. **출입 규칙은 `1 ≤ 요청 층 ≤ 나의 tier`** — 서버가 HTTP(`POST /api/cloud/floor`)·WebSocket(`cloud-join`/`cloud-floor`/`cloud-move`) 모두에서 검증하고, 엘리베이터 UI도 미해금 층을 잠금 표시합니다. 성능을 위해 **현재 층만 풀 3D**로 그리고 위·아래 층은 Batcher 실루엣으로 수직 입체감을 표현하며, WebSocket 브로드캐스트도 **같은 층 인원끼리만** 오갑니다.
@@ -22,7 +29,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - **실제로 앉는 의자**: 식당·카페·도서관·관중석·광장/공원/정원/농장/주거/일터의 모든 좌석(144석)에 `{ id, x, y(좌석 높이), z, yaw }` 메타데이터를 두고, 가까이 가면 나타나는 **앉기** 프롬프트나 의자 클릭으로 캐릭터가 의자 방향에 맞춰 무릎을 굽히고 앉습니다. 이동 입력 시 자동 기립, 앉은 모습은 `cloud-pose`로 같은 층 사람들에게 실시간 공유됩니다.
   - **경제·인벤토리 서버 영속화**: Neon Postgres에 `cloud_citizens` 테이블을 `CREATE TABLE IF NOT EXISTS`로 무손실 추가(`account_id` PK, `coins`, `total_earned`, `tier`, `current_floor`, `energy`, `owned_items_json`, `equipped_json`, `updated_at`). 게스트는 구경·걷기·대화·앉기가 가능하고 경제 활동은 로그인 계정에서만 저장됩니다.
   - **구조 분리 & 최적화**: `public/cloud-kit.js`(Three 재export·지오메트리 캐시·배처), `public/cloud-avatar.js`(휴머노이드 아바타·차량), `public/cloud-city.js`(5층 도시 빌더·좌석/시설 메타), `public/cloud-3d.js`(월드 렌더러) 4개 로컬 ES 모듈(CDN 없음). 쿠션·등받이·기둥·들보·구름·가구를 `InstancedMesh`로 배칭해 드로우콜을 크게 줄였고, 저사양에서는 해상도·그림자 자동 저하와 컨텍스트 손실 복구를 유지합니다.
-  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `4.0.0`으로 올렸습니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `4.0.0`으로 올렸습니다. (v4.0.1에서 3D 로딩·모바일 WebGL 안정화)
 - **v3.9.0 — 구름 마을 확장 & 실사용 장소 구현 (3200×2000 · 아바타 0.58배 축소 · 오픈형 카페·운동장·공원·식당)**
   - **월드 2배 확장 + 캐릭터 축소**: `CLOUD_WORLD`를 1600×1000 → **3200×2000**으로 확장(`server.js` · `public/app.js` · `public/cloud-3d.js` · `styles.css` 2D 폴백 일관), 3D 아바타는 **0.58배**(`AVATAR_SCALE`, 키 112→65)로 줄여 마을·건물·내부 공간이 거대하고 시원하게 느껴집니다. 이동 속도 330→600, 청취 반경 520→**780**(가까움 120→170), 카메라 기본 거리 590/660→**900/1020**·줌 380~1950, 안개·하늘돔·별·구름 바다·열기구·새·그림자 범위도 확장 스케일에 맞췄습니다.
   - **실제로 들어가 걸어 다니는 오픈형 장소 8곳** (모두 지붕 없이 들보·기둥·부분 차양만 있는 반오픈/오픈 구조라 Orbit 시점에서도 내부가 다 보이고 아바타가 안을 걸어 다닙니다 — 데크·홀·코트·정자 바닥 높이에 맞춰
@@ -142,7 +149,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.0.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -321,6 +328,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 4.0.1 — 3D 로딩·모바일 WebGL 안정화: modulepreload 병렬 프리로드, 모듈 타임아웃 2.2s→15s + script error 즉시 실패, 늦은 `sudabang:cloud3d-ready` 자동 3D 승격, WebGL2 속성 재시도·모바일 안전 프로파일(antialias off·pixelRatio≤1.5·그림자 512)·프로브 loseContext 제거, 2D 폴백 장소 지도(16개 장소+광장+엘리베이터)·'3D로 다시 시도' 버튼
 - 4.0.0 — 5층 구름 도시: 월드 6000×3800·대로/사거리/횡단보도/가로등/가로수·16블록, 5층 계급(1,000/4,000/12,000/30,000 승급, `1 ≤ 층 ≤ tier` 출입 검증, 층별 테마·보상 배율, 층 분리 WS 브로드캐스트), 걷기 190·차량 440, 휴머노이드 3D 아바타(걷기 스윙·앉기 무릎 굽힘·운전 자세·상점 악세서리 장착), 놓은 천장 오픈형 홀 8개(식당·카페·마트·악세서리 상점·일터 2·전시장·도서관)와 광장·엘리베이터 타워·공원·운동장·도서관·정원·농장·주차장·주거 단지 5채·타워·호텔, 좌석 144석 실제 앉기(`cloud-pose`), 일터 운(Luck) 6단계·기운·쿨다운·버프, 상점 구매·가방·사용·차량 탑승/하차·내 집 휴식·승급, `cloud_citizens` 테이블과 `/api/cloud/(catalog|citizen|work|buy|equip|use-item|tier-up|floor)` API, 모듈 분리(cloud-kit·cloud-avatar·cloud-city·cloud-3d)와 InstancedMesh 배칭
 - 3.9.0 — 구름 마을 확장 & 실사용 장소 구현: 월드 1600×1000 → 3200×2000(서버·클라이언트·2D 폴백 CSS 일관), 3D 아바타 0.58배 축소(112→65), 이동 속도 600·청취 반경 780·카메라 900/1020·줌 380~1950·안개/하늘/별/구름바다/열기구 확장, 중앙 구름 광장 리모델링(분수대·소원 나무·벤치 6·7방향 이정표·환영 간판), 오픈형 **구름 카페**(데크·펄고라·바 카운터·에스프레소·디저트 진열대·2인/4인 테이블·파라솔)·**구름 운동장**(트랙·잔디 필드·축구 골대 2·축구공·농구 코트/농구대·관중석·조명탑)·**구름 공원**(굽이진 산책로·연못·나무 다리·정자·꽃밭·나무 14)·**구름 식당**(오픈 홀·오픈 주방 카운터/조리대·긴 식탁·4인/2인 테이블·식기·펜던트)·풍차/우체국/별빛 집 섬 확장 리모델링, 넓은 구름 다리 7개, 내부 바닥 높이 리프트(데크 3.2·운동장 3.0·코트 4.4·정자 2.4·식당 3.0), InstancedMesh 재질 병합 배칭·재질별 풀, 그림자·키 라이트 플레이어 추적, 적응형 해상도+그림자 해상도 저하, 셰이더 사전 컴파일, 컨텍스트 손실 자동 복구(restoreContext→대기→재구성 5회→2D 폴백), 미리보기 원래 크기 유지, 스폰 존 8곳 갱신(구조물 회피)
 - 3.8.1 — 로그인 전용 자동 푸시·화면 꺼짐 알림 수정: 로그인 계정(`acct:<username>`) 구독에만 메시지 푸시 발송(게스트 구독 401 거부·레거시 게스트 행 제외), `/api/push/test` 로그인·본인 구독 전용, 앱 시작·로그인/회원가입 직후 자동 알림 권한 요청 + `enablePush({ silent: true })`(사용자가 직접 끈 `sudabang-push-user-disabled` 존중), 권한이 `default`면 상단 1회성 알림 허용 배너(`[알림 허용]`), `visibilitychange`/`pagehide`/`blur`/`focus` → WS `presence { active }` + 서버 `client.active`로 화면 꺼짐/백그라운드에서 즉시 푸시, WS 하트비트 20초, 로그아웃 시 해당 브라우저/계정 푸시 구독 해제

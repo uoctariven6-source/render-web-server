@@ -1,5 +1,7 @@
-// 수다방 v4.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.0.1 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
+// - v4.0.1: 모바일 WebGL2 안정화 — 안전한 컨텍스트 속성 재시도, 모바일 안전 프로파일
+//   (antialias:false · pixelRatio<=1.5 · 그림자 512), 지원 확인 시 강제 loseContext 제거
 // - 6000×3800 월드 좌표(서버와 동일) → Three.js XZ 평면 (X = wx - 3000, Z = wy - 1900, Y = 위)
 // - 5개 층(1~5층)의 도시: 현재 층만 풀 3D로 렌더링, 위/아래 층은 아득한 구름·도시 실루엣으로
 //   수직 입체감을 표현합니다. 층마다 하늘·색감·건축 분위기가 달라집니다.
@@ -11,8 +13,75 @@ import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSpr
 import { buildAvatar, buildVehicle, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
 import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H } from '/cloud-city.js';
 
-const VERSION = '4.0.0';
+const VERSION = '4.0.1';
 export { buildAvatar };
+
+// ---------------------------------------------------------------------------
+// v4.0.1: WebGL2 컨텍스트 안전 생성 · 모바일 안전 프로파일
+// ---------------------------------------------------------------------------
+function detectMobile() {
+  try {
+    if (typeof window === 'undefined') return false;
+    const w = Number(window.innerWidth) || 0;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const touch = typeof navigator !== 'undefined' && ((Number(navigator.maxTouchPoints) || 0) > 0 || 'ontouchstart' in window);
+    return (w > 0 && w <= 900) || coarse || touch;
+  } catch (_) {
+    return false;
+  }
+}
+
+// 여러 속성 조합으로 getContext('webgl2')를 순서대로 시도합니다. 각 시도는 새 캔버스로 합니다.
+// (안드로이드 WebView/GPU에 따라 antialias+high-performance 조합이 실패하거나 즉시 OOM이 나므로
+//  실패하면 더 가벼운 속성으로 내려갑니다.)
+function createGL2(mobile, alpha = false) {
+  const base = {
+    alpha: Boolean(alpha), depth: true, stencil: false, premultipliedAlpha: false,
+    preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: false
+  };
+  const tries = mobile
+    ? [
+        { ...base, antialias: false, powerPreference: 'default' },
+        { ...base, antialias: false },
+        { alpha: Boolean(alpha), depth: true }
+      ]
+    : [
+        { ...base, antialias: true, powerPreference: 'high-performance' },
+        { ...base, antialias: false, powerPreference: 'default' },
+        { alpha: Boolean(alpha), depth: true }
+      ];
+  for (const attrs of tries) {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2', attrs);
+      if (gl) return { canvas, gl, attrs, mobile, antialias: Boolean(attrs.antialias) };
+    } catch (_) { /* try next attribute set */ }
+  }
+  return null;
+}
+
+// 지원 확인용으로 만든 컨텍스트는 강제 loseContext() 하지 않고 보관했다가 첫 3D 월드에 그대로 재사용합니다.
+// (일부 안드로이드 GPU/WebView는 새 컨텍스트에 곧바로 loseContext()를 부르면 GPU 프로세스가 리셋되어
+//  바로 다음 getContext('webgl2')가 실패합니다 — v4.0.0 모바일 2D 폴백의 원인 중 하나.)
+let probeCtx = null;
+function takeProbe(mobile) {
+  if (probeCtx && probeCtx.mobile === mobile) {
+    const p = probeCtx;
+    probeCtx = null;
+    return p;
+  }
+  return null;
+}
+function redetectWebGL2() {
+  if (probeCtx) return true;
+  try {
+    probeCtx = createGL2(detectMobile(), false);
+    return Boolean(probeCtx);
+  } catch (_) {
+    probeCtx = null;
+    return false;
+  }
+}
 
 const NIGHT = {
   skyTop: new THREE.Color('#070d26'), skyMid: new THREE.Color('#131c46'), skyBot: new THREE.Color('#2c2358'),
@@ -33,7 +102,7 @@ function makeLightRig(scene, { shadows = true, mobile = false } = {}) {
   key.position.set(520, 760, 420);
   if (shadows) {
     key.castShadow = true;
-    const size = mobile ? 768 : 1024;
+    const size = mobile ? 512 : 1024;
     key.shadow.mapSize.set(size, size);
     key.shadow.camera.left = -860;
     key.shadow.camera.right = 860;
@@ -85,25 +154,35 @@ const DEFAULT_CAM = { theta: 0, phi: 1.0, radiusDesktop: 780, radiusMobile: 860,
 
 function createWorld(container) {
   if (!container) return null;
+  const mobile = detectMobile();
+  const maxDpr = mobile ? 1.5 : 2;
   let renderer;
   let canvas;
+  let antialias = false;
+  let acquired = null;
   try {
-    canvas = document.createElement('canvas');
-    const attrs = { antialias: true, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' };
-    const gl = canvas.getContext('webgl2', attrs);
-    if (!gl) return null;
-    renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false });
+    acquired = takeProbe(mobile) || createGL2(mobile, false);
+    if (!acquired) return null;
+    canvas = acquired.canvas;
+    const gl = acquired.gl;
+    antialias = Boolean(acquired.attrs && acquired.attrs.antialias);
+    renderer = new THREE.WebGLRenderer({
+      canvas, context: gl, antialias, alpha: false, depth: true, stencil: false,
+      powerPreference: (acquired.attrs && acquired.attrs.powerPreference) || 'default'
+    });
   } catch (err) {
+    if (acquired && !probeCtx) probeCtx = acquired;
     return null;
   }
   if (!renderer || !renderer.getContext()) return null;
+  try { if (typeof window !== 'undefined' && window.SUDACloud3D) window.SUDACloud3D.available = true; } catch (_) {}
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2));
+  renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, maxDpr));
   renderer.setClearColor(0xd9ecff, 1);
 
   let disposed = false;
@@ -126,6 +205,8 @@ function createWorld(container) {
   }, false);
   canvas.addEventListener('webglcontextrestored', () => {
     try {
+      // 복구된 뒤에는 한 단계 가볍게(해상도 상한) 다시 그려 재발을 줄입니다.
+      if (mobile && renderer.getPixelRatio() > 1.25) renderer.setPixelRatio(1.25);
       if (width && height) renderer.setSize(width, height, false);
       renderer.shadowMap.needsUpdate = true;
     } catch (_) {}
@@ -187,7 +268,7 @@ function createWorld(container) {
   moonSprite.material.opacity = 0; moonSprite.scale.set(1100, 1100, 1); moonSprite.position.set(2400, 1700, -6000); moonSprite.renderOrder = -8;
   scene.add(moonSprite);
 
-  const rig = makeLightRig(scene, { shadows: true });
+  const rig = makeLightRig(scene, { shadows: true, mobile });
   rig.apply(FLOOR_PALETTES[1], 0);
 
   // blob shadow plane per avatar (pooled material)
@@ -287,7 +368,7 @@ function createWorld(container) {
   let adaptLastTs = 0;
   let slowFrames = 0;
   let adaptLevel = 0;
-  const basePixelRatio = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+  const basePixelRatio = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, maxDpr);
 
   function defaultRadius() { return width > 0 && width <= 720 ? DEFAULT_CAM.radiusMobile : DEFAULT_CAM.radiusDesktop; }
 
@@ -544,7 +625,7 @@ function createWorld(container) {
           const next = basePixelRatio * (adaptLevel === 1 ? 0.8 : adaptLevel === 2 ? 0.6 : 0.5);
           renderer.setPixelRatio(Math.max(0.5, next));
           if (width && height) renderer.setSize(width, height, false);
-          const shadowSize = adaptLevel === 1 ? 768 : 512;
+          const shadowSize = mobile ? (adaptLevel === 1 ? 512 : 384) : (adaptLevel === 1 ? 768 : 512);
           if (rig.key.castShadow && rig.key.shadow.mapSize.x > shadowSize) {
             rig.key.shadow.mapSize.set(shadowSize, shadowSize);
             if (rig.key.shadow.map) { try { rig.key.shadow.map.dispose(); } catch (_) {} rig.key.shadow.map = null; }
@@ -738,7 +819,11 @@ function createWorld(container) {
         lightKeyI: rig.key.intensity, lightHemiI: rig.hemi.intensity,
         starOpacity: starMat.opacity,
         sunOpacity: sunSprite.material.opacity,
-        moonOpacity: moonSprite.material.opacity
+        moonOpacity: moonSprite.material.opacity,
+        mobileProfile: mobile,
+        antialias,
+        maxDpr,
+        shadowMapSize: rig.key.shadow.mapSize.x
       }
     };
   }
@@ -801,11 +886,14 @@ function createAvatarPreview(container) {
   function ensure() {
     if (renderer) return true;
     try {
-      const testCanvas = document.createElement('canvas');
-      const attrs = { antialias: true, alpha: true, depth: true, stencil: false, powerPreference: 'high-performance' };
-      const gl = testCanvas.getContext('webgl2', attrs);
-      if (!gl) return false;
-      renderer = new THREE.WebGLRenderer({ canvas: testCanvas, context: gl, antialias: true, alpha: true });
+      const mobile = detectMobile();
+      const acquired = createGL2(mobile, true);
+      if (!acquired) return false;
+      canvas = acquired.canvas;
+      renderer = new THREE.WebGLRenderer({
+        canvas, context: acquired.gl, antialias: Boolean(acquired.attrs.antialias), alpha: true, depth: true, stencil: false,
+        powerPreference: (acquired.attrs && acquired.attrs.powerPreference) || 'default'
+      });
     } catch (err) {
       renderer = null;
       return false;
@@ -813,7 +901,7 @@ function createAvatarPreview(container) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2));
+    renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, detectMobile() ? 1.5 : 2));
     renderer.setClearColor(0x000000, 0);
     canvas = renderer.domElement;
     canvas.className = 'cav-3d-canvas';
@@ -978,14 +1066,10 @@ function octaPreview(parent, material, r, x, y, z) {
 // ---------------------------------------------------------------------------
 let available = false;
 try {
-  const test = document.createElement('canvas');
-  const gl = test.getContext('webgl2');
-  available = Boolean(gl);
-  if (gl && typeof gl.getExtension === 'function') {
-    const lose = gl.getExtension('WEBGL_lose_context');
-    if (lose) lose.loseContext();
-  }
-} catch (_) { available = false; }
+  // v4.0.1: 지원 확인용 컨텍스트를 만들되 강제 loseContext()는 하지 않고 보관해 첫 월드에 재사용합니다.
+  probeCtx = createGL2(detectMobile(), false);
+  available = Boolean(probeCtx);
+} catch (_) { available = false; probeCtx = null; }
 
 window.SUDACloud3D = {
   version: VERSION,
@@ -994,6 +1078,13 @@ window.SUDACloud3D = {
   createWorld,
   createAvatarPreview,
   buildAvatar,
+  // v4.0.1: 재시도 버튼에서 WebGL2 지원을 다시 확인합니다 (강제 loseContext 없음)
+  refreshAvailability() {
+    if (available) return true;
+    available = redetectWebGL2();
+    window.SUDACloud3D.available = available;
+    return available;
+  },
   WORLD: { width: WORLD_W, height: WORLD_H },
   CENTER: CITY_CENTER,
   FLOORS: FLOOR_PALETTES.slice(1),

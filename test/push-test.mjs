@@ -1,14 +1,21 @@
-// End-to-end PWA Web Push test for 수다방 v3.6 (Neon Postgres, isolated schema).
+// End-to-end PWA Web Push test for 수다방 v3.8.1 (Neon Postgres, isolated schema).
 //
 // Verifies:
 //   1) push_subscriptions 스키마 (endpoint PK, p256dh, auth, account_id, guest_id, rooms_json, muted, updated_at)
-//   2) GET /api/push/vapid-public-key · POST /api/push/subscribe · /unsubscribe · /test
-//   3) 구독 저장(게스트/계정) · upsert 덮어쓰기 · 방 목록 필터 · muted
-//   4) 실제 web-push 암호화 발송 (로컬 HTTPS mock 푸시 서비스로 VAPID/TTL/urgency 헤더 검증)
-//   5) 채팅방 새 메시지 → 방을 보고 있지 않은 구독자에게만 발송 (본인·보고 있는 사람·다른 방·muted 제외)
-//   6) 404/410 만료 구독 자동 삭제
-//   7) 서버 재시작 후 구독 유지 + 방 삭제 시 rooms_json 정리
-//   8) VAPID 미설정 서버에서는 push 비활성 안내 (503)
+//   2) v3.8.1 로그인 전용 정책:
+//      - 게스트(비로그인) 구독은 401 login_required 로 거부
+//      - /api/push/test 는 로그인한 본인 계정 구독에서만 동작 (비로그인 401, 타인 endpoint 403)
+//      - 메시지 푸시는 account_id = acct:<username> 구독에만 발송 (레거시 게스트 행은 건너뜀)
+//   3) GET /api/push/vapid-public-key · POST /api/push/subscribe · /unsubscribe · /test
+//   4) 구독 저장(계정) · upsert 덮어쓰기 · 방 목록 필터 · muted
+//   5) 실제 web-push 암호화 발송 (로컬 HTTPS mock 푸시 서비스로 VAPID/TTL/urgency 헤더 검증)
+//   6) 채팅방 새 메시지 → 방을 보고 있지 않은 계정 구독자에게만 발송
+//      - 방에 들어가 있는 소켓이라도 presence active:false (화면 꺼짐/백그라운드) 이면 즉시 푸시 발송
+//      - presence active:true 로 돌아오면 다시 푸시를 건너뜀
+//   7) 로그아웃(POST /api/auth/logout) 시 해당 브라우저(endpoint) 구독 삭제 / endpoint 없으면 계정 전체 삭제
+//   8) 404/410 만료 구독 자동 삭제
+//   9) 서버 재시작 후 구독 유지 + 방 삭제 시 rooms_json 정리
+//  10) VAPID 미설정 서버에서는 push 비활성 안내 (503)
 //
 // Run:  NEON_DATABASE_URL="postgresql://..." node test/push-test.mjs
 import { spawn, spawnSync } from 'node:child_process';
@@ -37,8 +44,16 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const WS_URL = `ws://127.0.0.1:${PORT}/ws`;
 const NOKEY_PORT = 3122;
 const NOKEY_BASE = `http://127.0.0.1:${NOKEY_PORT}`;
-const TEST_USER = 'zz_push_admin';
 const TEST_PW = 'push-test-1234';
+const ACCT = {
+  a: 'zz_push_a',
+  b: 'zz_push_b',
+  c: 'zz_push_c',
+  d: 'zz_push_d',
+  e: 'zz_push_e',
+  f: 'zz_push_f',
+  g: 'zz_push_g'
+};
 
 const VAPID = webpush.generateVAPIDKeys();
 const VAPID_SUBJECT = 'mailto:push-test@example.com';
@@ -75,7 +90,7 @@ const keyPath = path.join(tmpDir, 'key.pem');
     process.exit(2);
   }
 }
-const received = []; // { path, headers, bytes }
+const received = []; // { path, headers, body }
 const mockStatus = new Map(); // path -> status code (default 201)
 const mockServer = https.createServer(
   { key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath) },
@@ -204,6 +219,15 @@ async function joinRoom(label, room, nickname, guestId, cookie) {
   return c;
 }
 
+// Register an account and keep the session cookie issued by /api/auth/register.
+async function registerAccount(base, username) {
+  const reg = await call(base, 'POST', '/api/auth/register', { body: { username, password: TEST_PW } });
+  if (reg.status !== 201 || !reg.json || reg.json.ok !== true || !reg.cookie) {
+    throw new Error(`register ${username} failed: ${JSON.stringify(reg)}`);
+  }
+  return reg.cookie;
+}
+
 const PUSH_ENV = {
   VAPID_PUBLIC_KEY: VAPID.publicKey,
   VAPID_PRIVATE_KEY: VAPID.privateKey,
@@ -213,7 +237,7 @@ const PUSH_ENV = {
 
 let srv = null;
 let noKeySrv = null;
-let adminCookie = '';
+const cookies = {};
 let roomCode = '';
 try {
   console.log(`Push test against isolated DB (${DB_URL.replace(/:\/\/[^@]*@/, '://***@').slice(0, 80)}…)`);
@@ -240,51 +264,52 @@ try {
   check('rooms_json 은 jsonb', roomsType && roomsType.data_type === 'jsonb', JSON.stringify(roomsType));
 
   const health = await (await fetch(`${BASE}/api/health`)).json();
-  check('GET /api/health -> version 3.8.0, push.enabled true',
-    health.version === '3.8.0' && health.push && health.push.enabled === true, JSON.stringify(health));
+  check('GET /api/health -> version 3.8.1, push.enabled true',
+    health.version === '3.8.1' && health.push && health.push.enabled === true, JSON.stringify(health));
   const vapid = await call(BASE, 'GET', '/api/push/vapid-public-key');
   check('GET /api/push/vapid-public-key -> enabled true + 공개키 반환 (개인키 미노출)',
     vapid.status === 200 && vapid.json.ok === true && vapid.json.enabled === true && vapid.json.publicKey === VAPID.publicKey &&
     !JSON.stringify(vapid.json).includes(VAPID.privateKey), JSON.stringify(vapid.json));
 
-  // ---- 2) Subscribe (guest / account / upsert / validation) ---------------
-  console.log('\n[구독 · 해제 · upsert]');
+  // ---- 2) v3.8.1 login-only policy: guest reject / validation ---------------
+  console.log('\n[v3.8.1 로그인 전용 구독 · 입력 검증]');
   const bad = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: { endpoint: 'http://insecure.example/x', keys: newKeyMaterial() }, rooms: ['free'] } });
   check('http:// 엔드포인트는 400 invalid_subscription', bad.status === 400 && bad.json.code === 'invalid_subscription');
   const badKeys = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: { endpoint: mockEndpoint('bad'), keys: { p256dh: '', auth: '' } } } });
   check('키가 비면 400 invalid_subscription', badKeys.status === 400 && badKeys.json.code === 'invalid_subscription');
 
-  const subA = mockSubscription('a');
-  const resA = await call(BASE, 'POST', '/api/push/subscribe', {
-    body: { subscription: subA, rooms: ['free', 'ZZZZZZ', 'lower'], guestId: 'guest-aaaa-1111', muted: false }
+  const subGuest = mockSubscription('guest');
+  const resGuest = await call(BASE, 'POST', '/api/push/subscribe', {
+    body: { subscription: subGuest, rooms: ['free'], guestId: 'guest-aaaa-1111', muted: false }
   });
-  check('게스트 구독 저장: 존재하는 방(자유채팅)만 남기고 알 수 없는 방은 제외',
-    resA.status === 200 && resA.json.ok === true && resA.json.account === false && resA.json.guest === true &&
-    JSON.stringify(resA.json.rooms) === JSON.stringify(['free']), JSON.stringify(resA.json));
-  const rowA = (await sql('SELECT * FROM push_subscriptions WHERE endpoint = $1', [subA.endpoint]))[0];
-  check('DB 행: guest_id 저장, account_id null, rooms_json [free], muted false',
-    rowA && rowA.guest_id === 'guest-aaaa-1111' && rowA.account_id === null &&
-    JSON.stringify(rowA.rooms_json) === JSON.stringify(['free']) && rowA.muted === false && Boolean(rowA.updated_at),
-    JSON.stringify(rowA));
+  check('비로그인(게스트) 구독 -> 401 login_required',
+    resGuest.status === 401 && resGuest.json && resGuest.json.ok === false && resGuest.json.code === 'login_required',
+    JSON.stringify(resGuest.json));
+  check('게스트 구독은 DB에 저장되지 않음',
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subGuest.endpoint]))[0].n === 0);
 
-  // Account subscription (also used as admin later)
-  const reg = await call(BASE, 'POST', '/api/auth/register', { body: { username: TEST_USER, password: TEST_PW } });
-  check('테스트 계정 등록', reg.status === 201 && reg.json.ok === true, JSON.stringify(reg.json));
-  const login = await call(BASE, 'POST', '/api/auth/login', { body: { username: TEST_USER, password: TEST_PW } });
-  adminCookie = login.cookie;
-  check('테스트 계정 로그인 + 세션 쿠키', login.status === 200 && adminCookie.startsWith('sudabang_sid='));
+  // Accounts (register returns a session cookie).
+  for (const key of Object.keys(ACCT)) cookies[key] = await registerAccount(BASE, ACCT[key]);
+  check('테스트 계정 7개 등록 + 세션 쿠키 발급', Object.values(cookies).every((c) => c.startsWith('sudabang_sid=')));
 
   const subB = mockSubscription('b');
-  const resB = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: subB, rooms: ['free'], cookie: undefined }, cookie: adminCookie });
+  const resB = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: subB, rooms: ['free'], muted: false }, cookie: cookies.b });
   const rowB0 = (await sql('SELECT * FROM push_subscriptions WHERE endpoint = $1', [subB.endpoint]))[0];
   check('로그인 계정 구독: account_id = acct:<username>, guest_id null',
-    resB.status === 200 && resB.json.account === true && rowB0 && rowB0.account_id === `acct:${TEST_USER}` && rowB0.guest_id === null,
+    resB.status === 200 && resB.json.account === true && resB.json.guest === false &&
+    rowB0 && rowB0.account_id === `acct:${ACCT.b}` && rowB0.guest_id === null,
     JSON.stringify({ res: resB.json, row: rowB0 }));
 
   // ---- 3) Test push + encrypted delivery headers ---------------------------
-  console.log('\n[테스트 푸시 · web-push 발송 헤더]');
-  const tB = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subB.endpoint }, cookie: adminCookie });
-  check('POST /api/push/test -> 200 sent true', tB.status === 200 && tB.json.ok === true && tB.json.sent === true, JSON.stringify(tB.json));
+  console.log('\n[테스트 푸시 · web-push 발송 헤더 · 소유자 확인]');
+  const tAnon = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subB.endpoint } });
+  check('비로그인 POST /api/push/test -> 401 login_required',
+    tAnon.status === 401 && tAnon.json && tAnon.json.code === 'login_required', JSON.stringify(tAnon.json));
+  const tOther = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subB.endpoint }, cookie: cookies.a });
+  check('다른 계정의 구독 endpoint 로 테스트 -> 403 not_owner',
+    tOther.status === 403 && tOther.json && tOther.json.code === 'not_owner', JSON.stringify(tOther.json));
+  const tB = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subB.endpoint }, cookie: cookies.b });
+  check('본인 계정 POST /api/push/test -> 200 sent true', tB.status === 200 && tB.json.ok === true && tB.json.sent === true, JSON.stringify(tB.json));
   check('mock 푸시 서비스가 1건 수신', await waitUntil(() => mockHits('b').length === 1, 3000));
   const hitB = mockHits('b')[0];
   check('암호화 본문 + aes128gcm 인코딩 + VAPID Authorization 헤더',
@@ -294,37 +319,45 @@ try {
   check('긴급도 high + TTL 헤더 (테스트 600초)', Boolean(hitB) && hitB.headers.urgency === 'high' && String(hitB.headers.ttl) === '600',
     hitB ? `${hitB.headers.urgency}/${hitB.headers.ttl}` : 'no hit');
 
-  const tMissing = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: mockEndpoint('nobody') } });
+  const tMissing = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: mockEndpoint('nobody') }, cookie: cookies.a });
   check('구독되지 않은 엔드포인트 테스트 -> 404 subscription_not_found', tMissing.status === 404 && tMissing.json.code === 'subscription_not_found');
 
-  // ---- 4) Room + subscriptions for dispatch --------------------------------
-  console.log('\n[채팅 메시지 → 구독자 푸시 발송 규칙]');
-  const created = await call(BASE, 'POST', '/api/rooms', { body: { name: '푸시 테스트 방', description: 'push test' }, cookie: adminCookie });
+  // ---- 4) Room + account subscriptions for dispatch ------------------------
+  console.log('\n[채팅 메시지 → 로그인 계정 구독자 푸시 발송 규칙]');
+  const created = await call(BASE, 'POST', '/api/rooms', { body: { name: '푸시 테스트 방', description: 'push test' }, cookie: cookies.a });
   roomCode = created.json && created.json.room && created.json.room.code;
   check('팀 채팅방 생성', created.status === 201 && /^[A-Z0-9]{6}$/.test(roomCode || ''), JSON.stringify(created.json));
 
-  // Subscribers:
-  //  A: guest (guest-aaaa-1111) subscribed to free + roomCode, offline (never in room)  → push YES
-  //  B: account subscribed to free + roomCode, offline                               → push YES
-  //  C: guest (guest-cccc-3333) subscribed to roomCode, currently VIEWING roomCode     → push NO (gets WS message)
-  //  D: sender guest (guest-dddd-4444) subscribed to roomCode, in room                 → push NO (sender)
-  //  E: guest (guest-eeee-5555) subscribed only to free                                → push NO for team room
-  //  F: guest (guest-ffff-6666) subscribed to roomCode but muted                       → push NO
+  // Subscribers (all logged-in accounts):
+  //  A: subscribed free + roomCode, offline            → push YES
+  //  B: subscribed free + roomCode, offline            → push YES
+  //  C: subscribed free + roomCode, VIEWING roomCode   → push NO while active (gets WS message)
+  //  D: sender, subscribed free + roomCode, in room    → push NO (sender)
+  //  E: subscribed only free                           → push NO for team room
+  //  F: subscribed roomCode but muted                  → push NO
+  //  legacyGuest: guest row injected in DB (old data)  → push NO (v3.8.1 login-only)
+  const subA = mockSubscription('a');
   const subC = mockSubscription('c');
   const subD = mockSubscription('d');
   const subE = mockSubscription('e');
   const subF = mockSubscription('f');
-  for (const [sub, rooms, guestId, muted] of [
-    [subA, ['free', roomCode], 'guest-aaaa-1111', false],
-    [subB, ['free', roomCode], null, false],
-    [subC, ['free', roomCode], 'guest-cccc-3333', false],
-    [subD, ['free', roomCode], 'guest-dddd-4444', false],
-    [subE, ['free'], 'guest-eeee-5555', false],
-    [subF, ['free', roomCode], 'guest-ffff-6666', true]
+  for (const [key, sub, rooms, muted] of [
+    ['a', subA, ['free', roomCode], false],
+    ['b', subB, ['free', roomCode], false],
+    ['c', subC, ['free', roomCode], false],
+    ['d', subD, ['free', roomCode], false],
+    ['e', subE, ['free'], false],
+    ['f', subF, ['free', roomCode], true]
   ]) {
-    const r = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: sub, rooms, guestId, muted }, cookie: sub === subB ? adminCookie : undefined });
+    const r = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: sub, rooms, muted }, cookie: cookies[key] });
     if (r.status !== 200 || !r.json.ok) throw new Error('subscribe failed: ' + JSON.stringify(r.json));
   }
+  const legacySub = mockSubscription('legacyguest');
+  await sql(
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, account_id, guest_id, rooms_json, muted)
+     VALUES ($1, $2, $3, NULL, $4, $5::jsonb, FALSE)`,
+    [legacySub.endpoint, legacySub.keys.p256dh, legacySub.keys.auth, 'guest-legacy-0001', JSON.stringify(['free', roomCode])]
+  );
   const rowB1 = (await sql('SELECT * FROM push_subscriptions WHERE endpoint = $1', [subB.endpoint]))[0];
   check('같은 endpoint 재구독은 upsert (행 1개, rooms_json 갱신, muted 유지)',
     (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subB.endpoint]))[0].n === 1 &&
@@ -332,68 +365,89 @@ try {
   const rowF = (await sql('SELECT * FROM push_subscriptions WHERE endpoint = $1', [subF.endpoint]))[0];
   check('muted=true 가 DB에 저장됨', rowF && rowF.muted === true);
 
-  const before = received.length;
-  const viewerC = await joinRoom('viewerC', roomCode, '지켜보는C', 'guest-cccc-3333');
-  const senderD = await joinRoom('senderD', roomCode, '보내는D', 'guest-dddd-4444');
+  const viewerC = await joinRoom('viewerC', roomCode, '지켜보는C', null, cookies.c);
+  const senderD = await joinRoom('senderD', roomCode, '보내는D', null, cookies.d);
   await sleep(200);
   const mark = received.length;
   await senderD.send({ type: 'message', text: '푸시 발송 테스트 메시지' });
   check('방 안 소켓은 실시간 메시지를 받음', Boolean(await viewerC.waitFor((m) => m.type === 'message' && m.message.text === '푸시 발송 테스트 메시지')));
   await sleep(700);
 
-  check('보고 있지 않은 구독자 A(게스트)에게 발송', await waitUntil(() => mockHits('a').filter((h) => h.headers.ttl === '86400').length >= 1, 3000));
-  check('보고 있지 않은 구독자 B(계정)에게 발송', await waitUntil(() => mockHits('b').length >= 2, 3000));
+  check('보고 있지 않은 계정 구독자 A에게 발송', await waitUntil(() => mockHits('a').filter((h) => h.headers.ttl === '86400').length >= 1, 3000));
+  check('보고 있지 않은 계정 구독자 B에게 발송', await waitUntil(() => mockHits('b').length >= 2, 3000));
   check('방을 보고 있는 C에게는 발송하지 않음', mockHits('c').length === 0);
   check('보낸 사람 본인 D에게는 발송하지 않음', mockHits('d').length === 0);
   check('다른 방(free)만 구독한 E에게는 발송하지 않음', mockHits('e').length === 0);
   check('muted 구독자 F에게는 발송하지 않음', mockHits('f').length === 0);
+  check('레거시 게스트 구독(account_id 없음)에는 발송하지 않음', mockHits('legacyguest').length === 0);
   const hitA = mockHits('a').slice(-1)[0];
   check('메시지 푸시: TTL 86400 + urgency high + aes128gcm', Boolean(hitA) && hitA.headers.ttl === '86400' && hitA.headers.urgency === 'high' && hitA.headers['content-encoding'] === 'aes128gcm',
     hitA ? `${hitA.headers.ttl}/${hitA.headers.urgency}` : 'no hit');
   check('mark 기준 발송 수 = 2 (A, B만)', received.length - mark === 2, `got ${received.length - mark}`);
 
-  // Free room: viewerC joins free and watches → no push; offline A/B get push (they subscribe free)
+  // ---- 4b) v3.8.1 presence active:false (screen off / background) ----------
+  console.log('\n[화면 꺼짐 presence active:false → 즉시 푸시]');
+  viewerC.send({ type: 'presence', active: false });
+  await sleep(150);
+  const markOff = received.length;
+  await senderD.send({ type: 'message', text: '화면 꺼짐 상태에서 보낸 메시지' });
+  check('presence active:false 인 C(계정)에게 즉시 푸시 발송', await waitUntil(() => mockHits('c').length >= 1, 3000), `hits c=${mockHits('c').length}`);
+  check('active:false 일 때 발송 수 = 3 (A, B, C)', await waitUntil(() => received.length - markOff >= 3, 2000) && received.length - markOff === 3, `got ${received.length - markOff}`);
+  check('active:false 여도 방 안 소켓에는 실시간 메시지가 도착', Boolean(await viewerC.waitFor((m) => m.type === 'message' && m.message.text === '화면 꺼짐 상태에서 보낸 메시지', 1200)));
+
+  viewerC.send({ type: 'presence', active: true });
+  await sleep(150);
+  const markOn = received.length;
+  await senderD.send({ type: 'message', text: '다시 화면 켠 뒤 메시지' });
+  await sleep(700);
+  check('presence active:true 로 돌아오면 C에게 다시 발송하지 않음', mockHits('c').length === 1, `hits c=${mockHits('c').length}`);
+  check('active:true 발송 수 = 2 (A, B만)', received.length - markOn === 2, `got ${received.length - markOn}`);
+
+  // Free room: account C watches free (active) → no push for C; A, B, E get push.
   console.log('\n[자유채팅 발송]');
-  const viewerFree = await joinRoom('viewerFree', 'free', '자유지켜보기', 'guest-free-viewer');
-  const senderFree = await joinRoom('senderFree', 'free', '자유보낸이', 'guest-free-sender');
+  const viewerFree = await joinRoom('viewerFree', 'free', '자유지켜보기', null, cookies.c);
+  const senderFree = await joinRoom('senderFree', 'free', '자유보낸이', null, cookies.d);
   await sleep(200);
   const markFree = received.length;
   await senderFree.send({ type: 'message', text: '자유채팅 푸시' });
-  // A·B·C·D·E 는 모두 free 를 구독하고 지금 free 를 보고 있지 않으므로 5건이 발송되어야 한다.
-  // F 는 muted, 자유채팅을 보고 있는 viewerFree 와 보낸 사람은 미구독이라 제외.
-  check('자유채팅: free 구독자 A·B·C·D·E 모두에게 발송 (5건)', await waitUntil(() => received.length - markFree >= 5, 3000), `got ${received.length - markFree}`);
+  // A·B·E 는 free 를 구독하고 지금 free 를 보고 있지 않다 → 3건.
+  // C 는 free 를 보고 있고, D 는 보낸 사람, F 는 muted, 레거시 게스트는 제외.
+  check('자유채팅: free 구독자 A·B·E 에게 발송 (3건)', await waitUntil(() => received.length - markFree >= 3, 3000), `got ${received.length - markFree}`);
   check('자유채팅: free 만 구독한 E 도 받음', mockHits('e').length >= 1);
+  check('자유채팅: free 를 보고 있는 C 에게는 발송하지 않음', mockHits('c').length === 1);
   check('자유채팅: muted F 에게는 발송하지 않음 (계속 0건)', mockHits('f').length === 0);
+  check('자유채팅: 레거시 게스트 구독에는 발송하지 않음 (계속 0건)', mockHits('legacyguest').length === 0);
   senderD.close(); viewerC.close(); viewerFree.close(); senderFree.close();
   await sleep(250);
 
   // ---- 5) Expired subscriptions (410/404) ----------------------------------
   console.log('\n[만료 구독 정리]');
-  const subG = mockSubscription('gone410');
-  const subH = mockSubscription('gone404');
+  const subG410 = mockSubscription('gone410');
+  const subG404 = mockSubscription('gone404');
   mockStatus.set('/push/gone410', 410);
   mockStatus.set('/push/gone404', 404);
-  for (const sub of [subG, subH]) {
-    const r = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: sub, rooms: ['free'], guestId: 'guest-gone-0000' } });
-    if (r.status !== 200) throw new Error('subscribe expired test failed');
+  for (const sub of [subG410, subG404]) {
+    const r = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: sub, rooms: ['free'] }, cookie: cookies.g });
+    if (r.status !== 200) throw new Error('subscribe expired test failed: ' + JSON.stringify(r.json));
   }
-  check('만료 테스트 구독 2건 저장', (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = ANY($1::text[])', [[subG.endpoint, subH.endpoint]]))[0].n === 2);
-  const senderExpired = await joinRoom('senderExpired', 'free', '만료테스트보냄', 'guest-exp-sender');
+  check('만료 테스트 구독 2건 저장',
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = ANY($1::text[])', [[subG410.endpoint, subG404.endpoint]]))[0].n === 2);
+  const senderExpired = await joinRoom('senderExpired', 'free', '만료테스트보냄', null, cookies.d);
   await sleep(200);
   await senderExpired.send({ type: 'message', text: '만료 구독 정리 트리거' });
-  check('410 응답 구독이 DB에서 자동 삭제됨', await waitUntil(async () => (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subG.endpoint]))[0].n === 0, 5000));
-  check('404 응답 구독도 DB에서 자동 삭제됨', await waitUntil(async () => (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subH.endpoint]))[0].n === 0, 5000));
+  check('410 응답 구독이 DB에서 자동 삭제됨', await waitUntil(async () => (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subG410.endpoint]))[0].n === 0, 5000));
+  check('404 응답 구독도 DB에서 자동 삭제됨', await waitUntil(async () => (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subG404.endpoint]))[0].n === 0, 5000));
   check('만료되지 않은 A 구독은 그대로 유지', (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subA.endpoint]))[0].n === 1);
   senderExpired.close();
 
   // 410 test push response → subscription_expired
-  const subI = mockSubscription('goneTest');
+  const subGoneTest = mockSubscription('goneTest');
   mockStatus.set('/push/goneTest', 410);
-  await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: subI, rooms: ['free'], guestId: 'guest-gone-1111' } });
-  const tGone = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subI.endpoint } });
+  await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: subGoneTest, rooms: ['free'] }, cookie: cookies.g });
+  const tGone = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subGoneTest.endpoint }, cookie: cookies.g });
   check('테스트 푸시 410 -> 410 subscription_expired + 구독 정리',
     tGone.status === 410 && tGone.json.code === 'subscription_expired' &&
-    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subI.endpoint]))[0].n === 0);
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subGoneTest.endpoint]))[0].n === 0);
 
   // ---- 6) Unsubscribe ------------------------------------------------------
   console.log('\n[구독 해제]');
@@ -404,10 +458,38 @@ try {
   const unF2 = await call(BASE, 'POST', '/api/push/unsubscribe', { body: { endpoint: subF.endpoint } });
   check('이미 지워진 구독 해제 -> removed false', unF2.status === 200 && unF2.json.removed === false);
 
+  // ---- 6b) v3.8.1 logout removes push subscription -------------------------
+  console.log('\n[로그아웃 시 푸시 구독 해제]');
+  const subGLog1 = mockSubscription('glogout1');
+  const subGOther = mockSubscription('glogout2');
+  for (const sub of [subGLog1, subGOther]) {
+    const r = await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: sub, rooms: ['free'] }, cookie: cookies.g });
+    if (r.status !== 200) throw new Error('subscribe logout test failed');
+  }
+  const logout1 = await call(BASE, 'POST', '/api/auth/logout', { body: { endpoint: subGLog1.endpoint }, cookie: cookies.g });
+  check('POST /api/auth/logout(본인 endpoint) -> pushRemoved 1 + 해당 구독만 삭제',
+    logout1.status === 200 && logout1.json.ok === true && logout1.json.pushRemoved === 1 &&
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subGLog1.endpoint]))[0].n === 0 &&
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subGOther.endpoint]))[0].n === 1,
+    JSON.stringify(logout1.json));
+  const meAfter = await call(BASE, 'GET', '/api/auth/me', { cookie: cookies.g });
+  check('로그아웃 후 세션 무효 (/api/auth/me account null)', meAfter.status === 200 && meAfter.json.account === null, JSON.stringify(meAfter.json));
+  // Re-login and logout without endpoint → every remaining subscription of the account is removed.
+  const relogin = await call(BASE, 'POST', '/api/auth/login', { body: { username: ACCT.g, password: TEST_PW } });
+  cookies.g = relogin.cookie;
+  check('계정 G 재로그인 성공', relogin.status === 200 && cookies.g.startsWith('sudabang_sid='));
+  const subGLog3 = mockSubscription('glogout3');
+  await call(BASE, 'POST', '/api/push/subscribe', { body: { subscription: subGLog3, rooms: ['free'] }, cookie: cookies.g });
+  const logout2 = await call(BASE, 'POST', '/api/auth/logout', { body: {}, cookie: cookies.g });
+  check('endpoint 없는 로그아웃 -> 계정 G 의 모든 푸시 구독 삭제',
+    logout2.status === 200 && logout2.json.ok === true && logout2.json.pushRemoved >= 2 &&
+    (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE account_id = $1', [`acct:${ACCT.g}`]))[0].n === 0,
+    JSON.stringify(logout2.json));
+
   // ---- 7) Room delete cleanup + restart persistence ------------------------
   console.log('\n[방 삭제 시 구독 방 목록 정리 · 재시작 유지]');
-  await sql(`UPDATE accounts SET role = 'admin' WHERE username = $1`, [TEST_USER]);
-  const delRoom = await call(BASE, 'DELETE', `/api/admin/rooms/${roomCode}`, { cookie: adminCookie });
+  await sql(`UPDATE accounts SET role = 'admin' WHERE username = $1`, [ACCT.a]);
+  const delRoom = await call(BASE, 'DELETE', `/api/admin/rooms/${roomCode}`, { cookie: cookies.a });
   check('관리자 팀 방 삭제 성공', delRoom.status === 200 && delRoom.json.ok === true, JSON.stringify(delRoom.json));
   check('삭제한 방 코드가 구독 rooms_json 에서 제거됨 (free 유지)',
     await waitUntil(async () => {
@@ -420,8 +502,8 @@ try {
   srv = await startServer('restart', PORT, PUSH_ENV);
   check('재시작 후 A 구독 유지', (await sql('SELECT COUNT(*)::int AS n FROM push_subscriptions WHERE endpoint = $1', [subA.endpoint]))[0].n === 1);
   const hitsBeforeRestart = mockHits('a').length;
-  const tAfter = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subA.endpoint } });
-  check('재시작 후에도 테스트 푸시 발송 성공', tAfter.status === 200 && await waitUntil(() => mockHits('a').length === hitsBeforeRestart + 1, 3000));
+  const tAfter = await call(BASE, 'POST', '/api/push/test', { body: { endpoint: subA.endpoint }, cookie: cookies.a });
+  check('재시작 후에도 본인 계정 테스트 푸시 발송 성공', tAfter.status === 200 && await waitUntil(() => mockHits('a').length === hitsBeforeRestart + 1, 3000), JSON.stringify(tAfter.json));
 
   // ---- 8) VAPID 미설정 서버 ------------------------------------------------
   console.log('\n[VAPID 미설정 서버]');
@@ -430,10 +512,12 @@ try {
   check('VAPID 없으면 enabled false, publicKey null', vapidOff.status === 200 && vapidOff.json.enabled === false && vapidOff.json.publicKey === null, JSON.stringify(vapidOff.json));
   const healthOff = await (await fetch(`${NOKEY_BASE}/api/health`)).json();
   check('health push.enabled false', healthOff.push && healthOff.push.enabled === false);
-  const testOff = await call(NOKEY_BASE, 'POST', '/api/push/test', { body: { endpoint: subA.endpoint } });
-  check('VAPID 없으면 /api/push/test -> 503 push_disabled', testOff.status === 503 && testOff.json.code === 'push_disabled');
-  const subOff = await call(NOKEY_BASE, 'POST', '/api/push/subscribe', { body: { subscription: mockSubscription('off'), rooms: ['free'], guestId: 'guest-off-1234' } });
-  check('VAPID 없어도 구독 저장은 동작 (pushEnabled false)', subOff.status === 200 && subOff.json.pushEnabled === false);
+  const testOff = await call(NOKEY_BASE, 'POST', '/api/push/test', { body: { endpoint: subA.endpoint }, cookie: cookies.a });
+  check('VAPID 없으면 /api/push/test -> 503 push_disabled', testOff.status === 503 && testOff.json.code === 'push_disabled', JSON.stringify(testOff.json));
+  const subOffGuest = await call(NOKEY_BASE, 'POST', '/api/push/subscribe', { body: { subscription: mockSubscription('off-guest'), rooms: ['free'], guestId: 'guest-off-1234' } });
+  check('VAPID 없어도 비로그인 구독은 401 login_required', subOffGuest.status === 401 && subOffGuest.json.code === 'login_required');
+  const subOff = await call(NOKEY_BASE, 'POST', '/api/push/subscribe', { body: { subscription: mockSubscription('off'), rooms: ['free'] }, cookie: cookies.a });
+  check('VAPID 없어도 로그인 계정 구독 저장은 동작 (pushEnabled false)', subOff.status === 200 && subOff.json.pushEnabled === false, JSON.stringify(subOff.json));
   await call(NOKEY_BASE, 'POST', '/api/push/unsubscribe', { body: { endpoint: mockEndpoint('off') } });
 } catch (err) {
   failed += 1;

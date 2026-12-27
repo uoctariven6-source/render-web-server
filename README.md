@@ -6,6 +6,12 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.8.1 — 로그인 전용 자동 푸시 · 화면 꺼짐 알림 수정**
+  - **로그인 계정 전용 푸시**: `POST /api/push/subscribe`는 로그인한 계정 세션에서만 허용(비로그인 `401 login_required`)하고, `account_id = acct:<username>` 구독에만 메시지 푸시를 발송합니다(레거시 게스트 구독 행은 발송 대상에서 제외). `POST /api/push/test`도 로그인한 본인 계정 구독에서만 동작합니다(비로그인 `401`, 타인 endpoint `403 not_owner`). 설정의 푸시 카드는 게스트에게 "로그인하면 자동으로 켜져요" 안내만 표시하고 토글을 비활성화합니다.
+  - **시작·로그인 시 자동 권한 요청·구독**: 로그인된 상태로 앱을 열거나 로그인/회원가입을 마치면(사용자 제스처 직후) 사용자가 설정에서 직접 끈 적(`localStorage: sudabang-push-user-disabled`)이 없는 한 자동으로 `Notification.requestPermission()` → `enablePush({ silent: true })`로 구독을 등록·동기화합니다. 브라우저가 사용자 제스처 없는 자동 팝업을 막아 권한이 `default`로 남으면, 로그인 사용자 화면 상단에 1회성·닫기 가능한 **알림 허용 배너**(`#push-permission-banner`: "새 메시지 알림을 받으려면 알림 권한을 허용해 주세요" + `[알림 허용]`)를 띄워 한 번 누르면 구독이 끝납니다.
+  - **화면 꺼짐/백그라운드 즉시 푸시**: 클라이언트가 `visibilitychange`·`pagehide`·`pageshow`·`blur`·`focus`를 감지해 현재 WebSocket으로 `{ type: 'presence', active }`를 보내고, 서버는 소켓별 `client.active`를 갱신합니다. `dispatchPushForMessage`는 `active !== false`이고 열려 있는(`readyState === 1`) 소켓만 "방을 보고 있음"으로 세므로, 채팅방을 열어 둔 채 화면을 끄거나 다른 앱으로 전환하면 즉시 웹 푸시가 발송됩니다. 서버 WebSocket 하트비트도 20초 주기 `ping/pong`으로 조정해 비정상 종료된 모바일 소켓을 빠르게 정리합니다.
+  - **로그아웃 시 구독 해제**: `POST /api/auth/logout`이 요청에 담긴 이 브라우저의 `endpoint`(본인 계정 소유일 때) 구독을 삭제하고, endpoint가 없으면 해당 계정의 모든 푸시 구독을 제거합니다. 클라이언트 로그아웃도 현재 endpoint를 함께 보내고 오프라인이면 `/api/push/unsubscribe`로 한 번 더 정리합니다. 로그아웃 상태에서는 푸시가 오지 않습니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · 테스트 버전 단언을 `3.8.1`로 올렸습니다.
 - **v3.8.0 — 구름 마을 3D 모델링 개편 (Three.js WebGL · 진짜 3D 구름 섬 마을 · 3D 아바타)**
   - **Three.js WebGL 3D 씬 (`public/cloud-3d.js` + `public/vendor/three.module.min.js`, r169 MIT 벤더링 — CDN 의존 없음)**: `#cloud-viewport` 안에 원근 카메라(45°), 3점 조명(키·필·림) + 반구광, 부드러운 그림자(PCF 1024/768, 몇 프레임마다 갱신), 안개(`Fog`)와 3색 하늘 그라데이션 스카이 돔. `html.dark`에 맞춰 낮/밤의 하늘·안개·조명·별빛·달·가로등·창문 발광·구름 색감이 부드럽게 전환됩니다.
   - **3D 구름 마을**: 중앙 **구름 광장 섬**(분수대·물줄기·반짝이는 소원 나무·벤치 4개·4방향 표지판·랜턴·화단·울타리), 구름 다리(징검다리 구름)로 이어진 4개 섬 — **카페 섬**(오두막 카페·차양·야외 테이블·컵), **전망대 풍차 섬**(도는 풍차·망원경), **우체국 섬**(빨간 우체통·오두막), **별빛 집 섬**(연못·망원경·별빛 랜턴) + 작은 구름 섬 6개. 파스텔 지붕 오두막 3채(따뜻한 창문 불빛 12개), 복실복실한 구름 나무 10그루, 랜턴 12개, 떠다니는 열기구 3개, 천천히 나는 새 7마리, 반짝이는 별 900개, 구름 바다·먼 구름 뱅크로 다층 원근감을 만듭니다.
@@ -107,7 +113,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.8.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.8.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -139,11 +145,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/rooms/browse` — body `{ codes: [...] }` — 게스트가 가진 팀 코드들의 방 정보·마지막 메시지·없는 코드(`missing`)·자유채팅 미리보기 조회
   - `POST /api/attachments` — body `{ room, senderId, uploadToken, kind: 'image'|'file', name, mime, data(base64), text?, replyTo? }` → 첨부 메시지 생성·브로드캐스트 (사진 3MB·파일 2MB 제한, 채팅방 접속 토큰 검증)
   - `GET /api/attachments/:id` — 첨부 파일 제공(이미지는 inline, 파일은 `application/octet-stream` 첨부 다운로드)
-- **웹 푸시 API (v3.6)**
+- **웹 푸시 API (v3.6 · v3.8.1 로그인 전용)**
   - `GET /api/push/vapid-public-key` — `{ ok, enabled, publicKey }` (VAPID 공개키 · 푸시 활성화 여부; 개인키는 절대 내려주지 않음)
-  - `POST /api/push/subscribe` — body `{ subscription: { endpoint, keys: { p256dh, auth } }, rooms: ['free', 'ABCDEF', ...], guestId?, muted? }` → `{ ok, subscribed, rooms, muted, account, guest, pushEnabled }`. 로그인 계정은 세션 쿠키로 `account_id = acct:<username>`을 기록하고, 게스트는 `guestId`(브라우저 `localStorage: sudabang-guest-id`)를 `guest_id`에 저장합니다. `free`는 항상 포함되고 존재하지 않는 팀 코드는 제외됩니다. 같은 endpoint는 upsert됩니다.
+  - `POST /api/push/subscribe` — body `{ subscription: { endpoint, keys: { p256dh, auth } }, rooms: ['free', 'ABCDEF', ...], muted? }` (로그인 필수: 세션 쿠키 또는 Bearer 토큰) → `{ ok, subscribed, rooms, muted, account: true, guest: false, pushEnabled }`. `account_id = acct:<username>`으로 저장하며 비로그인 요청은 `401 login_required`입니다. `free`는 항상 포함되고 존재하지 않는 팀 코드는 제외됩니다. 같은 endpoint는 upsert됩니다.
   - `POST /api/push/unsubscribe` — body `{ endpoint }` → `{ ok, removed }`
-  - `POST /api/push/test` — body `{ endpoint }` → 등록된 구독으로 테스트 푸시 1건 발송 (`{ ok, sent, statusCode }`; 미설정 `503 push_disabled`, 미구독 `404 subscription_not_found`, 만료 `410 subscription_expired`, 분당 10회 제한)
+  - `POST /api/push/test` — body `{ endpoint }` (로그인 필수 · 본인 계정 소유 구독만) → 테스트 푸시 1건 발송 (`{ ok, sent, statusCode }`; 비로그인 `401 login_required`, 타인 구독 `403 not_owner`, 미설정 `503 push_disabled`, 미구독 `404 subscription_not_found`, 만료 `410 subscription_expired`, 분당 10회 제한)
+  - `POST /api/auth/logout` — body `{ endpoint? }`: 세션 삭제 + 이 브라우저의 푸시 구독 삭제(endpoint 없으면 계정 전체 구독 삭제), `{ ok, pushRemoved }`
+  - WebSocket `{ type: 'presence', active: boolean }` — 화면 꺼짐/백그라운드(`false`)이면 그 소켓을 방을 보고 있지 않음으로 처리해 즉시 푸시 발송
 - **구름 공간 · 친구 API (v3.5)**
   - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 1600, height: 1000 }, hearingRadius: 520, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
   - `GET /api/cloud/avatar` — 내 구름 아바타 조회 `{ ok, guest, cloudAvatar }` (로그인 계정은 `cloud_avatars`에서, 게스트는 `null`)
@@ -271,6 +279,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 3.8.1 — 로그인 전용 자동 푸시·화면 꺼짐 알림 수정: 로그인 계정(`acct:<username>`) 구독에만 메시지 푸시 발송(게스트 구독 401 거부·레거시 게스트 행 제외), `/api/push/test` 로그인·본인 구독 전용, 앱 시작·로그인/회원가입 직후 자동 알림 권한 요청 + `enablePush({ silent: true })`(사용자가 직접 끈 `sudabang-push-user-disabled` 존중), 권한이 `default`면 상단 1회성 알림 허용 배너(`[알림 허용]`), `visibilitychange`/`pagehide`/`blur`/`focus` → WS `presence { active }` + 서버 `client.active`로 화면 꺼짐/백그라운드에서 즉시 푸시, WS 하트비트 20초, 로그아웃 시 해당 브라우저/계정 푸시 구독 해제
 - 3.8.0 — 구름 마을 3D 모델링 개편: Three.js r169 WebGL(벤더링, CDN 없음) 3D 씬(원근 카메라·3점+반구 조명·그림자·안개·하늘 그라데이션), 중앙 구름 광장 + 카페·전망대 풍차·우체국·별빛 집 섬과 구름 다리·미니 섬, 오두막·풍차·열기구·새·별·랜턴·소원 나무·분수·표지판·울타리, Orbit 드래그·휠/핀치 줌·Raycaster 클릭 이동·WASD 이동·내 위치 리센터, 이동 방향 회전·부유·그림자, 옵션 그대로 실제 3D 지오메트리로 조립되는 아바타 & 3D 회전 미리보기(드래그), 라이트/다크 밤낮 전환, 섬 위 랜덤 스폰, WebGL 불가 환경 2D 폴백
 - 3.7.0 — 업데이트에도 로그인·데이터 유지: 세션 슬라이딩 연장(만료 29일 미만 시 +30일 + 쿠키 갱신), 로그인·회원가입 모달 `로그인 상태 유지` 체크박스(기본 ON, ON=30일 쿠키+localStorage 토큰 / OFF=브라우저 세션 쿠키), 쿠키 유실 시 `Authorization: Bearer`·`X-Session-Token` 헤더 복원 + `Set-Cookie` 재발급 + WebSocket 계정 재연결, 로그아웃 시 저장 토큰·세션 무효화, Render 콜드 스타트 `/api/auth/me` 재시도, `DEPLOY_POLICY.md`(프로덕션 DB 미초기화·격리 스키마 테스트·무손실 스키마 변경)
 - 3.5.0 — 구름 공간(Cloud Space): 1600×1000 부유 월드(랜덤 스폰·`float`·패럴랙스 구름·드래그 패닝·카메라 추종·클릭/터치·WASD 이동), 입체 구름 아바타 빌더(계정 `cloud_avatars`·게스트 `localStorage`), 혼잣말 생각 풍선과 거리 기반 입체 말풍선(크기·투명도·블러·`···` 응성거림·StereoPanner 팝 사운드·대화 로그), 아바타 클릭 프로필 팝오버 → 친구 추가(`friends`)·친구 탭·6자리 팀 채팅방 바로 만들기·실시간 초대 배너

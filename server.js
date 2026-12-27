@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.8.0';
+const APP_VERSION = '3.8.1';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -805,6 +805,23 @@ async function deletePushSubscription(endpoint) {
   return memoryPushSubscriptions.delete(endpoint);
 }
 
+// v3.8.1: remove every push subscription bound to an account (used on logout).
+async function deletePushSubscriptionsForAccount(accountId) {
+  if (!accountId) return 0;
+  if (db.pool) {
+    const res = await dbQuery('DELETE FROM push_subscriptions WHERE account_id = $1', [accountId]);
+    return res.rowCount || 0;
+  }
+  let removed = 0;
+  for (const [endpoint, rec] of memoryPushSubscriptions) {
+    if (rec.accountId === accountId) {
+      memoryPushSubscriptions.delete(endpoint);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
 async function removeRoomFromPushSubscriptions(roomKey) {
   if (!roomKey || roomKey === FREE_ROOM_KEY) return;
   try {
@@ -872,17 +889,19 @@ async function sendPushToRecord(record, payload, extraOptions = {}) {
 }
 
 // Send to subscribers who watch this room but do not have it open right now.
+// v3.8.1: only logged-in account subscriptions receive message pushes. A socket
+// that reported `{ type: 'presence', active: false }` (screen off / app in the
+// background) no longer counts as viewing the room, so the push goes out at once.
 function dispatchPushForMessage(room, message, sender) {
   if (!pushConfigured() || !room || !message) return Promise.resolve({ sent: 0, skipped: true });
   const roomKey = room.isFree ? FREE_ROOM_KEY : room.code;
   const senderId = message.senderId || null;
-  const senderGuestId = sender && sender.guestId ? sender.guestId : null;
   const viewingAccountIds = new Set();
-  const viewingGuestIds = new Set();
   for (const c of room.clients) {
-    if (c.account) viewingAccountIds.add(`acct:${c.account.username}`);
-    else if (c.id) viewingAccountIds.add(c.id);
-    if (c.guestId) viewingGuestIds.add(c.guestId);
+    if (c.active === false) continue; // hidden/background socket -> push instead of WS only
+    if (!c.ws || c.ws.readyState !== 1) continue; // socket is not open
+    if (c.account && c.account.username) viewingAccountIds.add(`acct:${c.account.username}`);
+    else if (typeof c.id === 'string' && c.id.startsWith('acct:')) viewingAccountIds.add(c.id);
   }
   const payload = buildPushPayload(room, message);
   return (async () => {
@@ -897,11 +916,10 @@ function dispatchPushForMessage(room, message, sender) {
     let expired = 0;
     let failed = 0;
     for (const rec of subs) {
+      if (!rec.accountId || !String(rec.accountId).startsWith('acct:')) continue; // v3.8.1: login-only push
       if (rec.muted || !rec.rooms.includes(roomKey)) continue;
-      if (rec.accountId && senderId && rec.accountId === senderId) continue; // sender's own device
-      if (rec.guestId && senderGuestId && rec.guestId === senderGuestId) continue;
-      if (rec.accountId && viewingAccountIds.has(rec.accountId)) continue; // already viewing the room
-      if (rec.guestId && viewingGuestIds.has(rec.guestId)) continue;
+      if (senderId && rec.accountId === senderId) continue; // sender's own device
+      if (viewingAccountIds.has(rec.accountId)) continue; // actively viewing the room
       const result = await sendPushToRecord(rec, payload);
       if (result.ok) sent += 1;
       else if (result.expired) expired += 1;
@@ -1877,6 +1895,13 @@ app.post('/api/auth/login', async (req, res, next) => {
 });
 
 app.post('/api/auth/logout', async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const rawSub = body.subscription && typeof body.subscription === 'object' ? body.subscription : body;
+  const endpointRaw = typeof rawSub.endpoint === 'string'
+    ? rawSub.endpoint.trim()
+    : (typeof body.endpoint === 'string' ? body.endpoint.trim() : '');
+  let account = null;
+  try { account = await accountFromSessionRequest(req); } catch (_) { account = null; }
   try {
     // Delete every session token presented (cookie and/or Authorization header).
     for (const candidate of sessionTokensFromRequest(req)) {
@@ -1885,8 +1910,30 @@ app.post('/api/auth/logout', async (req, res) => {
   } catch (err) {
     reportDbError('logout', err);
   }
+  // v3.8.1: logged-out browsers must stop receiving pushes. Remove the endpoint
+  // this browser reported (only when it belongs to the account), otherwise every
+  // subscription bound to the account.
+  let pushRemoved = 0;
+  try {
+    if (account) {
+      const accountId = `acct:${account.username}`;
+      let removedEndpoint = false;
+      if (isValidPushEndpoint(endpointRaw)) {
+        const rec = await getPushSubscription(endpointRaw);
+        if (rec && (!rec.accountId || rec.accountId === accountId)) {
+          removedEndpoint = await deletePushSubscription(endpointRaw);
+        }
+      }
+      if (removedEndpoint) pushRemoved = 1;
+      else pushRemoved = await deletePushSubscriptionsForAccount(accountId);
+    } else if (isValidPushEndpoint(endpointRaw)) {
+      if (await deletePushSubscription(endpointRaw)) pushRemoved = 1;
+    }
+  } catch (err) {
+    reportDbError('logout push cleanup', err);
+  }
   clearSessionCookie(req, res);
-  res.json({ ok: true });
+  res.json({ ok: true, pushRemoved });
 });
 
 app.patch('/api/auth/profile', async (req, res, next) => {
@@ -2761,8 +2808,11 @@ app.post('/api/push/subscribe', async (req, res, next) => {
     if (account && account.is_banned) {
       return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이라 푸시를 구독할 수 없어요.' });
     }
-    const accountId = account ? `acct:${account.username}` : null;
-    const guestId = accountId ? null : normalizeGuestId(body.guestId);
+    // v3.8.1: push notifications are for logged-in accounts only.
+    if (!account) {
+      return res.status(401).json({ ok: false, code: 'login_required', error: '로그인한 계정에서만 알림을 받을 수 있어요.' });
+    }
+    const accountId = `acct:${account.username}`;
     const roomsRequested = normalizePushRooms(body.rooms);
     const roomsAllowed = roomsRequested.filter((code) => code === FREE_ROOM_KEY || (rooms.has(code) && !rooms.get(code).isFree));
     if (!roomsAllowed.includes(FREE_ROOM_KEY)) roomsAllowed.unshift(FREE_ROOM_KEY);
@@ -2770,7 +2820,7 @@ app.post('/api/push/subscribe', async (req, res, next) => {
     const record = {
       endpoint, p256dh, auth,
       accountId,
-      guestId,
+      guestId: null,
       rooms: roomsAllowed,
       muted,
       updatedAt: new Date().toISOString()
@@ -2780,8 +2830,8 @@ app.post('/api/push/subscribe', async (req, res, next) => {
       ok: true,
       subscribed: true,
       endpoint,
-      account: Boolean(accountId),
-      guest: Boolean(guestId),
+      account: true,
+      guest: false,
       rooms: roomsAllowed,
       muted,
       pushEnabled: pushConfigured()
@@ -2818,6 +2868,13 @@ app.post('/api/push/test', async (req, res, next) => {
     if (!isValidPushEndpoint(endpoint)) {
       return res.status(400).json({ ok: false, code: 'invalid_subscription', error: '구독 주소가 올바르지 않아요.' });
     }
+    const account = await accountFromSessionRequest(req);
+    if (account && account.is_banned) {
+      return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이라 테스트 알림을 보낼 수 없어요.' });
+    }
+    if (!account) {
+      return res.status(401).json({ ok: false, code: 'login_required', error: '로그인한 계정에서만 테스트 알림을 보낼 수 있어요.' });
+    }
     if (!pushConfigured()) {
       return res.status(503).json({ ok: false, code: 'push_disabled', error: '서버에 웹 푸시가 설정되어 있지 않아요.' });
     }
@@ -2827,6 +2884,9 @@ app.post('/api/push/test', async (req, res, next) => {
     const record = await getPushSubscription(endpoint);
     if (!record) {
       return res.status(404).json({ ok: false, code: 'subscription_not_found', error: '먼저 푸시 알림을 켜 주세요.' });
+    }
+    if (record.accountId !== `acct:${account.username}`) {
+      return res.status(403).json({ ok: false, code: 'not_owner', error: '본인 계정의 알림 구독에서만 테스트 알림을 보낼 수 있어요.' });
     }
     const payload = {
       title: '수다방 · 알림 테스트',
@@ -3811,6 +3871,7 @@ wss.on('connection', (ws, req) => {
     closed: false,
     roomKey: null,
     isAlive: true,
+    active: true, // v3.8.1: false while the screen is off / app is in the background
     recentMessages: [],
     uploadToken: null,
     lastReadSeq: 0,
@@ -3908,6 +3969,11 @@ wss.on('connection', (ws, req) => {
       case 'cloud-leave':
         leaveCloud(client);
         break;
+      case 'presence':
+        // v3.8.1: the page reports whether it is actually visible (screen on,
+        // foreground). Hidden sockets are treated as not viewing the room.
+        if (typeof msg.active === 'boolean') client.active = msg.active;
+        break;
       case 'leave':
         leaveRoom(client);
         leaveCloud(client);
@@ -3933,6 +3999,9 @@ wss.on('connection', (ws, req) => {
 });
 
 // Drop dead connections so participant counts stay accurate.
+// v3.8.1: ping every 20 seconds so sockets that died while a phone's screen was
+// turned off are cleaned up soon after.
+const WS_HEARTBEAT_INTERVAL_MS = 20000;
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     const client = clientByWs.get(ws);
@@ -3949,7 +4018,7 @@ const heartbeat = setInterval(() => {
       ws.ping();
     } catch (_) {}
   }
-}, 30000);
+}, WS_HEARTBEAT_INTERVAL_MS);
 
 async function startServer() {
   await initWebPush();

@@ -268,6 +268,10 @@
     pushTestBtn: $('push-test-btn'),
     pushInstallBtn: $('push-install-btn'),
     pushHint: $('push-hint'),
+    // v3.8.1: 로그인 사용자 알림 권한 허용 배너
+    pushPermissionBanner: $('push-permission-banner'),
+    pushPermissionAllow: $('push-permission-allow'),
+    pushPermissionDismiss: $('push-permission-dismiss'),
 
     // v3.5: 구름 공간 (Cloud Space)
     navCloud: $('nav-cloud'),
@@ -402,6 +406,8 @@
   const NOTIFY_ENABLED_KEY = 'sudabang-notify-enabled';
   const NOTIFY_SOUND_KEY = 'sudabang-notify-sound';
   const PUSH_ENABLED_KEY = 'sudabang-push-enabled';
+  const PUSH_USER_DISABLED_KEY = 'sudabang-push-user-disabled';
+  const PUSH_BANNER_DISMISS_KEY = 'sudabang-push-banner-dismissed';
   const GUEST_ID_KEY = 'sudabang-guest-id';
   const SESSION_TOKEN_KEY = 'sudabang-session-token';
   const CLOUD_AVATAR_KEY = 'sudabang-cloud-avatar';
@@ -864,16 +870,19 @@
       status.textContent = '허용됨 · 탭이 백그라운드이거나 다른 방에 있을 때 시스템 알림이 떠요.';
       status.classList.add('granted');
       if (btn) { btn.disabled = true; btn.textContent = '허용됨'; }
+      updatePushPermissionBanner();
       return;
     }
     if (perm === 'denied') {
       status.textContent = '차단됨 · 브라우저의 사이트 설정에서 알림을 허용해 주세요.';
       status.classList.add('denied');
       if (btn) { btn.disabled = false; btn.textContent = '다시 요청'; }
+      updatePushPermissionBanner();
       return;
     }
     status.textContent = '아직 허용하지 않았어요. 허용하면 백그라운드에서도 알려 드려요.';
     if (btn) { btn.disabled = false; btn.textContent = '알림 허용'; }
+    updatePushPermissionBanner();
   }
 
   function requestNotifyPermission() {
@@ -890,7 +899,7 @@
       if (perm === 'granted') {
         showToast('브라우저 알림을 허용했어요.');
         // Granting the browser notification permission naturally turns on background web push too.
-        if (pushConfig.loaded && pushConfig.enabled && pushSupport().ok) {
+        if (state.account && pushConfig.loaded && pushConfig.enabled && pushSupport().ok) {
           enablePush({ silent: true }).catch(() => {});
         }
       } else if (perm === 'denied') showToast('브라우저 알림이 차단되어 있어요.');
@@ -950,6 +959,7 @@
     ws.onopen = () => {
       if (state.notifyWs !== ws) return;
       try { ws.send(JSON.stringify({ type: 'subscribe-rooms', rooms: notifyRoomKeys() })); } catch (_) {}
+      sendWsPresence(currentPageActive());
     };
     ws.onmessage = (event) => {
       if (state.notifyWs !== ws) return;
@@ -1109,12 +1119,29 @@
     subscription: null,
     busy: false,
     lastSyncKey: '',
+    autoAttemptedAccount: '',
+    autoInFlight: false,
     swReady: null,
     swListenerBound: false,
     installBound: false,
     deferredInstall: null,
     installed: false
   };
+
+  function pushUserDisabled() {
+    try { return localStorage.getItem(PUSH_USER_DISABLED_KEY) === '1'; } catch (_) { return false; }
+  }
+
+  function setPushUserDisabled(disabled) {
+    try {
+      if (disabled) localStorage.setItem(PUSH_USER_DISABLED_KEY, '1');
+      else localStorage.removeItem(PUSH_USER_DISABLED_KEY);
+    } catch (_) { /* storage unavailable */ }
+  }
+
+  function pushBannerDismissed() {
+    try { return sessionStorage.getItem(PUSH_BANNER_DISMISS_KEY) === '1'; } catch (_) { return false; }
+  }
 
   function ensureGuestId() {
     if (state.guestId) return state.guestId;
@@ -1240,7 +1267,7 @@
     status.classList.remove('granted', 'denied');
     const on = Boolean(pushRuntime.subscription);
     if (toggle) {
-      toggle.setAttribute('aria-checked', on ? 'true' : 'false');
+      toggle.setAttribute('aria-checked', on && Boolean(state.account) ? 'true' : 'false');
       toggle.disabled = false;
     }
     if (!sup.ok) {
@@ -1251,6 +1278,13 @@
     }
     if (!pushConfig.loaded) {
       status.textContent = '상태 확인 중…';
+      if (toggle) toggle.disabled = true;
+      if (testBtn) testBtn.disabled = true;
+      return;
+    }
+    // v3.8.1: 백그라운드 푸시는 로그인한 계정에서만 동작한다.
+    if (!state.account) {
+      status.textContent = '로그인하면 자동으로 켜져요 · 로그인한 계정에서만 알림을 받아요.';
       if (toggle) toggle.disabled = true;
       if (testBtn) testBtn.disabled = true;
       return;
@@ -1296,22 +1330,23 @@
   }
 
   async function syncPushSubscription(force) {
+    // v3.8.1: 구독은 로그인한 계정에만 연결한다.
+    if (!state.account || !state.account.username) return false;
     const sub = pushRuntime.subscription || await currentPushSubscription();
     if (!sub) return false;
     const payload = subscriptionToJSON(sub);
     if (!payload) return false;
     const rooms = notifyRoomKeys();
     const muted = !state.notifyEnabled;
-    const guestId = ensureGuestId();
-    const accountKey = state.account ? state.account.username : '';
-    const key = JSON.stringify({ endpoint: payload.endpoint, rooms, muted, accountKey, guestId });
+    const accountKey = state.account.username;
+    const key = JSON.stringify({ endpoint: payload.endpoint, rooms, muted, accountKey });
     if (!force && key === pushRuntime.lastSyncKey) return true;
     try {
       const res = await authFetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ subscription: payload, rooms, muted, guestId })
+        body: JSON.stringify({ subscription: payload, rooms, muted })
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.ok) {
@@ -1324,8 +1359,98 @@
     }
   }
 
+  async function currentPushEndpoint() {
+    const sub = pushRuntime.subscription || await currentPushSubscription();
+    if (!sub) return '';
+    const json = subscriptionToJSON(sub);
+    return (json && json.endpoint) || sub.endpoint || '';
+  }
+
+  function hidePushPermissionBanner() {
+    if (els.pushPermissionBanner) els.pushPermissionBanner.hidden = true;
+  }
+
+  // v3.8.1: 로그인 상태인데 알림 권한이 아직 'default' 면 상단 배너로 한 번에 허용하게 한다.
+  function updatePushPermissionBanner() {
+    const banner = els.pushPermissionBanner;
+    if (!banner) return;
+    const show = Boolean(state.account) && pushSupport().ok && pushConfig.loaded && pushConfig.enabled
+      && !pushUserDisabled() && !pushRuntime.subscription && notifyPermission() === 'default' && !pushBannerDismissed();
+    banner.hidden = !show;
+  }
+
+  // v3.8.1: 앱 시작·로그인/회원가입 직후 자동으로 권한 요청 + 푸시 구독을 시도한다.
+  // 사용자가 설정에서 직접 끈 적(pushUserDisabled)이 있으면 건드리지 않는다.
+  async function autoEnablePushForLogin() {
+    const username = state.account ? state.account.username : '';
+    if (!username || pushUserDisabled()) {
+      updatePushUi();
+      updatePushPermissionBanner();
+      return false;
+    }
+    if (pushRuntime.autoInFlight) return false;
+    if (pushRuntime.autoAttemptedAccount === username && pushRuntime.subscription) {
+      const synced = await syncPushSubscription(true);
+      updatePushUi();
+      updatePushPermissionBanner();
+      return synced;
+    }
+    if (pushRuntime.autoAttemptedAccount === username) {
+      if (notifyPermission() !== 'granted') {
+        updatePushPermissionBanner();
+        return Boolean(pushRuntime.subscription);
+      }
+      // 이미 권한은 있지만 구독이 빠진 경우 한 번 더 시도한다.
+      pushRuntime.autoAttemptedAccount = '';
+    }
+    pushRuntime.autoAttemptedAccount = username;
+    pushRuntime.autoInFlight = true;
+    try {
+      const sup = pushSupport();
+      if (!sup.ok) {
+        updatePushUi();
+        updatePushPermissionBanner();
+        return false;
+      }
+      await loadPushConfig();
+      if (!pushConfig.enabled || !pushConfig.publicKey) {
+        updatePushUi();
+        updatePushPermissionBanner();
+        return false;
+      }
+      let perm = notifyPermission();
+      if (perm !== 'granted') {
+        // 'default' → 권한 팝업 시도, 'denied' → 브라우저가 즉시 'denied' 를 돌려준다.
+        // 사용자 제스처 없이 호출되면 브라우저가 팝업을 막을 수 있다 → 그때는 배너로 안내.
+        const asked = await requestPermissionPromise();
+        updateNotifyPermissionUi();
+        if (asked === 'granted' || notifyPermission() === 'granted') perm = 'granted';
+        else perm = asked === 'default' || notifyPermission() === 'default' ? 'default' : 'denied';
+      }
+      if (perm === 'granted') {
+        const ok = await enablePush({ silent: true });
+        updatePushPermissionBanner();
+        return ok;
+      }
+      updatePushUi();
+      updatePushPermissionBanner();
+      return false;
+    } catch (_) {
+      updatePushUi();
+      updatePushPermissionBanner();
+      return false;
+    } finally {
+      pushRuntime.autoInFlight = false;
+    }
+  }
+
   async function enablePush(options = {}) {
     if (pushRuntime.busy) return false;
+    if (!state.account) {
+      if (!options.silent) showToast('로그인한 계정에서만 알림을 받을 수 있어요.');
+      updatePushPermissionBanner();
+      return false;
+    }
     pushRuntime.busy = true;
     updatePushUi();
     try {
@@ -1365,6 +1490,8 @@
       pushRuntime.registration = reg;
       pushRuntime.subscription = sub || null;
       try { localStorage.setItem(PUSH_ENABLED_KEY, '1'); } catch (_) { /* ignore */ }
+      setPushUserDisabled(false);
+      if (state.account) pushRuntime.autoAttemptedAccount = state.account.username;
       const synced = await syncPushSubscription(true);
       if (!options.silent) {
         showToast(synced ? '백그라운드 푸시 알림을 켰어요.' : '푸시는 준비됐지만 서버에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -1382,6 +1509,7 @@
     } finally {
       pushRuntime.busy = false;
       updatePushUi();
+      updatePushPermissionBanner();
     }
   }
 
@@ -1410,10 +1538,12 @@
         } catch (_) { /* offline: local unsubscribe already done */ }
       }
       try { localStorage.setItem(PUSH_ENABLED_KEY, '0'); } catch (_) { /* ignore */ }
+      setPushUserDisabled(true); // 사용자가 직접 껐다 → 자동으로 다시 켜지 않는다
       showToast('백그라운드 푸시 알림을 껐어요.');
     } finally {
       pushRuntime.busy = false;
       updatePushUi();
+      updatePushPermissionBanner();
     }
   }
 
@@ -1526,9 +1656,11 @@
         }
       }
       updatePushUi();
-      if (pushRuntime.subscription) syncPushSubscription(true).catch(() => {});
+      updatePushPermissionBanner();
+      if (pushRuntime.subscription && state.account) syncPushSubscription(true).catch(() => {});
     } catch (_) {
       updatePushUi();
+      updatePushPermissionBanner();
     }
   }
 
@@ -1717,6 +1849,22 @@
 
   function pageAlive() {
     return typeof document !== 'undefined' && Boolean(document) && Boolean(document.body);
+  }
+
+  // v3.8.1: 화면 꺼짐/백그라운드 감지 → WebSocket 에 presence(active) 전송.
+  // 서버는 active:false 인 소켓을 "방을 보고 있지 않음"으로 보고 즉시 웹 푸시를 보낸다.
+  function sendWsPresence(active) {
+    const payload = JSON.stringify({ type: 'presence', active: Boolean(active) });
+    const send = (ws) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      try { ws.send(payload); } catch (_) { /* ignore */ }
+    };
+    send(state.ws);
+    send(state.notifyWs);
+  }
+
+  function currentPageActive() {
+    try { return !document.hidden; } catch (_) { return true; }
   }
 
   async function loadRoomList() {
@@ -2127,6 +2275,7 @@
   }
 
   function applyAccount(account) {
+    const wasLoggedIn = Boolean(state.account);
     state.account = account || null;
     if (state.account) {
       state.avatar = cloneAvatar(state.account.avatar);
@@ -2139,6 +2288,16 @@
     applyAccountHeader();
     refreshOwnAvatar();
     loadRoomList();
+    // v3.8.1: 로그인하면 자동으로 알림 권한 요청·푸시 구독을 이어간다. 로그아웃하면 배너를 숨긴다.
+    if (state.account && !wasLoggedIn) {
+      window.setTimeout(() => { autoEnablePushForLogin().catch(() => {}); }, 0);
+    } else if (!state.account && wasLoggedIn) {
+      pushRuntime.lastSyncKey = '';
+      pushRuntime.autoAttemptedAccount = '';
+      hidePushPermissionBanner();
+    }
+    updatePushUi();
+    updatePushPermissionBanner();
     // 구름 공간 아바타·친구 목록을 계정에 맞게 다시 불러옴
     state.cloud.avatarLoaded = false;
     state.cloud.friendsLoaded = false;
@@ -2405,6 +2564,8 @@
       // OFF로 로그인하면 브라우저 세션 쿠키만 쓰고 저장 토큰은 지운다.
       storeSessionToken(remember && data.token ? data.token : '');
       applyAccount(data.account);
+      // 로그인/회원가입 버튼 클릭(사용자 제스처) 직후 바로 알림 권한 요청을 이어간다.
+      autoEnablePushForLogin().catch(() => {});
       closeAuthModal();
       const name = data.account.nickname || data.account.username;
       showToast(register ? `회원가입을 마쳤어요. ${name}님, 반가워요!` : `${name}님, 다시 오신 걸 환영해요!`);
@@ -2420,13 +2581,32 @@
   }
 
   async function logoutAccount() {
+    // v3.8.1: 로그아웃하면 이 브라우저의 푸시 구독을 서버에서 해제해 알림이 오지 않게 한다.
+    let endpoint = '';
+    try { endpoint = await currentPushEndpoint(); } catch (_) { endpoint = ''; }
     try {
-      await authFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      await authFetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(endpoint ? { endpoint } : {})
+      });
     } catch (_) {
-      /* ignore */
+      if (endpoint) {
+        try {
+          await authFetch('/api/push/unsubscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ endpoint })
+          });
+        } catch (_) { /* offline */ }
+      }
     }
     // 명시적 로그아웃: localStorage에 보관한 세션 토큰도 즉시 삭제한다.
     storeSessionToken('');
+    pushRuntime.lastSyncKey = '';
+    pushRuntime.autoAttemptedAccount = '';
     if (!els.adminModal.hidden) closeAdminModal();
     applyAccount(null);
     showToast('로그아웃했어요.');
@@ -3941,6 +4121,7 @@
         avatar: session.avatar || null,
         guestId: ensureGuestId()
       }));
+      sendWsPresence(currentPageActive());
     };
 
     ws.onmessage = (event) => {
@@ -3980,8 +4161,11 @@
           rememberRoom(msg.room);
           if (state.you) state.you.avatar = state.avatar;
           if (msg.you && msg.you.account) {
+            const hadAccount = Boolean(state.account);
             state.account = msg.you.account;
             applyAccountHeader();
+            updatePushUi();
+            if (!hadAccount) window.setTimeout(() => { autoEnablePushForLogin().catch(() => {}); }, 0);
           }
           setJoiningUi(false);
           clearEntryErrors();
@@ -6429,7 +6613,13 @@
           x: Number(you.x) || 800,
           y: Number(you.y) || 500
         };
-        if (you.account) { state.account = you.account; applyAccountHeader(); }
+        if (you.account) {
+          const hadAccount = Boolean(state.account);
+          state.account = you.account;
+          applyAccountHeader();
+          updatePushUi();
+          if (!hadAccount) window.setTimeout(() => { autoEnablePushForLogin().catch(() => {}); }, 0);
+        }
         c.myPos.x = c.you.x;
         c.myPos.y = c.you.y;
         c.myTarget = null;
@@ -6869,6 +7059,14 @@
   });
   if (els.pushTestBtn) els.pushTestBtn.addEventListener('click', () => sendTestPush());
   if (els.pushInstallBtn) els.pushInstallBtn.addEventListener('click', () => promptInstallApp());
+  if (els.pushPermissionAllow) els.pushPermissionAllow.addEventListener('click', async () => {
+    await enablePush();
+    updatePushPermissionBanner();
+  });
+  if (els.pushPermissionDismiss) els.pushPermissionDismiss.addEventListener('click', () => {
+    try { sessionStorage.setItem(PUSH_BANNER_DISMISS_KEY, '1'); } catch (_) { /* ignore */ }
+    hidePushPermissionBanner();
+  });
   if (els.notifyBannerMain) els.notifyBannerMain.addEventListener('click', () => {
     if (state.notifyBannerCode) openRoomFromNotification(state.notifyBannerCode);
   });
@@ -7118,6 +7316,23 @@
       try { state.ws.send(JSON.stringify({ type: 'leave' })); } catch (_) {}
     }
     closeSocket();
+  });
+
+  // v3.8.1: 화면이 꺼지거나 앱이 백그라운드로 가면 즉시 presence active:false,
+  // 다시 돌아오면 active:true 를 보내 화면 꺼짐 상태에서도 푸시가 오게 한다.
+  document.addEventListener('visibilitychange', () => {
+    const active = currentPageActive();
+    sendWsPresence(active);
+    if (active && state.account && !pushUserDisabled()) autoEnablePushForLogin().catch(() => {});
+    updatePushPermissionBanner();
+  });
+  window.addEventListener('pagehide', () => sendWsPresence(false));
+  window.addEventListener('pageshow', () => sendWsPresence(currentPageActive()));
+  window.addEventListener('blur', () => sendWsPresence(false));
+  window.addEventListener('focus', () => {
+    sendWsPresence(currentPageActive());
+    if (state.account && !pushUserDisabled()) autoEnablePushForLogin().catch(() => {});
+    updatePushPermissionBanner();
   });
 
   // v3.8: 구름 마을 3D 디버그/검증 핸들 (읽기 전용 스냅샷)

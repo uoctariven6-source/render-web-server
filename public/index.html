@@ -767,6 +767,19 @@
     </div>
   </div>
 
+  <!-- ============================== v3.8.1: 로그인 사용자 알림 권한 허용 배너 ============================== -->
+  <div id="push-permission-banner" class="push-permission-banner" role="status" aria-live="polite" hidden>
+    <span class="push-permission-icon ico-slot" data-icon="bell" data-size="17" aria-hidden="true"></span>
+    <div class="push-permission-text">
+      <strong>새 메시지 알림을 받으려면 알림 권한을 허용해 주세요</strong>
+      <span>화면이 꺼져 있어도 로그인한 계정으로 알림이 와요.</span>
+    </div>
+    <button type="button" class="btn primary small" id="push-permission-allow">알림 허용</button>
+    <button type="button" class="icon-btn small" id="push-permission-dismiss" aria-label="알림 배너 닫기">
+      <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+    </button>
+  </div>
+
   <!-- ============================== 구름 공간 초대 배너 ============================== -->
   <div id="cloud-invite-banner" class="cloud-invite-banner" role="status" aria-live="polite" hidden>
     <span class="cloud-invite-icon ico-slot" data-icon="cloud" data-size="18" aria-hidden="true"></span>

@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 import * as THREE from '/vendor/three.module.min.js';
 
-const VERSION = '3.8.0';
+const VERSION = '3.8.1';
 const WORLD_W = 1600;
 const WORLD_H = 1000;
 const AVATAR_HEIGHT = 112; // 대략적인 아바타 키(월드 단위) — 오버레이/클릭 영역 계산용

@@ -1,11 +1,28 @@
 # render-web-server · 수다방 💬
 
-누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**, **아이디·비밀번호 계정(회원가입/로그인)**과 **관리자 모드**, 그리고 사람들이 둥둥 떠다니며 입체 아바타로 대화하는 **구름 공간(Cloud Space · 3D 구름 마을)**을 제공하는 실시간 채팅 사이트입니다.
+누구나 들어오는 **자유채팅**과 6자리 코드로 초대하는 **팀 채팅**, **아이디·비밀번호 계정(회원가입/로그인)**과 **관리자 모드**, 그리고 사람들이 둥둥 떠다니며 입체 아바타로 대화하는 **구름 공간(Cloud Space · 3D 5층 구름 도시)**을 제공하는 실시간 채팅 사이트입니다.
 Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포하며, 채팅방·대화 기록·계정·세션·구름 아바타·친구는 **Neon Postgres**(무료 플랜, `pg` 드라이버)에 영구 저장됩니다.
 서버가 잠들거나 재시작·재배포되어도 방 설정·대화 기록·계정이 그대로 유지됩니다.
 
 ## 기능
 
+- **v4.0.0 — 5층 구름 도시 대개편 (6000×3800 · 걷기 190/차량 440 · 사람형 3D 아바타 · 실제로 앉는 의자 · 경제·직업·운 · 상점·차량·주택 · 5층 계급)**
+  - **자연스러운 걷기 & 사람형 3D 아바타**: 도보 이동 속도를 600 → **190**으로 낮춰 실제 사람 걷기 속도감을 만들고, 차량 탑승 시 **440**으로 빠르게 주행합니다. 아바타는 머리·목·몸통(의상)·양팔(어깨 관절)·양다리(무릎 관절)·발·구름 받침대로 비율을 잡은 **휴머노이드 3D 모델**(걷기 팔·다리 스윙, **의자 앉기 무릎 굽힘**, 운전 자세)로 다시 만들었습니다. 기존 `cloud_avatars` 7개 옵션(체형 4·테마 8·눈 6·헤어 5·액세서리 8·받침대 5·오라 4)과 100% 호환되며, 상점 악세서리(모자·비니·선글라스·헤드폰·리본·꽃·왕관·후광·날개)가 아바타에 바로 장착됩니다.
+  - **초대형 5층 구름 도시 (6000×3800)**: 대로(가로 3·세로 3)·사거리·횡단보도 24·가로등·신호등·가로수·가로수길·16개 구역 블록으로 구획화해 수백 명이 동시에 들어와도 붐비지 않습니다. 모든 사용자는 **1층(새내기)**에서 시작해 일하고 돈을 모아 **2층(1,000) → 3층(4,000) → 4층(12,000) → 5층(30,000)**으로 승급하며, 층마다 테마 색감(1층 하늘 구름 광장 · 2층 민트 가든 · 3층 노을 애비뉴 · 4층 로즈 타운 · 5층 별빛 스카이)·고도·보상 배율(×1.0/1.6/2.4/3.4/4.8)·상점·일터·주택 등급이 달라집니다. **출입 규칙은 `1 ≤ 요청 층 ≤ 나의 tier`** — 서버가 HTTP(`POST /api/cloud/floor`)·WebSocket(`cloud-join`/`cloud-floor`/`cloud-move`) 모두에서 검증하고, 엘리베이터 UI도 미해금 층을 잠금 표시합니다. 성능을 위해 **현재 층만 풀 3D**로 그리고 위·아래 층은 Batcher 실루엣으로 수직 입체감을 표현하며, WebSocket 브로드캐스트도 **같은 층 인원끼리만** 오갑니다.
+  - **높은 천장 오픈형 건물 & 실제로 사용하는 시설 17곳**: 기둥 높이 200~262, 큰 유리 지붕·트러스·컷어웨이 구조의 대형 홀 8개 + 주거 단지 5채 + 타워·호텔·정원·농장·주차장.
+    - **중앙 구름 광장 · 엘리베이터 타워**(5색 층 링·도시 안내판·분수대·벤치 4) — 엘리베이터 패널/상단 층 바에서 1~5층 이동
+    - **구름 식당** — 12테이블×4의자 48석, 주문 패널에서 구름 수프·버거·파스타·황금 스테이크 구매/식사(기운 회복·일터 버프 ×1.4 3회)
+    - **구름 카페** — 6테이블·바스툴·테라스 좌석, 아메리카노·라떼·케이크·디저트 세트
+    - **구름 마트** — 진열대·냉장고·계산대, 에너지 드링크·간식 상자·피크닉 세트·행운의 클로버(일터 행운 +)·선물
+    - **악세서리 상점** — 쇼케이스·마네킹 3, 모자·비니·선글라스·헤드폰·리본·꽃·왕관·후광·날개 9종 구매 → 즉시 장착(최대 4개)
+    - **구름 일터 2곳**(층별 오피스/물류센터 → 금융/부티크 → 테크/디자인 → 갤러리/법무 → 시의회/벤처) — 일하기 버튼 한 번에 기본 일당 + **운(Luck) 6단계**(아차 실수 ×0.65 · 평범 ×1.0 · 기분 좋은 성과 ×1.25+10 · 대성공 ×1.6+30 · 잭팟 ×2.5+120 · 피버 타임 ×3.5+300)를 실시간 결과 카드로 보여 주고, 기운 8~22 소모·0.8초 쿨다운·기운 부족 시 식사/휴식으로 회복합니다
+    - **자동차 전시장** — 소형차 1,200·세단 3,000·스포츠카 8,000(3층+)·구름 오픈카 15,000(4층+), 구매 후 탑승/하차 토글, 탑승 중 3D 차량과 함께 440 속도로 도로 주행
+    - **주거 단지(내 집)** — 원룸 800·연립 2,500·빌라 6,000·타운하우스 12,000·펜트하우스 30,000, 내 집 휴식으로 기운 완충(30초 쿨다운)
+    - **구름 공원 · 운동장 · 도서관 · 정원 · 농장 · 주차장 · 타워 · 호텔** — 공원(연못·다리·정자·벤치), 운동장(트랙·잔디구장·골대 2·농구대 2·관중석 12석·조명탑), 도서관(16석+소파), 정원·농장·주차장(차량 8대 진열)
+  - **실제로 앉는 의자**: 식당·카페·도서관·관중석·광장/공원/정원/농장/주거/일터의 모든 좌석(144석)에 `{ id, x, y(좌석 높이), z, yaw }` 메타데이터를 두고, 가까이 가면 나타나는 **앉기** 프롬프트나 의자 클릭으로 캐릭터가 의자 방향에 맞춰 무릎을 굽히고 앉습니다. 이동 입력 시 자동 기립, 앉은 모습은 `cloud-pose`로 같은 층 사람들에게 실시간 공유됩니다.
+  - **경제·인벤토리 서버 영속화**: Neon Postgres에 `cloud_citizens` 테이블을 `CREATE TABLE IF NOT EXISTS`로 무손실 추가(`account_id` PK, `coins`, `total_earned`, `tier`, `current_floor`, `energy`, `owned_items_json`, `equipped_json`, `updated_at`). 게스트는 구경·걷기·대화·앉기가 가능하고 경제 활동은 로그인 계정에서만 저장됩니다.
+  - **구조 분리 & 최적화**: `public/cloud-kit.js`(Three 재export·지오메트리 캐시·배처), `public/cloud-avatar.js`(휴머노이드 아바타·차량), `public/cloud-city.js`(5층 도시 빌더·좌석/시설 메타), `public/cloud-3d.js`(월드 렌더러) 4개 로컬 ES 모듈(CDN 없음). 쿠션·등받이·기둥·들보·구름·가구를 `InstancedMesh`로 배칭해 드로우콜을 크게 줄였고, 저사양에서는 해상도·그림자 자동 저하와 컨텍스트 손실 복구를 유지합니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `4.0.0`으로 올렸습니다.
 - **v3.9.0 — 구름 마을 확장 & 실사용 장소 구현 (3200×2000 · 아바타 0.58배 축소 · 오픈형 카페·운동장·공원·식당)**
   - **월드 2배 확장 + 캐릭터 축소**: `CLOUD_WORLD`를 1600×1000 → **3200×2000**으로 확장(`server.js` · `public/app.js` · `public/cloud-3d.js` · `styles.css` 2D 폴백 일관), 3D 아바타는 **0.58배**(`AVATAR_SCALE`, 키 112→65)로 줄여 마을·건물·내부 공간이 거대하고 시원하게 느껴집니다. 이동 속도 330→600, 청취 반경 520→**780**(가까움 120→170), 카메라 기본 거리 590/660→**900/1020**·줌 380~1950, 안개·하늘돔·별·구름 바다·열기구·새·그림자 범위도 확장 스케일에 맞췄습니다.
   - **실제로 들어가 걸어 다니는 오픈형 장소 8곳** (모두 지붕 없이 들보·기둥·부분 차양만 있는 반오픈/오픈 구조라 Orbit 시점에서도 내부가 다 보이고 아바타가 안을 걸어 다닙니다 — 데크·홀·코트·정자 바닥 높이에 맞춰
@@ -125,7 +142,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.9.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -165,12 +182,21 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/auth/logout` — body `{ endpoint? }`: 세션 삭제 + 이 브라우저의 푸시 구독 삭제(endpoint 없으면 계정 전체 구독 삭제), `{ ok, pushRemoved }`
   - WebSocket `{ type: 'presence', active: boolean }` — 화면 꺼짐/백그라운드(`false`)이면 그 소켓을 방을 보고 있지 않음으로 처리해 즉시 푸시 발송
 - **구름 공간 · 친구 API (v3.5)**
-  - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 3200, height: 2000 }, hearingRadius: 780, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
+  - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 6000, height: 3800 }, center, maxFloor: 5, floors, hearingRadius: 780, count, participants: [{ id, nickname, cloudAvatar, floor, tier, sitting, vehicle, accessories, x, y, joinedAt }], bubbles: [...] }`
   - `GET /api/cloud/avatar` — 내 구름 아바타 조회 `{ ok, guest, cloudAvatar }` (로그인 계정은 `cloud_avatars`에서, 게스트는 `null`)
   - `PUT /api/cloud/avatar` — 로그인 필요, body `{ cloudAvatar }` → `{ ok, cloudAvatar }` (`400 invalid_cloud_avatar`, 미로그인 `401 login_required`)
   - `GET /api/friends` — 로그인 필요, 계정 친구 목록 `{ ok, friends: [{ friendId, nickname, cloudAvatar, createdAt, online }] }`
   - `POST /api/friends` — 로그인 필요, body `{ friendId, nickname, cloudAvatar? }` → `201 { ok, friend }` (`400 self_friend`, `400 invalid_friend`, `400 friend_limit`)
   - `DELETE /api/friends/:friendId` — 로그인 필요 → `{ ok, friendId }`
+- **구름 도시 경제·시민 API (v4.0)** — 변경 API는 모두 로그인 필요(게스트 `401 login_required`), 시민 1명 값은 `cloud_citizens`에 저장됩니다.
+  - `GET /api/cloud/catalog` — 도시 카탈로그 `{ ok, catalog: { world, center, maxFloor, floors: [{ floor, name, payMult, ... }], thresholds: [1000, 4000, 12000, 30000], jobs: [...10], luck: [...6], items: [...26] } }`
+  - `GET /api/cloud/citizen` — 내 시민 상태 `{ ok, guest, citizen: { accountId, coins, totalEarned, tier, tierLabel, maxTier, currentFloor, floorName, floorPayMult, energy, maxEnergy, owned: [{ id, qty }], equipped: { accessories, vehicle, home, buffs }, nextTierAt, canTierUp, unlockedFloors, thresholds, updatedAt } }` (게스트는 200 + `guest: true` 기본 시민)
+  - `POST /api/cloud/work` — body `{ job }` → `{ ok, result: { job, jobName, floor, floorMult, base, luck: { id, label, mult, bonus, message }, buffMult, buffUsed, charmUsed, amount, bonus, total, energyCost }, citizen }`. 현재 층에서 일하는 직업만 가능(`400 job_wrong_floor`), 직업별 0.8초 쿨다운(`429 work_cooldown`), 기운 부족 `400 insufficient_energy`, 미지의 직업 `404 unknown_job`
+  - `POST /api/cloud/buy` — body `{ itemId, qty? }` → `{ ok, item, qty, cost, citizen }` (음식·카페·마트·악세서리·차량·집; `404 unknown_item`, `403 tier_locked`, `409 already_owned`, `400 insufficient_coins`)
+  - `POST /api/cloud/equip` — body `{ type: 'accessory'|'vehicle'|'home', itemId | null }` → `{ ok, equipped, citizen }` (악세서리는 토글 최대 4개, 차량 장착=탑승, `null`=하차; `403 not_owned`, `400 invalid_equip_type|invalid_item`). 성공 시 같은 층 사람들에게 `cloud-equip` 브로드캐스트
+  - `POST /api/cloud/use-item` — body `{ itemId }` (음식·드링크·간식 섭취 → 기운 회복·일터 버프) 또는 `{ rest: true }` (내 집 휴식, 기운 완충 · 30초 쿨다운 `429 rest_cooldown`, 집 없으면 `400 no_home`; 아이템 없음 `400 not_owned`, 사용 불가 `400 not_usable`)
+  - `POST /api/cloud/tier-up` — 누적 수익(`total_earned`) 기준 승급(1,000/4,000/12,000/30,000) → `{ ok, tier, citizen }`, `400 not_enough_earned { required }`, `400 max_tier`. 승급 시 해당 층으로 자동 이동 + `cloud-tier` 브로드캐스트
+  - `POST /api/cloud/floor` — body `{ floor }` → `{ ok, floor, floorInfo, citizen, count, participants }`. **`1 ≤ floor ≤ tier`만 허용**(`400 invalid_floor`, 초과 층은 `403 floor_locked { requiredTier, tier }`), 성공 시 같은 층 참가자 갱신 + `cloud-floor-ok` 전송
 - **v3 WebSocket 메시지**
   - `{ type: "join" }` 응답의 `you.uploadToken`, `you.lastReadSeq`, `participants[].lastReadSeq`, `reads[]`(방 멤버·현재 입장 소켓의 `{ userId, lastReadSeq }`) 추가. `presence`에도 `reads[]` 포함
   - `{ type: "read", seq }` → `read-update` — 실제로 방에 입장한 소켓이 방에 존재하는 최대 seq까지만 읽음 처리(그 이상은 무시). 방 밖/홈 화면/`account_rooms` 참여만으로는 읽음이 바뀌지 않음
@@ -180,13 +206,16 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `{ type: "delete", messageId }` → `message-deleted` (본인 또는 관리자)
   - `{ type: "read", seq }` → `read-update`
   - `{ type: "leave-room" }` — 명시적 방 나가기(계정이면 `account_rooms`에서 제거, `room-left` 응답). `{ type: "leave" }`/소켓 종료는 참여 유지
-- **구름 공간 WebSocket 메시지 (v3.5)**
-  - `{ type: "cloud-join", nickname?, cloudAvatar? }` → `cloud-joined` `{ you: { id, nickname, cloudAvatar, x, y, account }, world, hearingRadius, count, participants[], recent[] }`. 3200×2000 안의 8개 장소 위 랜덤 위치에 스폰되며, 로그인 계정은 저장된 구름 아바타가 자동으로 적용됩니다. 다른 사람에게는 `cloud-peer-joined` 브로드캐스트
-  - `{ type: "cloud-move", x, y }` → `cloud-move { id, x, y }` (월드 경계로 클램프, 초당 ~40회 가드)
-  - `{ type: "cloud-say", mode: "talk"|"think", text }` → `cloud-say { bubble: { id, senderId, nickname, cloudAvatar, mode, text, x, y, createdAt } }` (최대 200자, 최근 40개 로그 보관)
-  - `{ type: "cloud-avatar", cloudAvatar }` → 클라우드 참가자에게 `cloud-avatar { id, cloudAvatar }` + 본인에게 `cloud-avatar-saved` (계정이면 `cloud_avatars` 저장)
+- **구름 공간 WebSocket 메시지 (v3.5 · v4.0 도시 확장)**
+  - `{ type: "cloud-join", nickname?, cloudAvatar?, floor? }` → `cloud-joined` `{ you: { id, nickname, cloudAvatar, x, y, account, floor, tier, sitting, vehicle, accessories }, floor, floorInfo, citizen, world, center, maxFloor: 5, hearingRadius, count, totalCount, participants[], recent[] }`. 요청 층이 잠겨 있으면 `cloud-error { code: 'floor_locked' }` 후 미가입. 스폰은 중앙 광장으로 이어지는 네 도로 위(구조물 회피)
+  - `{ type: "cloud-move", x, y, floor }` → `cloud-move { id, x, y }` (월드 경계 클램프, **같은 층에만** 브로드캐스트, 층 불일치/잠금 시 `cloud-error floor_locked|floor_mismatch`)
+  - `{ type: "cloud-pose", sitting: { seatId, x, y, yaw } | null }` → `cloud-pose { id, sitting }` (같은 층, 앉기/기립 실시간 동기화)
+  - `{ type: "cloud-floor", floor }` → `cloud-floor-ok { floor, x, y, count, participants, recent, floorInfo }` + 이전 층 `cloud-left` / 새 층 `cloud-peer-joined`, 실패 시 `cloud-error floor_locked|invalid_floor`
+  - `{ type: "cloud-say", mode: "talk"|"think", text }` → `cloud-say { bubble: { ..., floor } }` (같은 층에만, 최대 200자, 최근 40개 로그 보관)
+  - `{ type: "cloud-avatar", cloudAvatar }` → 같은 층에 `cloud-avatar { id, cloudAvatar }` + 본인에게 `cloud-avatar-saved` (계정이면 `cloud_avatars` 저장)
   - `{ type: "cloud-invite", targetId, roomCode }` → 대상 사용자의 소켓에 `cloud-invite { from: { id, nickname }, roomCode, roomName }` 전달, 보낸 이에게 `cloud-invite-sent { ok, delivered, roomCode }`
   - `{ type: "cloud-leave" }` → `cloud-left { id, count }` (소켓 종료 시 자동)
+  - 서버 → 클라이언트: `cloud-peer-joined`, `cloud-left`, `cloud-move`, `cloud-pose`, `cloud-say`, `cloud-avatar`, `cloud-equip { id, accessories, vehicle, tier }`, `cloud-tier`, `cloud-citizen`, `cloud-floor-ok`, `cloud-error`
 - `WS /ws` — 실시간 채팅 WebSocket
   - `{ type: "join", room: "free" | "6자리 코드", nickname?, avatar? }`
   - `{ type: "message", text }` — 최대 500자, 5초에 10개까지
@@ -218,7 +247,8 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - **room_reads** — `room_code`(→ rooms.code, ON DELETE CASCADE), `user_id`, `last_read_seq`, `updated_at` — 방별 읽음 위치
 - **accounts** — `id`(PK), `username`(UNIQUE, 소문자 정규화), `password_hash`(scrypt: `scrypt$<salt hex>$<hash hex>`), `nickname`, `avatar`(JSONB), `role`(`user` | `admin`), `is_banned`(기본 FALSE), `created_at`, `updated_at`
 - **sessions** — `token_hash`(PK, 세션 토큰의 SHA-256), `username`(→ accounts.username, ON DELETE CASCADE), `created_at`, `expires_at`(30일, 슬라이딩 연장), `remember`(v3.7, BOOLEAN 기본 TRUE — 로그인 상태 유지 여부, 쿠키 Max-Age·슬라이딩 갱신 방식 결정)
-- 데이터 보존·배포 원칙은 [`DEPLOY_POLICY.md`](./DEPLOY_POLICY.md) — 업데이트/재배포 시 프로덕션 DB(`accounts`, `sessions`, `rooms`, `messages`, `account_rooms`, `room_reads`, `friends`, `cloud_avatars`, `push_subscriptions`, `attachments`)를 절대 초기화·삭제하지 않습니다.
+- 데이터 보존·배포 원칙은 [`DEPLOY_POLICY.md`](./DEPLOY_POLICY.md) — 업데이트/재배포 시 프로덕션 DB(`accounts`, `sessions`, `rooms`, `messages`, `account_rooms`, `room_reads`, `friends`, `cloud_avatars`, `cloud_citizens`, `push_subscriptions`, `attachments`)를 절대 초기화·삭제하지 않습니다.
+- **cloud_citizens** (v4.0) — `account_id`(PK, `acct:<username>`), `coins`(BIGINT), `total_earned`(누적 수익 — 승급 기준), `tier`(1~5 계급), `current_floor`(1~5), `energy`(0~100), `owned_items_json`(JSONB `[{ id, qty }]`), `equipped_json`(JSONB `{ accessories: [], vehicle, home, buffs: { workMult, workUses, charm, charmUses } }`), `updated_at` — `CREATE TABLE IF NOT EXISTS`로만 추가합니다.
 - **cloud_avatars** (v3.5) — `username`(PK, → accounts.username, ON DELETE CASCADE), `avatar`(JSONB: 구름 아바타 구성), `updated_at`
 - **friends** (v3.5) — `username`(→ accounts.username, ON DELETE CASCADE), `friend_id`(친구 사용자 id: `acct:<username>` 또는 게스트 소켓 id), `nickname`, `cloud_avatar`(JSONB), `created_at`, PK(`username`, `friend_id`). 게스트의 친구 목록은 브라우저 `localStorage`(`sudabang-friends`)에 저장됩니다.
 - **push_subscriptions** (v3.6) — `endpoint`(PK, HTTPS 푸시 서비스 주소), `p256dh`, `auth`(웹 푸시 암호화 키), `account_id`(로그인 계정 `acct:<username>`, 게스트는 NULL), `guest_id`(브라우저 익명 id), `rooms_json`(JSONB 구독 중인 방 코드 배열 — 자유채팅 `free` 포함), `muted`(알림 끔 여부), `updated_at`
@@ -264,10 +294,10 @@ node ../chat-verify-v2.mjs ws://127.0.0.1:3100/ws http://127.0.0.1:3100
 # 3) Neon 영구 저장 + 계정/관리자 + 구름 공간 E2E 테스트 (격리 스키마에서 실행)
 NEON_DATABASE_URL='postgresql://...' npm test
 #   = node test/run-isolated.mjs
-#     → 임시 스키마를 만들어 그 안에서 persistence-test.mjs · account-test.mjs · cloud-test.mjs 를 실행하고 끝나면 스키마를 삭제합니다.
+#     → 임시 스키마를 만들어 그 안에서 persistence-test.mjs · account-test.mjs · cloud-test.mjs · cloud-city-test.mjs · push-test.mjs 를 실행하고 끝나면 스키마를 삭제합니다.
 #       실제 서비스 데이터가 들어 있는 public 스키마(대화 기록·계정)는 건드리지 않습니다.
 
-# 4) 구름 공간 전용 브라우저 검증 (Playwright, 로컬은 임시 스키마 서버 자동 실행)
+# 4) 구름 도시 전용 브라우저 검증 (Playwright, 로컬은 임시 스키마 서버 자동 실행)
 node cloud-verify.mjs
 #   라이브: BASE=https://sudabang-chat-i9y7.onrender.com/ node cloud-verify.mjs
 ```
@@ -291,6 +321,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 4.0.0 — 5층 구름 도시: 월드 6000×3800·대로/사거리/횡단보도/가로등/가로수·16블록, 5층 계급(1,000/4,000/12,000/30,000 승급, `1 ≤ 층 ≤ tier` 출입 검증, 층별 테마·보상 배율, 층 분리 WS 브로드캐스트), 걷기 190·차량 440, 휴머노이드 3D 아바타(걷기 스윙·앉기 무릎 굽힘·운전 자세·상점 악세서리 장착), 놓은 천장 오픈형 홀 8개(식당·카페·마트·악세서리 상점·일터 2·전시장·도서관)와 광장·엘리베이터 타워·공원·운동장·도서관·정원·농장·주차장·주거 단지 5채·타워·호텔, 좌석 144석 실제 앉기(`cloud-pose`), 일터 운(Luck) 6단계·기운·쿨다운·버프, 상점 구매·가방·사용·차량 탑승/하차·내 집 휴식·승급, `cloud_citizens` 테이블과 `/api/cloud/(catalog|citizen|work|buy|equip|use-item|tier-up|floor)` API, 모듈 분리(cloud-kit·cloud-avatar·cloud-city·cloud-3d)와 InstancedMesh 배칭
 - 3.9.0 — 구름 마을 확장 & 실사용 장소 구현: 월드 1600×1000 → 3200×2000(서버·클라이언트·2D 폴백 CSS 일관), 3D 아바타 0.58배 축소(112→65), 이동 속도 600·청취 반경 780·카메라 900/1020·줌 380~1950·안개/하늘/별/구름바다/열기구 확장, 중앙 구름 광장 리모델링(분수대·소원 나무·벤치 6·7방향 이정표·환영 간판), 오픈형 **구름 카페**(데크·펄고라·바 카운터·에스프레소·디저트 진열대·2인/4인 테이블·파라솔)·**구름 운동장**(트랙·잔디 필드·축구 골대 2·축구공·농구 코트/농구대·관중석·조명탑)·**구름 공원**(굽이진 산책로·연못·나무 다리·정자·꽃밭·나무 14)·**구름 식당**(오픈 홀·오픈 주방 카운터/조리대·긴 식탁·4인/2인 테이블·식기·펜던트)·풍차/우체국/별빛 집 섬 확장 리모델링, 넓은 구름 다리 7개, 내부 바닥 높이 리프트(데크 3.2·운동장 3.0·코트 4.4·정자 2.4·식당 3.0), InstancedMesh 재질 병합 배칭·재질별 풀, 그림자·키 라이트 플레이어 추적, 적응형 해상도+그림자 해상도 저하, 셰이더 사전 컴파일, 컨텍스트 손실 자동 복구(restoreContext→대기→재구성 5회→2D 폴백), 미리보기 원래 크기 유지, 스폰 존 8곳 갱신(구조물 회피)
 - 3.8.1 — 로그인 전용 자동 푸시·화면 꺼짐 알림 수정: 로그인 계정(`acct:<username>`) 구독에만 메시지 푸시 발송(게스트 구독 401 거부·레거시 게스트 행 제외), `/api/push/test` 로그인·본인 구독 전용, 앱 시작·로그인/회원가입 직후 자동 알림 권한 요청 + `enablePush({ silent: true })`(사용자가 직접 끈 `sudabang-push-user-disabled` 존중), 권한이 `default`면 상단 1회성 알림 허용 배너(`[알림 허용]`), `visibilitychange`/`pagehide`/`blur`/`focus` → WS `presence { active }` + 서버 `client.active`로 화면 꺼짐/백그라운드에서 즉시 푸시, WS 하트비트 20초, 로그아웃 시 해당 브라우저/계정 푸시 구독 해제
 - 3.8.0 — 구름 마을 3D 모델링 개편: Three.js r169 WebGL(벤더링, CDN 없음) 3D 씬(원근 카메라·3점+반구 조명·그림자·안개·하늘 그라데이션), 중앙 구름 광장 + 카페·전망대 풍차·우체국·별빛 집 섬과 구름 다리·미니 섬, 오두막·풍차·열기구·새·별·랜턴·소원 나무·분수·표지판·울타리, Orbit 드래그·휠/핀치 줌·Raycaster 클릭 이동·WASD 이동·내 위치 리센터, 이동 방향 회전·부유·그림자, 옵션 그대로 실제 3D 지오메트리로 조립되는 아바타 & 3D 회전 미리보기(드래그), 라이트/다크 밤낮 전환, 섬 위 랜덤 스폰, WebGL 불가 환경 2D 폴백

@@ -1,0 +1,1077 @@
+// 수다방 v4.0 · 5층 구름 도시 빌더 (6000×3800) — 한 층의 도시를 통째로 만듭니다.
+// 대로·사거리·횡단보도·가로수·가로등·신호등, 높은 천장의 오픈형 건물,
+// 실제로 앉을 수 있는 좌석(seat), 클릭/근접 상호작용 지점(interact)을 모두 등록합니다.
+import {
+  THREE, G, mat, sph, box, cyl, cone, torus, octa, makeLabelSprite, Batcher
+} from '/cloud-kit.js';
+import { buildAvatar, buildVehicle, AVATAR_SCALE, normalizeAvatarCfg } from '/cloud-avatar.js';
+
+export const WORLD_W = 6000;
+export const WORLD_H = 3800;
+export const CITY_CENTER = { x: 3000, y: 1900 };
+export const FLOOR_Y = 4.4; // 건물 내부 바닥(월드 Y)
+
+// ---------------------------------------------------------------------------
+// 5개 층 테마 팔레트 (낮 색감) — 밤 테마는 cloud-3d.js 의 NIGHT 와 섞입니다.
+// ---------------------------------------------------------------------------
+export const FLOOR_PALETTES = [
+  null,
+  {
+    id: 'day', name: '1층 · 구름 광장', accent: '#3b5bdb', roof: '#6b8cff', trim: '#ffffff',
+    ground: '#ded8f5', road: '#8b91b8', lane: '#fff7d6', sidewalk: '#f5f2ff', block: '#efeaff',
+    grass: '#9fe0b2', leaf: '#5fc986', leaf2: '#8fe3a6', trunk: '#8a6a52', water: '#8fd3ff',
+    wall: '#fff8f2', wall2: '#ffe9d6', wall3: '#e8f1ff', glass: '#bfe4ff', counter: '#f6d7b8', table: '#fff0dc', chair: '#7c9bff',
+    skyTop: '#4f9bff', skyMid: '#a9d9ff', skyBot: '#ffe2cc', fog: '#c4e2ff', fogNear: 2600, fogFar: 8200,
+    hemiSky: '#eef6ff', hemiGround: '#ffc3a8', hemiI: 0.56, key: '#ffefd2', keyI: 1.5, keyPos: [520, 760, 420],
+    fill: '#a9c8ff', fillI: 0.38, rim: '#ffc6e6', rimI: 0.42, exposure: 0.9, sun: 1, moon: 0, stars: 0
+  },
+  {
+    id: 'mint', name: '2층 · 민트 가든', accent: '#17997a', roof: '#34c39b', trim: '#f4fffb',
+    ground: '#d3f2e6', road: '#7fa8a0', lane: '#fffbe6', sidewalk: '#ecfff7', block: '#e2f8ee',
+    grass: '#86ddb3', leaf: '#3fc191', leaf2: '#77e2ba', trunk: '#7a6552', water: '#7fe0e6',
+    wall: '#f6fffb', wall2: '#d9f7ea', wall3: '#e2f4ff', glass: '#bff2e6', counter: '#e8dcc0', table: '#f2fff8', chair: '#38b896',
+    skyTop: '#2fa0c8', skyMid: '#9fe8e0', skyBot: '#e6ffe9', fog: '#c6f2ea', fogNear: 2600, fogFar: 8400,
+    hemiSky: '#ecfff8', hemiGround: '#c8f0d8', hemiI: 0.58, key: '#f4ffe8', keyI: 1.45, keyPos: [480, 780, 380],
+    fill: '#9fe6d8', fillI: 0.36, rim: '#c6ffe6', rimI: 0.4, exposure: 0.9, sun: 1, moon: 0, stars: 0
+  },
+  {
+    id: 'sunset', name: '3층 · 노을 타운', accent: '#e06b2d', roof: '#ff9b54', trim: '#fff5e6',
+    ground: '#f5dfc8', road: '#a88f86', lane: '#fff2cf', sidewalk: '#fff1e2', block: '#fbe7d4',
+    grass: '#e8c97a', leaf: '#f0a34a', leaf2: '#ffcd7a', trunk: '#8a6248', water: '#ffc98a',
+    wall: '#fff7ee', wall2: '#ffe2c4', wall3: '#ffeede', glass: '#ffe0b8', counter: '#e8c8a0', table: '#fff3e2', chair: '#f08a4b',
+    skyTop: '#3d4f9e', skyMid: '#f2895f', skyBot: '#ffe2a8', fog: '#ffcaa0', fogNear: 2500, fogFar: 8200,
+    hemiSky: '#ffe9d0', hemiGround: '#b07a66', hemiI: 0.54, key: '#ffd9a8', keyI: 1.6, keyPos: [-460, 620, 420],
+    fill: '#ffb78a', fillI: 0.36, rim: '#ffe066', rimI: 0.46, exposure: 0.92, sun: 1, moon: 0, stars: 0.15
+  },
+  {
+    id: 'rose', name: '4층 · 로즈 힐', accent: '#c53f7a', roof: '#f26aa0', trim: '#fff2f7',
+    ground: '#f4d9e8', road: '#9c8598', lane: '#fff0f6', sidewalk: '#fff0f7', block: '#fae3ef',
+    grass: '#f0bfd4', leaf: '#e86a9c', leaf2: '#ff9ec4', trunk: '#8a5f6a', water: '#ffb8d8',
+    wall: '#fff7fb', wall2: '#ffdcea', wall3: '#f2e6ff', glass: '#ffd0e4', counter: '#e8c8d4', table: '#fff2f8', chair: '#e86a9c',
+    skyTop: '#5a3a8e', skyMid: '#d98bc0', skyBot: '#ffe0ec', fog: '#ecc0dc', fogNear: 2500, fogFar: 8200,
+    hemiSky: '#fff0f8', hemiGround: '#b088a6', hemiI: 0.54, key: '#ffe4f0', keyI: 1.5, keyPos: [460, 700, -380],
+    fill: '#e0b0ff', fillI: 0.38, rim: '#ffd9a8', rimI: 0.42, exposure: 0.92, sun: 0.85, moon: 0.25, stars: 0.35
+  },
+  {
+    id: 'starlight', name: '5층 · 별빛 스카이', accent: '#c9a227', roof: '#ffd76a', trim: '#fffbe8',
+    ground: '#2c3260', road: '#4a518c', lane: '#ffe9a8', sidewalk: '#3a4282', block: '#333a72',
+    grass: '#3f7f8f', leaf: '#6fd4c8', leaf2: '#a8f0e6', trunk: '#6a5f86', water: '#7fb8ff',
+    wall: '#3d4488', wall2: '#524a9e', wall3: '#2a3168', glass: '#9fc4ff', counter: '#6a68b8', table: '#4a52a0', chair: '#ffd76a',
+    skyTop: '#060b24', skyMid: '#1a2358', skyBot: '#4a3a8a', fog: '#1c2458', fogNear: 2700, fogFar: 8600,
+    hemiSky: '#9fb0ff', hemiGround: '#3a3a7a', hemiI: 0.6, key: '#ffe9b0', keyI: 1.45, keyPos: [420, 760, 320],
+    fill: '#7a8cff', fillI: 0.42, rim: '#ffd76a', rimI: 0.5, exposure: 0.96, sun: 0.5, moon: 0.9, stars: 0.9
+  }
+];
+
+export const FLOOR_JOBS = [
+  null,
+  [{ id: 'office', name: '구름 오피스' }, { id: 'logistics', name: '물류센터' }],
+  [{ id: 'finance', name: '클라우드 금융' }, { id: 'boutique', name: '부티크' }],
+  [{ id: 'tech', name: '테크 랩' }, { id: 'design', name: '디자인 스튜디오' }],
+  [{ id: 'gallery', name: '아트 갤러리' }, { id: 'law', name: '하늘 법무법인' }],
+  [{ id: 'council', name: '하늘 의회' }, { id: 'venture', name: '벤처 캐피탈' }]
+];
+
+export const CITY_BLOCKS = [
+  { id: 'restaurant', name: '구름 식당', wx: 735, wy: 440, w: 1160, d: 640, h: 224, kind: 'restaurant' },
+  { id: 'mart', name: '구름 마트', wx: 2250, wy: 440, w: 1180, d: 640, h: 214, kind: 'mart' },
+  { id: 'accessory', name: '악세서리 상점', wx: 3750, wy: 440, w: 1160, d: 640, h: 214, kind: 'accessory' },
+  { id: 'cafe', name: '구름 카페', wx: 5265, wy: 420, w: 1080, d: 600, h: 206, kind: 'cafe' },
+  { id: 'workA', name: '일터 A', wx: 735, wy: 1425, w: 1160, d: 640, h: 262, kind: 'work', jobSlot: 0 },
+  { id: 'park', name: '구름 공원', wx: 2250, wy: 1425, w: 1300, d: 740, kind: 'park' },
+  { id: 'dealer', name: '자동차 전시장', wx: 3750, wy: 1425, w: 1160, d: 640, h: 200, kind: 'dealer' },
+  { id: 'workB', name: '일터 B', wx: 5265, wy: 1425, w: 1160, d: 640, h: 244, kind: 'work', jobSlot: 1 },
+  { id: 'sports', name: '구름 운동장', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'sports' },
+  { id: 'housing', name: '주거 단지', wx: 2250, wy: 2375, w: 1300, d: 740, kind: 'housing' },
+  { id: 'library', name: '구름 도서관', wx: 3750, wy: 2375, w: 1160, d: 640, h: 206, kind: 'library' },
+  { id: 'towers', name: '구름 타워', wx: 5265, wy: 2375, w: 1200, d: 700, kind: 'towers' },
+  { id: 'garden', name: '구름 정원', wx: 735, wy: 3340, w: 1300, d: 740, kind: 'garden' },
+  { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
+  { id: 'parking', name: '구름 주차장', wx: 3750, wy: 3340, w: 1300, d: 740, kind: 'parking' },
+  { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
+];
+
+export const CITY_ROADS = {
+  horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
+  vertical: [{ x: 1500, w: 180 }, { x: 3000, w: 240 }, { x: 4500, w: 180 }]
+};
+
+export const CITY_SPOTS = (() => {
+  const s = { plaza: { x: 3000, y: 1900 } };
+  for (const b of CITY_BLOCKS) s[b.id] = { x: b.wx, y: b.wy, name: b.name, block: b.id };
+  return s;
+})();
+
+export const HOUSE_KINDS = [
+  { id: 'studio', name: '구름 원룸', w: 210, d: 170, h: 120, color: 0 },
+  { id: 'row_house', name: '구름 연립주택', w: 230, d: 180, h: 150, color: 1 },
+  { id: 'villa', name: '별빛 빌라', w: 240, d: 190, h: 200, color: 2 },
+  { id: 'townhouse', name: '구름 타운하우스', w: 250, d: 200, h: 240, color: 3 },
+  { id: 'penthouse', name: '하늘 펜트하우스', w: 230, d: 200, h: 320, color: 4 }
+];
+
+const ELEVATOR_COLORS = ['#6b8cff', '#34c39b', '#ff9b54', '#f26aa0', '#ffd76a'];
+
+// ---------------------------------------------------------------------------
+// buildFloorCity(floor) → { group, pickables, seats, interactives, floorAt, tick, stats, spots }
+// group 은 world 좌표(0..6000, 0..3800)를 그대로 사용하도록 (-WORLD_W/2, 0, -WORLD_H/2)에 놓입니다.
+// ---------------------------------------------------------------------------
+export function buildFloorCity(floor = 1) {
+  const f = Math.max(1, Math.min(5, floor | 0));
+  const P = FLOOR_PALETTES[f];
+  const JOBS = FLOOR_JOBS[f];
+  const root = new THREE.Group();
+  root.name = `cloud-city-floor-${f}`;
+  root.position.set(-WORLD_W / 2, 0, -WORLD_H / 2);
+
+  const batch = new Batcher();
+  const pickables = [];
+  const seats = [];
+  const interactives = [];
+  const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null };
+  const stats = {
+    floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
+    buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
+    crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0
+  };
+
+  const M = {
+    road: mat(P.road, { roughness: 0.92 }),
+    lane: mat(P.lane, { roughness: 0.7, emissive: P.lane, emissiveDay: 0.06, emissiveNight: 0.5 }),
+    sidewalk: mat(P.sidewalk, { roughness: 0.9 }),
+    block: mat(P.block, { roughness: 0.92 }),
+    grass: mat(P.grass, { roughness: 0.95 }),
+    leaf: mat(P.leaf, { roughness: 0.85 }),
+    leaf2: mat(P.leaf2, { roughness: 0.85 }),
+    trunk: mat(P.trunk, { roughness: 0.9 }),
+    water: mat(P.water, { roughness: 0.25, metalness: 0.1, emissive: P.water, emissiveDay: 0.12, emissiveNight: 0.45, opacity: 0.86, transparent: true }),
+    wall: mat(P.wall, { roughness: 0.82 }),
+    wall2: mat(P.wall2, { roughness: 0.82 }),
+    wall3: mat(P.wall3, { roughness: 0.85 }),
+    roof: mat(P.roof, { roughness: 0.6 }),
+    trim: mat(P.trim, { roughness: 0.6 }),
+    glass: mat(P.glass, { roughness: 0.15, metalness: 0.1, opacity: 0.085, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    glassSolid: mat(P.glass, { roughness: 0.2, metalness: 0.12, opacity: 0.5, transparent: true }),
+    accent: mat(P.accent, { roughness: 0.5, emissive: P.accent, emissiveDay: 0.08, emissiveNight: 0.55 }),
+    counter: mat(P.counter, { roughness: 0.7 }),
+    table: mat(P.table, { roughness: 0.7 }),
+    chair: mat(P.chair, { roughness: 0.65 }),
+    cushion: mat(P.chair, { roughness: 0.55, emissive: P.chair, emissiveDay: 0.1, emissiveNight: 0.55 }),
+    dark: mat('#2c3352', { roughness: 0.5 }),
+    metal: mat('#c8d2ee', { roughness: 0.35, metalness: 0.45 }),
+    lampGlow: mat('#fff3b0', { roughness: 0.3, emissive: '#ffe066', emissiveDay: 0.5, emissiveNight: 2.4 }),
+    red: mat('#ff6b6b', { roughness: 0.5, emissive: '#ff6b6b', emissiveDay: 0.2, emissiveNight: 1.2 }),
+    green: mat('#4fd18b', { roughness: 0.5, emissive: '#4fd18b', emissiveDay: 0.2, emissiveNight: 1.2 }),
+    wood: mat('#c99b6e', { roughness: 0.8 }),
+    white: mat('#ffffff', { roughness: 0.65 }),
+    cloud: mat('#ffffff', { roughness: 0.95, opacity: 0.92, transparent: true }),
+    cloud2: mat('#e8eeff', { roughness: 0.95, opacity: 0.8, transparent: true })
+  };
+
+  // ---- helpers -------------------------------------------------------------
+  function addSeat(id, wx, wy, yaw, opts = {}) {
+    const baseY = opts.baseY || 0;
+    const top = baseY + (opts.top == null ? 18 : opts.top);
+    const cushionMat = opts.color ? mat(opts.color, { roughness: 0.55, emissive: opts.color, emissiveDay: 0.08, emissiveNight: 0.4 }) : M.cushion;
+    // v4.0: 쿠션·등받이·다리는 InstancedMesh로 배칭하고, 클릭 판정은 world.pick()이
+    // 바닥 클릭 지점 주변(34)의 가장 가까운 좌석을 찾아 처리합니다.
+    batch.box(cushionMat, 27, 6, 27, wx, top - 3, wy, { ry: yaw });
+    const bx = wx - Math.sin(yaw) * 13;
+    const bz = wy - Math.cos(yaw) * 13;
+    batch.box(opts.backMat || M.chair, 27, opts.backH || 30, 5, bx, top + (opts.backH || 30) / 2 - 1, bz, { ry: yaw });
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const [lx, lz] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) {
+      const legH = (opts.top == null ? 18 : opts.top) - 6;
+      batch.cyl(M.dark, 1.6, legH, wx + lx * c + lz * s, baseY + legH / 2, wy - lx * s + lz * c);
+    }
+    const seat = { id, type: 'seat', x: wx, y: top, z: wy, yaw, kind: opts.kind || 'chair', floor: f, pickRadius: 34 };
+    seats.push(seat);
+    return seat;
+  }
+
+  function addInteract(obj, mesh, info) {
+    const rec = { type: info.type || 'interact', kind: info.kind || info.type || 'interact', label: info.label || '', x: info.x, y: info.y, floor: f, ...info };
+    mesh.userData.interact = rec;
+    pickables.push(mesh);
+    interactives.push(rec);
+    return rec;
+  }
+
+  function addTree(wx, wy, s = 1) {
+    batch.cyl(M.trunk, 5 * s, 26 * s, wx, 13 * s, wy);
+    batch.sph(M.leaf, 26 * s, wx, 46 * s, wy);
+    batch.sph(M.leaf2, 19 * s, wx - 16 * s, 38 * s, wy + 4 * s);
+    batch.sph(M.leaf, 17 * s, wx + 15 * s, 40 * s, wy - 5 * s);
+    stats.trees += 1;
+  }
+
+  function addLamp(wx, wy) {
+    batch.cyl(M.dark, 3.2, 74, wx, 37, wy);
+    batch.cyl(M.lampGlow, 9, 7, wx, 78, wy);
+    batch.cone(M.accent, 11, 9, wx, 85, wy);
+    stats.lamps += 1;
+  }
+
+  function addBench(id, wx, wy, yaw) {
+    // bench = 1 wide seat with backrest & arm rests
+    addSeat(id, wx, wy, yaw, { top: 17, backH: 34, kind: 'bench', backMat: M.wood });
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const side of [-15, 15]) {
+      batch.box(M.wood, 4, 5, 28, wx + side * c, 23, wy - side * s);
+    }
+    stats.benches += 1;
+  }
+
+  function addTable(wx, wy, r = 30, chairs = 4, idPrefix = 't', chairOpts = {}, baseY = FLOOR_Y) {
+    batch.cyl(M.table, r, 5, wx, baseY + 19, wy);
+    batch.cyl(M.wood, 5, 17, wx, baseY + 8.5, wy);
+    batch.cyl(M.wood, r * 0.55, 3, wx, baseY + 1.5, wy);
+    stats.tables += 1;
+    const dist = r + 18;
+    const angles = chairs === 2 ? [0, Math.PI] : chairs === 6 ? [0, 1, 2, 3, 4, 5].map((i) => (i / 6) * Math.PI * 2) : [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+    angles.forEach((a, i) => {
+      const sx = wx + Math.sin(a) * dist;
+      const sy = wy + Math.cos(a) * dist;
+      const yaw = Math.atan2(wx - sx, wy - sy); // face the table
+      const seat = addSeat(`${idPrefix}-c${i}`, sx, sy, yaw, { kind: 'chair', baseY, ...chairOpts });
+      seat.table = { x: wx, y: wy };
+      stats.chairs += 1;
+    });
+  }
+
+  function addStool(idPrefix, wx, wy, yaw, count, dx, dy, baseY = FLOOR_Y) {
+    for (let i = 0; i < count; i += 1) {
+      const x = wx + dx * i;
+      const y = wy + dy * i;
+      addSeat(`${idPrefix}-${i}`, x, y, yaw, { top: 22, backH: 14, kind: 'stool', baseY });
+      cyl(root, M.dark, 6, 7, 3, x, baseY + 3.5, y);
+      stats.chairs += 1;
+    }
+  }
+
+  // ---- open hall shell (high ceiling + columns + glass roof + cutaway walls) ----
+  function buildHall(b, opts = {}) {
+    const { wx, wy, w, d, h } = b;
+    const wallMat = opts.wallMat || M.wall;
+    const wallMat2 = opts.wallMat2 || M.wall2;
+    const roofMat = opts.roofMat || M.roof;
+    // interior floor slab (pickable, top at FLOOR_Y)
+    const slab = box(root, M.wall2, w, 4.4, d, wx, FLOOR_Y - 2.2, wy, { receive: true });
+    slab.userData.ground = true;
+    pickables.push(slab);
+    // back wall (north = -z) tall
+    batch.box(wallMat, w, h, 14, wx, h / 2, wy - d / 2 + 7);
+    // side walls: lower half-height so the interior stays visible from orbit
+    const sideH = Math.round(h * 0.42);
+    batch.box(wallMat2, 14, sideH, d, wx - w / 2 + 7, sideH / 2, wy);
+    batch.box(wallMat2, 14, sideH, d, wx + w / 2 - 7, sideH / 2, wy);
+    // low front sill
+    batch.box(wallMat2, w, 14, 12, wx, 7, wy + d / 2 - 6);
+    // tall columns (140~200+ world units)
+    const colMat = opts.colMat || M.trim;
+    const colR = 9;
+    const colsX = [wx - w / 2 + 26, wx - w / 6, wx + w / 6, wx + w / 2 - 26];
+    for (const cx of [colsX[0], colsX[3]]) {
+      for (const cz of [wy - d / 2 + 26, wy, wy + d / 2 - 26]) {
+        batch.cyl(colMat, colR + 1, h, cx, h / 2, cz);
+      }
+    }
+    for (const cx of [colsX[1], colsX[2]]) {
+      batch.cyl(colMat, colR + 1, h, cx, h / 2, wy - d / 2 + 26);
+      batch.cyl(colMat, colR + 1, h * 0.55, cx, h * 0.275, wy + d / 2 - 20); // front arch columns
+    }
+    // roof truss frame + translucent glass roof (high ceiling, cutaway)
+    const roofY = h;
+    batch.box(roofMat, w + 20, 14, 16, wx, roofY + 7, wy - d / 2 + 8);
+    batch.box(roofMat, w + 20, 14, 16, wx, roofY + 7, wy + d / 2 - 8);
+    batch.box(roofMat, 16, 14, d + 16, wx - w / 2 + 8, roofY + 7, wy);
+    batch.box(roofMat, 16, 14, d + 16, wx + w / 2 - 8, roofY + 7, wy);
+    for (let i = 1; i <= 3; i += 1) {
+      batch.box(roofMat, w, 8, 10, wx, roofY + 4, wy - d / 2 + (d * i) / 4);
+    }
+    const glassRoof = box(root, M.glass, w - 10, 3, d - 10, wx, roofY + 13, wy, {});
+    glassRoof.renderOrder = 3;
+    // hanging pendant lights (emissive at night)
+    for (let i = 0; i < 4; i += 1) {
+      const px = wx - w / 2 + (w * (i + 0.5)) / 4;
+      batch.cyl(M.dark, 0.8, 26, px, roofY - 13, wy);
+      batch.sph(M.lampGlow, 9, px, roofY - 30, wy, 1, 0.7, 1);
+    }
+    // sign above the entrance (front/south edge)
+    const label = opts.label || b.name;
+    const sign = makeLabelSprite(label, {
+      scaleH: 46, w: 460, h: 104, bg: 'rgba(255,255,255,0.96)', fg: '#2f3a66', border: P.accent
+    });
+    sign.position.set(wx, roofY + 42, wy + d / 2 + 8);
+    root.add(sign);
+    // glowing entrance mat
+    box(root, M.accent, 150, 1.2, 26, wx, 0.9, wy + d / 2 + 22, {});
+    stats.buildings += 1;
+    return { slab };
+  }
+
+  function addSpotRing(wx, wy, color = P.accent, r = 26, baseY = 0) {
+    const ring = torus(root, mat(color, { roughness: 0.4, emissive: color, emissiveDay: 0.5, emissiveNight: 1.6 }), r, 2.6, wx, baseY + 0.9, wy, { rx: Math.PI / 2, radial: 6, tubular: 28 });
+    ring.renderOrder = 2;
+    return ring;
+  }
+
+  // ---- ground platform + cloud sea ------------------------------------------
+  const base = box(root, M.block, WORLD_W, 14, WORLD_H, WORLD_W / 2, -7.2, WORLD_H / 2, { receive: true });
+  base.userData.ground = true;
+  pickables.push(base);
+  // soft cloud rim around the floating city (batched)
+  for (let i = 0; i < 34; i += 1) {
+    const t = i / 34 * Math.PI * 2;
+    const rx = WORLD_W / 2 + 70 * Math.cos(t) + Math.sin(t * 3) * 40;
+    const rz = WORLD_H / 2 + 70 * Math.sin(t) + Math.cos(t * 2) * 30;
+    batch.sph(i % 3 ? M.cloud : M.cloud2, 120 + (i % 4) * 26, rx, -16 - (i % 3) * 8, rz, 1.3, 0.5, 1.3);
+  }
+  for (let i = 0; i < 26; i += 1) {
+    const wx = 300 + ((i * 7919) % (WORLD_W - 600));
+    const wy = 400 + ((i * 4703) % (WORLD_H - 500));
+    // far below the platform — visible when orbiting low
+    batch.sph(i % 2 ? M.cloud : M.cloud2, 90 + (i % 3) * 42, wx, -170 - (i % 4) * 70, wy, 1.6, 0.6, 1.6);
+  }
+
+  // ---- roads, lanes, crosswalks, sidewalks ----------------------------------
+  const RH = CITY_ROADS.horizontal, RV = CITY_ROADS.vertical;
+  for (const r of RH) {
+    box(root, M.road, WORLD_W, 0.4, r.w, WORLD_W / 2, 0.2, r.y, { receive: true });
+    box(root, M.sidewalk, WORLD_W, 0.9, 26, WORLD_W / 2, 0.45, r.y - r.w / 2 - 13, {});
+    box(root, M.sidewalk, WORLD_W, 0.9, 26, WORLD_W / 2, 0.45, r.y + r.w / 2 + 13, {});
+    // dashed centre lane
+    for (let x = 90; x < WORLD_W - 60; x += 140) {
+      if (Math.abs(x - CITY_CENTER.x) < 400) continue;
+      if (RV.some((v) => Math.abs(x - v.x) < v.w / 2 + 30)) continue;
+      batch.box(M.lane, 64, 0.5, 7, x, 0.55, r.y);
+    }
+  }
+  for (const r of RV) {
+    box(root, M.road, r.w, 0.4, WORLD_H, r.x, 0.2, WORLD_H / 2, { receive: true });
+    box(root, M.sidewalk, 26, 0.9, WORLD_H, r.x - r.w / 2 - 13, 0.45, WORLD_H / 2, {});
+    box(root, M.sidewalk, 26, 0.9, WORLD_H, r.x + r.w / 2 + 13, 0.45, WORLD_H / 2, {});
+    for (let y = 90; y < WORLD_H - 60; y += 140) {
+      if (Math.abs(y - CITY_CENTER.y) < 400) continue;
+      if (RH.some((h) => Math.abs(y - h.y) < h.w / 2 + 30)) continue;
+      batch.box(M.lane, 7, 0.5, 64, r.x, 0.55, y);
+    }
+  }
+  // crosswalks at each intersection (4 arms)
+  for (const h of RH) {
+    for (const v of RV) {
+      const ix = v.x, iy = h.y;
+      if (Math.hypot(ix - CITY_CENTER.x, iy - CITY_CENTER.y) < 300) continue; // plaza roundabout
+      for (const dir of [-1, 1]) {
+        // across the horizontal road, just outside the vertical road edge
+        const cx = ix + dir * (v.w / 2 + 34);
+        for (let k = -3; k <= 3; k += 1) batch.box(M.white, 10, 0.5, 24, cx, 0.6, iy + k * 22);
+        // across the vertical road, just outside the horizontal road edge
+        const cy = iy + dir * (h.w / 2 + 34);
+        for (let k = -3; k <= 3; k += 1) batch.box(M.white, 24, 0.5, 10, ix + k * 22, 0.6, cy);
+      }
+      stats.crosswalks += 4;
+      // traffic lights on the four corners
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const lx = ix + sx * (v.w / 2 + 16), ly = iy + sy * (h.w / 2 + 16);
+          batch.cyl(M.dark, 2.6, 62, lx, 31, ly);
+          batch.box(M.dark, 9, 22, 9, lx, 66, ly);
+          batch.sph(sx > 0 ? M.green : M.red, 3.2, lx, sy > 0 ? 70 : 62, ly + 3 * sy);
+        }
+      }
+    }
+  }
+  // street lamps along the avenues
+  for (const r of RH) {
+    for (let x = 260; x < WORLD_W - 200; x += 430) {
+      if (Math.abs(x - CITY_CENTER.x) < 360) continue;
+      if (RV.some((v) => Math.abs(x - v.x) < v.w / 2 + 60)) continue;
+      addLamp(x, r.y - r.w / 2 - 10);
+      addLamp(x + 180, r.y + r.w / 2 + 10);
+    }
+  }
+  for (const r of RV) {
+    for (let y = 240; y < WORLD_H - 200; y += 430) {
+      if (Math.abs(y - CITY_CENTER.y) < 360) continue;
+      if (RH.some((h) => Math.abs(y - h.y) < h.w / 2 + 60)) continue;
+      addLamp(r.x - r.w / 2 - 10, y);
+      addLamp(r.x + r.w / 2 + 10, y + 180);
+    }
+  }
+
+  // ---- block aprons (lawns / plazas) -----------------------------------------
+  for (const b of CITY_BLOCKS) {
+    const lawn = ['park', 'sports', 'housing', 'garden', 'farm'].includes(b.kind);
+    box(root, lawn ? M.grass : M.block, b.w, 0.8, b.d, b.wx, 0.4, b.wy, { receive: true });
+    // sidewalk border
+    box(root, M.sidewalk, b.w + 40, 1.3, 20, b.wx, 0.65, b.wy - b.d / 2 - 10, {});
+    box(root, M.sidewalk, b.w + 40, 1.3, 20, b.wx, 0.65, b.wy + b.d / 2 + 10, {});
+    box(root, M.sidewalk, 20, 1.3, b.d + 40, b.wx - b.w / 2 - 10, 0.65, b.wy, {});
+    box(root, M.sidewalk, 20, 1.3, b.d + 40, b.wx + b.w / 2 + 10, 0.65, b.wy, {});
+  }
+
+  // ---- 1) 중앙 구름 광장 & 엘리베이터 타워 ------------------------------------
+  {
+    const cx = CITY_CENTER.x, cy = CITY_CENTER.y;
+    // roundabout plaza disc
+    cyl(root, M.sidewalk, 400, 400, 1.0, cx, 0.75, cy, { receive: true });
+    cyl(root, M.block, 360, 360, 1.2, cx, 0.9, cy, { receive: true });
+    // elevator tower
+    const towerBase = cyl(root, M.trim, 74, 86, 26, cx, 13.5, cy, { cast: true, receive: true });
+    cyl(root, M.glassSolid, 44, 48, 300, cx, 26 + 150, cy, { cast: true });
+    cyl(root, M.metal, 8, 8, 300, cx - 22, 176, cy + 22, {});
+    cyl(root, M.metal, 8, 8, 300, cx + 22, 176, cy + 22, {});
+    // 5 floor rings in distinct colors
+    for (let i = 0; i < 5; i += 1) {
+      const col = ELEVATOR_COLORS[i];
+      const ring = torus(root, mat(col, { roughness: 0.4, emissive: col, emissiveDay: 0.4, emissiveNight: 1.8 }), 50 - i * 1.5, 7, cx, 58 + i * 54, cy, { rx: Math.PI / 2, radial: 8, tubular: 36 });
+      animated.elevatorRings.push({ mesh: ring, phase: i * 0.9 });
+      // little platform ledge at each floor
+      cyl(root, mat(col, { roughness: 0.7 }), 66, 66, 5, cx, 44 + i * 54, cy, {});
+    }
+    // crown + spire with beacon
+    cone(root, M.roof, 62, 40, cx, 342, cy, { cast: true });
+    sph(root, M.lampGlow, 12, cx, 372, cy, 1, 1, 1);
+    addInteract(towerBase, towerBase, { type: 'elevator', label: '층 이동 엘리베이터', x: cx, y: cy, marker: false });
+    addSpotRing(cx + 100, cy + 66, '#ffe066', 30);
+    // fountain ring around the tower base
+    torus(root, M.trim, 128, 12, cx, 12, cy, { rx: Math.PI / 2, radial: 10, tubular: 40, cast: true });
+    const water = cyl(root, M.water, 120, 120, 3, cx, 11, cy, {});
+    animated.water = water;
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      sph(root, M.water, 8, cx + Math.cos(a) * 70, 40 + (i % 3) * 12, cy + Math.sin(a) * 70, 1, 1.8, 1);
+    }
+    // 4 benches around the plaza (diagonal corners, facing the fountain)
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const r = 218;
+      const bx = cx + Math.cos(a) * r, by = cy + Math.sin(a) * r;
+      addBench(`plaza-bench-${i}`, bx, by, Math.atan2(cx - bx, cy - by));
+    }
+    // city info board
+    const board = box(root, M.accent, 96, 56, 8, cx - 150, 42, cy + 150, { ry: 0.5, cast: true });
+    cyl(root, M.dark, 4, 4, 24, cx - 150, 12, cy + 150);
+    addInteract(null, board, { type: 'info', label: '도시 안내판', x: cx - 150, y: cy + 150, marker: false });
+    for (const [dx, dy] of [[-300, -260], [300, -260], [-300, 260], [300, 260]]) addLamp(cx + dx, cy + dy);
+  }
+
+  // ---- 2) 구름 식당 -----------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'restaurant');
+    buildHall(b, { label: '구름 식당', wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    // open kitchen along the back wall
+    box(root, M.counter, w - 300, 58, 54, wx, FLOOR_Y + 29, wy - d / 2 + 86, { cast: true });
+    box(root, M.metal, w - 320, 6, 46, wx, FLOOR_Y + 61, wy - d / 2 + 86, {});
+    box(root, M.wall3, w - 200, 150, 20, wx, FLOOR_Y + 75, wy - d / 2 + 32, {});
+    for (let i = 0; i < 5; i += 1) {
+      sph(root, M.metal, 14, wx - 380 + i * 190, FLOOR_Y + 70, wy - d / 2 + 78, 1, 0.55, 1);
+      cyl(root, M.accent, 5, 5, 22, wx - 380 + i * 190, FLOOR_Y + 86, wy - d / 2 + 60);
+    }
+    // menu board
+    const menu = makeLabelSprite('오늘의 메뉴 · 수프 / 버거 / 파스타 / 스테이크', { scaleH: 26, w: 520, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#7a4a1f', border: P.accent });
+    menu.position.set(wx, FLOOR_Y + 132, wy - d / 2 + 46);
+    root.add(menu);
+    // counter hotspot
+    const counter = box(root, M.accent, 120, 12, 34, wx + 140, FLOOR_Y + 68, wy - d / 2 + 86, {});
+    addInteract(null, counter, { type: 'shop', shop: 'restaurant', label: '구름 식당에서 주문하기', x: wx + 140, y: wy - d / 2 + 86, marker: false });
+    addSpotRing(wx + 140, wy - d / 2 + 128, P.accent, 24, FLOOR_Y);
+    // 12 dining tables × 4 chairs
+    const rows = [wy - 120, wy + 35, wy + 190];
+    const cols = [wx - 420, wx - 140, wx + 140, wx + 420];
+    let ti = 0;
+    for (const rz of rows) {
+      for (const cx of cols) {
+        addTable(cx, rz, 30, 4, `rest-t${ti}`);
+        ti += 1;
+      }
+    }
+    // plants & wall art
+    for (const px of [wx - w / 2 + 70, wx + w / 2 - 70]) {
+      cyl(root, M.wood, 18, 14, 24, px, FLOOR_Y + 12, wy + d / 2 - 70, {});
+      sph(root, M.leaf, 26, px, FLOOR_Y + 44, wy + d / 2 - 70);
+    }
+  }
+
+  // ---- 3) 구름 카페 -----------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'cafe');
+    buildHall(b, { label: '구름 카페', wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    // espresso bar along the west side
+    box(root, M.counter, 44, 56, 380, wx - w / 2 + 120, FLOOR_Y + 28, wy - 20, { cast: true });
+    box(root, M.metal, 54, 7, 380, wx - w / 2 + 120, FLOOR_Y + 60, wy - 20, {});
+    box(root, M.wall3, 16, 130, 300, wx - w / 2 + 34, FLOOR_Y + 65, wy - 20, {});
+    for (let i = 0; i < 4; i += 1) {
+      cyl(root, M.accent, 12, 14, 26, wx - w / 2 + 120, FLOOR_Y + 76, wy - 170 + i * 100, {});
+    }
+    const barHot = box(root, M.accent, 14, 22, 90, wx - w / 2 + 143, FLOOR_Y + 76, wy + 70, {});
+    addInteract(null, barHot, { type: 'shop', shop: 'cafe', label: '구름 카페에서 주문하기', x: wx - w / 2 + 150, y: wy + 70, marker: false });
+    addSpotRing(wx - w / 2 + 170, wy + 70, P.accent, 22, FLOOR_Y);
+    // 4 bar stools
+    addStool('cafe-stool', wx - w / 2 + 180, wy - 150, -Math.PI / 2, 4, 0, 96, FLOOR_Y);
+    // 6 tables × 2 chairs inside
+    const cols = [wx - 150, wx + 70, wx + 290];
+    const rows = [wy - 130, wy + 90];
+    let ti = 0;
+    for (const rz of rows) for (const cx of cols) { addTable(cx, rz, 26, 2, `cafe-t${ti}`); ti += 1; }
+    // terrace outside the front (south) with parasols
+    const ty = wy + d / 2 + 74;
+    for (let i = 0; i < 4; i += 1) {
+      const tx = wx - 330 + i * 220;
+      addTable(tx, ty, 24, 2, `cafe-terrace-t${i}`, {}, 0);
+      cyl(root, M.trim, 3, 3, 120, tx, 60, ty, {});
+      cone(root, M.roof, 52, 26, tx, 126, ty, { ry: i * 0.7 });
+    }
+    // menu board
+    const menu = makeLabelSprite('아메리카노 · 라떼 · 케이크 · 디저트 세트', { scaleH: 26, w: 520, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#6a3f1f', border: P.accent });
+    menu.position.set(wx - w / 2 + 60, FLOOR_Y + 140, wy - 20);
+    root.add(menu);
+  }
+
+  // ---- 4) 구름 마트 -----------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'mart');
+    buildHall(b, { label: '구름 마트', wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    // shelves: 3 rows × 2 columns
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 2; c += 1) {
+        const sx = wx - 300 + c * 360;
+        const sy = wy - 150 + r * 130;
+        box(root, M.wall3, 240, 74, 34, sx, FLOOR_Y + 37, sy, { cast: true });
+        for (let k = 0; k < 4; k += 1) {
+          box(root, mat(['#ffd76a', '#ff8fa3', '#8fd3ff', '#9fe0b2'][(r + c + k) % 4], { roughness: 0.6 }), 52, 16, 28, sx - 84 + k * 56, FLOOR_Y + 82, sy, {});
+        }
+        stats.shelves += 1;
+      }
+    }
+    // fridges along the back wall
+    for (let i = 0; i < 4; i += 1) {
+      const fx = wx + 220 + (i % 2) * 130;
+      const fy = wy - d / 2 + 60 + Math.floor(i / 2) * 110;
+      box(root, M.wall3, 110, 140, 54, fx, FLOOR_Y + 70, fy, { cast: true });
+      box(root, M.glassSolid, 96, 120, 4, fx, FLOOR_Y + 72, fy + 28, {});
+      stats.fridges += 1;
+    }
+    // checkout counter near the entrance
+    box(root, M.counter, 260, 54, 50, wx - 260, FLOOR_Y + 27, wy + d / 2 - 100, { cast: true });
+    box(root, M.dark, 50, 26, 36, wx - 340, FLOOR_Y + 67, wy + d / 2 - 100, {});
+    box(root, M.glassSolid, 40, 30, 4, wx - 230, FLOOR_Y + 72, wy + d / 2 - 74, {});
+    const chk = box(root, M.accent, 70, 10, 30, wx - 260, FLOOR_Y + 60, wy + d / 2 - 100, {});
+    addInteract(null, chk, { type: 'shop', shop: 'mart', label: '구름 마트에서 장보기', x: wx - 260, y: wy + d / 2 - 100, marker: false });
+    addSpotRing(wx - 260, wy + d / 2 - 52, P.accent, 24, FLOOR_Y);
+    // shopping carts
+    for (let i = 0; i < 3; i += 1) {
+      const cx = wx - 60 + i * 44;
+      box(root, M.metal, 30, 24, 42, cx, FLOOR_Y + 26, wy + d / 2 - 70, {});
+      for (const lx of [-11, 11]) for (const lz of [-15, 15]) batch.cyl(M.dark, 3, 8, cx + lx, FLOOR_Y + 5, wy + d / 2 - 70 + lz, { rz: Math.PI / 2 });
+    }
+    const sign = makeLabelSprite('간식 · 음료 · 생활용품 · 선물', { scaleH: 26, w: 480, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 46);
+    root.add(sign);
+  }
+
+  // ---- 5) 악세서리 상점 -------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'accessory');
+    buildHall(b, { label: '악세서리 상점', wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    const mannequins = [
+      { cfg: { v: 1, body: 'fairy', theme: 'rose', eyes: 'happy', hair: 'twin', accessory: 'ribbon', pedestal: 'none', aura: 'none' }, acc: ['crown'] },
+      { cfg: { v: 1, body: 'round', theme: 'mint', eyes: 'sparkle', hair: 'bangs', accessory: 'sunglasses', pedestal: 'none', aura: 'none' }, acc: ['cap'] },
+      { cfg: { v: 1, body: 'star', theme: 'sunset', eyes: 'wink', hair: 'tuft', accessory: 'headphones', pedestal: 'none', aura: 'none' }, acc: ['halo'] }
+    ];
+    mannequins.forEach((m, i) => {
+      const mx = wx - 330 + i * 300;
+      const my = wy - 120;
+      cyl(root, M.trim, 52, 58, 30, mx, FLOOR_Y + 15, my, { cast: true });
+      const av = buildAvatar(normalizeAvatarCfg(m.cfg), AVATAR_SCALE * 1.05, m.acc);
+      av.group.position.set(mx, FLOOR_Y + 30, my);
+      av.group.rotation.y = 0.15;
+      root.add(av.group);
+      av.tick(0, 0, { sitting: false, dt: 0.016 });
+      animated.mannequins.push(av);
+      stats.mannequins += 1;
+    });
+    // glass display cases (necklaces, wings on stands) + counter
+    for (let i = 0; i < 3; i += 1) {
+      const dx = wx - 330 + i * 300;
+      const dy = wy + 130;
+      box(root, M.counter, 180, 34, 60, dx, FLOOR_Y + 17, dy, { cast: true });
+      box(root, M.glassSolid, 174, 50, 54, dx, FLOOR_Y + 60, dy, {});
+      sph(root, i === 0 ? mat('#ffe066', { roughness: 0.3, metalness: 0.4, emissive: '#ffcf4d', emissiveDay: 0.4, emissiveNight: 1.4 }) : i === 1 ? mat('#8fd3ff', { roughness: 0.3, emissive: '#8fd3ff', emissiveDay: 0.3, emissiveNight: 1.1 }) : mat('#ff8fa3', { roughness: 0.3, emissive: '#ff8fa3', emissiveDay: 0.3, emissiveNight: 1.1 }), 16, dx, FLOOR_Y + 76, dy, 1, 0.7, 0.7);
+    }
+    box(root, M.counter, 260, 54, 50, wx + 300, FLOOR_Y + 27, wy + d / 2 - 90, { cast: true });
+    const desk = box(root, M.accent, 90, 10, 30, wx + 300, FLOOR_Y + 60, wy + d / 2 - 90, {});
+    addInteract(null, desk, { type: 'shop', shop: 'accessory', label: '악세서리 구경하고 사기', x: wx + 300, y: wy + d / 2 - 90, marker: false });
+    addSpotRing(wx + 300, wy + d / 2 - 42, P.accent, 24, FLOOR_Y);
+    const sign = makeLabelSprite('모자 · 선글라스 · 왕관 · 날개', { scaleH: 26, w: 480, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#6a2f52', border: P.accent });
+    sign.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 46);
+    root.add(sign);
+  }
+
+  // ---- 6) 구름 일터 A / B (층마다 직업이 달라짐) --------------------------------
+  for (const slot of [0, 1]) {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'work' && x.jobSlot === slot);
+    if (!b) continue;
+    const job = JOBS[slot];
+    b.currentJob = job.id;
+    buildHall(b, { label: job.name, wallMat: M.wall3, wallMat2: M.wall, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    // rows of desks with monitors (6 desks)
+    for (let r = 0; r < 2; r += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        const dx = wx - 320 + c * 320;
+        const dy = wy - 90 + r * 170;
+        box(root, M.wood, 150, 8, 70, dx, FLOOR_Y + 40, dy, { cast: true });
+        box(root, M.dark, 8, 38, 8, dx - 60, FLOOR_Y + 19, dy, {});
+        box(root, M.dark, 8, 38, 8, dx + 60, FLOOR_Y + 19, dy, {});
+        box(root, M.dark, 54, 36, 6, dx, FLOOR_Y + 63, dy - 12, { rx: -0.12 });
+        box(root, M.glassSolid, 46, 28, 2, dx, FLOOR_Y + 63, dy - 8.4, { rx: -0.12 });
+        // desk chairs (you can sit and work is via the work hotspot)
+        addSeat(`work${slot}-chair-${r}${c}`, dx, dy + 56, Math.PI, { top: 19, kind: 'office-chair', backH: 34, baseY: FLOOR_Y });
+        stats.chairs += 1;
+      }
+    }
+    // work station hotspot near the front centre
+    const podium = cyl(root, M.accent, 30, 34, 46, wx, FLOOR_Y + 23, wy + d / 2 - 90, { cast: true });
+    const screen = box(root, M.glassSolid, 70, 44, 5, wx, FLOOR_Y + 66, wy + d / 2 - 90, {});
+    cyl(root, M.dark, 5, 5, 30, wx, FLOOR_Y + 46, wy + d / 2 - 90, {});
+    addInteract(podium, screen, { type: 'work', job: job.id, jobName: job.name, label: `${job.name}에서 일하기`, x: wx, y: wy + d / 2 - 90 });
+    addSpotRing(wx, wy + d / 2 - 44, P.accent, 26, FLOOR_Y);
+    const sign = makeLabelSprite(`${job.name} · 일터`, { scaleH: 26, w: 420, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 46);
+    root.add(sign);
+    // tall office tower floors above the hall (visual high-rise)
+    for (let k = 1; k <= 3; k += 1) {
+      box(root, M.glass, w - 80, 4, d - 80, wx, b.h + 34 + k * 44, wy, {});
+      box(root, M.window || M.glassSolid, w - 30, 34, 8, wx, b.h + 36 + k * 44, wy - d / 2 + 4, {});
+    }
+    for (let i = 0; i < 6; i += 1) stats.windows += 1;
+  }
+
+  // ---- 7) 자동차 전시장 ---------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'dealer');
+    buildHall(b, { label: '자동차 전시장', wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    const showCars = ['compact', 'sedan', 'sports', 'cloud_convertible'];
+    showCars.forEach((id, i) => {
+      const cx = wx - 390 + i * 260;
+      const cy = wy - 60;
+      cyl(root, M.trim, 70, 76, 12, cx, FLOOR_Y + 6, cy, { cast: true });
+      const car = buildVehicle(id);
+      root.add(car.group);
+      car.group.position.set(cx, FLOOR_Y + 12, cy);
+      car.group.rotation.y = i % 2 ? -0.5 : 0.5;
+      car.group.scale.setScalar(0.92);
+      animated.cars.push(car);
+      stats.parkedCars += 1;
+    });
+    box(root, M.counter, 280, 54, 50, wx, FLOOR_Y + 27, wy + d / 2 - 90, { cast: true });
+    const desk = box(root, M.accent, 96, 10, 30, wx, FLOOR_Y + 60, wy + d / 2 - 90, {});
+    addInteract(null, desk, { type: 'shop', shop: 'dealer', label: '자동차 전시장 상담하기', x: wx, y: wy + d / 2 - 90, marker: false });
+    addSpotRing(wx, wy + d / 2 - 42, P.accent, 26, FLOOR_Y);
+    const sign = makeLabelSprite('소형차 · 세단 · 스포츠카 · 구름 오픈카', { scaleH: 26, w: 560, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, FLOOR_Y + 132, wy - d / 2 + 46);
+    root.add(sign);
+  }
+
+  // ---- 8) 주거 단지 (5가지 집) ---------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'housing');
+    const { wx, wy } = b;
+    const lots = [
+      { k: 0, x: wx - 420, y: wy - 185 },
+      { k: 1, x: wx, y: wy - 185 },
+      { k: 2, x: wx + 420, y: wy - 185 },
+      { k: 3, x: wx - 210, y: wy + 175 },
+      { k: 4, x: wx + 210, y: wy + 175 }
+    ];
+    for (const lot of lots) {
+      const hk = HOUSE_KINDS[lot.k];
+      const hx = lot.x, hy = lot.y;
+      // lot slab
+      box(root, M.sidewalk, hk.w + 50, 2, hk.d + 50, hx, 1.4, hy, { receive: true });
+      // house body (2 stories for villa+)
+      const stories = hk.id === 'studio' || hk.id === 'row_house' ? 1 : 2;
+      const storyH = hk.h / stories;
+      for (let s = 0; s < stories; s += 1) {
+        box(root, s % 2 ? M.wall2 : M.wall, hk.w, storyH - 4, hk.d, hx, 2.5 + s * storyH + (storyH - 4) / 2, hy, { cast: true, receive: true });
+        box(root, M.glassSolid, hk.w - 60, storyH * 0.38, 6, hx, 2.5 + s * storyH + storyH * 0.52, hy + hk.d / 2 + 1.5, {});
+        box(root, M.glassSolid, 40, storyH * 0.5, 6, hx - hk.w * 0.28, 2.5 + s * storyH + storyH * 0.5, hy - hk.d / 2 - 0.5, {});
+        stats.windows += 1;
+      }
+      // roof
+      if (hk.id === 'penthouse') {
+        box(root, M.roof, hk.w + 20, 10, hk.d + 20, hx, 2.5 + hk.h + 4, hy, { cast: true });
+        box(root, M.glassSolid, hk.w - 50, 34, hk.d - 50, hx, 2.5 + hk.h + 26, hy, {});
+        // roof deck railings
+        box(root, M.trim, hk.w + 10, 12, 4, hx, 2.5 + hk.h + 10, hy + hk.d / 2 + 6, {});
+        box(root, M.trim, hk.w + 10, 12, 4, hx, 2.5 + hk.h + 10, hy - hk.d / 2 - 6, {});
+      } else if (hk.id === 'townhouse') {
+        box(root, M.roof, hk.w + 24, 16, hk.d + 24, hx, 2.5 + hk.h + 6, hy, { rx: 0, cast: true });
+        cone(root, M.roof, hk.w * 0.62, 70, hx, 2.5 + hk.h + 48, hy, { four: true, ry: Math.PI / 4 });
+      } else if (hk.id === 'villa') {
+        box(root, M.roof, hk.w + 18, 12, hk.d + 18, hx, 2.5 + hk.h + 4, hy, { cast: true });
+        // terrace railing on the roof
+        box(root, M.trim, hk.w, 14, 5, hx, 2.5 + hk.h + 16, hy + hk.d / 2 + 4, {});
+      } else if (hk.id === 'row_house') {
+        box(root, M.roof, hk.w + 10, 12, hk.d + 12, hx, 2.5 + hk.h + 4, hy, { cast: true });
+        // shared wall with neighbour unit
+        box(root, M.wall3, hk.w, hk.h, 16, hx, 2.5 + hk.h / 2, hy, {});
+      } else {
+        box(root, M.roof, hk.w + 14, 12, hk.d + 14, hx, 2.5 + hk.h + 4, hy, { cast: true });
+        box(root, M.trim, 70, 8, 40, hx - 40, 2.5 + hk.h + 12, hy, {});
+        sph(root, M.roof, 12, hx + 40, 2.5 + hk.h + 12, hy, 1, 0.8, 1);
+      }
+      // door + label
+      box(root, M.wood, 40, 64, 8, hx, 34, hy + hk.d / 2 + 3, { cast: true });
+      const label = makeLabelSprite(hk.name, { scaleH: 30, w: 300, h: 84, bg: 'rgba(255,255,255,0.95)', fg: '#2f3a66', border: P.accent });
+      label.position.set(hx, 2.5 + hk.h + (hk.id === 'townhouse' ? 104 : 44), hy + hk.d / 2 - 20);
+      root.add(label);
+      // front door hotspot
+      const doorMesh = box(root, M.accent, 52, 68, 10, hx, 36, hy + hk.d / 2 + 8, {});
+      addInteract(null, doorMesh, { type: 'shop', shop: 'housing', homeId: hk.id, label: `${hk.name} 보기 / 구매`, x: hx, y: hy + hk.d / 2 + 8, marker: false });
+      addSpotRing(hx, hy + hk.d / 2 + 46, P.accent, 22);
+      // porch bench (rest spot marker)
+      addBench(`home-bench-${hk.id}`, hx + hk.w / 2 + 44, hy + hk.d / 2 - 10, Math.PI / 2);
+      const restRing = addSpotRing(hx - hk.w / 2 - 40, hy + hk.d / 2 + 30, '#ffb86b', 20);
+      restRing.userData.interact = {
+        type: 'rest', label: '내 집에서 휴식하기', x: hx - hk.w / 2 - 40, y: hy + hk.d / 2 + 30, floor: f
+      };
+      pickables.push(restRing);
+      interactives.push({ ...restRing.userData.interact, homeId: hk.id });
+      stats.houses += 1;
+    }
+    // fences & trees around the district
+    for (let i = 0; i < 6; i += 1) addTree(wx - 560 + i * 224, wy + 320, 0.8);
+  }
+
+  // ---- 9) 구름 공원 ---------------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'park');
+    const { wx, wy } = b;
+    // pond
+    cyl(root, M.grass, 190, 190, 1.4, wx - 240, 1.1, wy - 60, { receive: true });
+    const water = cyl(root, M.water, 150, 150, 2.6, wx - 240, 1.5, wy - 60, {});
+    torus(root, M.wood, 156, 8, wx - 240, 2.4, wy - 60, { rx: Math.PI / 2, radial: 8, tubular: 36 });
+    // little wooden bridge
+    box(root, M.wood, 64, 6, 210, wx - 240, 9, wy - 60, {});
+    for (const sx of [-26, 26]) box(root, M.wood, 5, 16, 210, wx - 240 + sx, 21, wy - 60, {});
+    // pavilion (정자) with 4 benches
+    const px = wx + 260, py = wy - 110;
+    for (const [dx, dz] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) cyl(root, M.wood, 8, 9, 110, px + dx, 55, py + dz, { cast: true });
+    cone(root, M.roof, 150, 70, px, 145, py, { four: false, ry: Math.PI / 8 });
+    cyl(root, M.trim, 130, 140, 8, px, 112, py, {});
+    // path stones
+    for (let i = 0; i < 64; i += 1) {
+      const a = i * 0.42;
+      const r = 40 + i * 4.2;
+      const sx = wx + Math.cos(a) * r * 0.9;
+      const sy = wy + Math.sin(a * 1.3) * 250;
+      if (Math.abs(sx - wx) > 600 || Math.abs(sy - wy) > 330) continue;
+      batch.cyl(M.trim, 13, 1.6, sx, 1.2, sy);
+      stats.pathStones += 1;
+    }
+    // flower beds
+    for (let i = 0; i < 6; i += 1) {
+      const fx = wx - 480 + (i % 3) * 480, fy = wy + 260 - Math.floor(i / 3) * 110;
+      batch.cyl(M.wood, 46, 8, fx, 4, fy);
+      for (let k = 0; k < 6; k += 1) {
+        const a = (k / 6) * Math.PI * 2;
+        batch.sph(mat(['#ff8fa3', '#ffe066', '#c3a6ff', '#8fd3ff'][(i + k) % 4], { roughness: 0.6 }), 7, fx + Math.cos(a) * 26, 12, fy + Math.sin(a) * 20);
+      }
+      stats.flowerBeds += 1;
+    }
+    // trees
+    for (let i = 0; i < 16; i += 1) {
+      const tx = wx - 560 + ((i * 173) % 1120);
+      const ty = wy - 310 + ((i * 97) % 620);
+      if (Math.hypot(tx - (wx - 240), ty - (wy - 60)) < 185) continue;
+      if (Math.abs(tx - px) < 160 && Math.abs(ty - py) < 160) continue;
+      addTree(tx, ty, 0.85 + (i % 3) * 0.14);
+    }
+    // benches around the pond + pavilion
+    const benchAngles = [0.2, 1.1, 2.0, 2.9, 3.8, 4.7, 5.6];
+    benchAngles.forEach((a, i) => {
+      const bx = wx - 240 + Math.cos(a) * 196;
+      const by = wy - 60 + Math.sin(a) * 196;
+      addBench(`park-bench-${i}`, bx, by, Math.atan2(wx - 240 - bx, wy - 60 - by));
+    });
+    addBench('park-pavilion-bench-0', px - 60, py + 40, Math.PI);
+    addBench('park-pavilion-bench-1', px + 60, py + 40, Math.PI);
+  }
+
+  // ---- 10) 구름 운동장 ----------------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'sports');
+    const { wx, wy } = b;
+    // soccer pitch
+    const fx = wx - 130, fy = wy - 40;
+    box(root, mat('#7fd694', { roughness: 0.95 }), 640, 1.6, 380, fx, 1.4, fy, { receive: true });
+    box(root, M.white, 640, 0.6, 5, fx, 2.3, fy - 190, {});
+    box(root, M.white, 640, 0.6, 5, fx, 2.3, fy + 190, {});
+    box(root, M.white, 5, 0.6, 380, fx - 320, 2.3, fy, {});
+    box(root, M.white, 5, 0.6, 380, fx + 320, 2.3, fy, {});
+    box(root, M.white, 5, 0.6, 380, fx, 2.3, fy, {});
+    torus(root, M.white, 50, 3, fx, 2.4, fy, { rx: Math.PI / 2, radial: 6, tubular: 32 });
+    for (const side of [-1, 1]) {
+      const gx = fx + side * 320;
+      for (const s of [-1, 1]) cyl(root, M.white, 5, 5, 60, gx, 30, fy + s * 44, { cast: true });
+      box(root, M.white, 5, 5, 92, gx, 60, fy, { cast: true });
+      stats.goals += 1;
+    }
+    // basketball court
+    const bx = wx + 450, by = wy + 110;
+    box(root, mat('#e8b078', { roughness: 0.9 }), 260, 1.8, 180, bx, 1.5, by, { receive: true });
+    box(root, M.white, 260, 0.6, 4, bx, 2.5, by - 90, {});
+    box(root, M.white, 260, 0.6, 4, bx, 2.5, by + 90, {});
+    for (const side of [-1, 1]) {
+      const hx = bx + side * 118;
+      cyl(root, M.dark, 5, 5, 110, hx, 55, by, { cast: true });
+      box(root, M.white, 6, 50, 70, hx - side * 10, 106, by, {});
+      torus(root, M.red, 15, 2.4, hx - side * 26, 98, by, { rx: Math.PI / 2, radial: 6, tubular: 20 });
+      stats.hoops += 1;
+    }
+    // bleachers (관중석) with seats — 3 rows × 4 seats
+    const sx0 = wx - 180, sy0 = wy + 300;
+    for (let r = 0; r < 3; r += 1) {
+      box(root, M.trim, 560, 14, 44, wx - 60, 8 + r * 26, sy0 - r * 44, { cast: true });
+      for (let c = 0; c < 4; c += 1) {
+        addSeat(`bleacher-${r}-${c}`, wx - 270 + c * 140, sy0 - r * 44, Math.PI, { top: 18 + r * 26, kind: 'bleacher' });
+        stats.chairs += 1;
+        stats.bleachers += 1;
+      }
+    }
+    // lighting towers
+    for (const [tx, ty] of [[wx - 580, wy - 330], [wx + 580, wy - 330], [wx - 580, wy + 330], [wx + 580, wy + 330]]) {
+      batch.cyl(M.dark, 4.5, 150, tx, 75, ty);
+      batch.box(M.lampGlow, 46, 20, 8, tx, 158, ty);
+    }
+    // trees at corners
+    addTree(wx - 590, wy - 300, 0.8);
+    addTree(wx + 590, wy + 250, 0.8);
+    addTree(wx - 590, wy + 250, 0.8);
+  }
+
+  // ---- 11) 구름 도서관 & 라운지 -----------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'library');
+    buildHall(b, { label: '구름 도서관', wallMat: M.wall, wallMat2: M.wall3, roofMat: M.roof });
+    const { wx, wy, w, d } = b;
+    // bookshelves along the back wall
+    for (let i = 0; i < 5; i += 1) {
+      const sx = wx - 440 + i * 220;
+      box(root, M.wood, 180, 130, 34, sx, FLOOR_Y + 65, wy - d / 2 + 46, { cast: true });
+      for (let k = 0; k < 4; k += 1) {
+        box(root, mat(['#ff8fa3', '#8fd3ff', '#ffd76a', '#9fe0b2', '#c3a6ff'][(i + k) % 5], { roughness: 0.6 }), 160, 20, 26, sx, FLOOR_Y + 20 + k * 28, wy - d / 2 + 62, {});
+      }
+    }
+    // reading tables × 4 (each 4 seats)
+    const cols = [wx - 330, wx + 330];
+    const rows = [wy - 60, wy + 130];
+    let ti = 0;
+    for (const rz of rows) for (const cx of cols) { addTable(cx, rz, 34, 4, `lib-t${ti}`, { top: 18 }); ti += 1; }
+    // lounge sofa area (6 seats)
+    for (let i = 0; i < 6; i += 1) {
+      addSeat(`lib-sofa-${i}`, wx - 130 + i * 52, wy - 190, 0, { top: 17, kind: 'sofa', backH: 38, baseY: FLOOR_Y });
+      stats.chairs += 1;
+    }
+    const sign = makeLabelSprite('조용히 책을 읽고 쉬어 가는 곳', { scaleH: 26, w: 460, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 46);
+    root.add(sign);
+  }
+
+  // ---- 12) 구름 타워 (스카이라인) ---------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'towers');
+    const { wx, wy } = b;
+    const towerSpecs = [
+      { dx: -340, dy: -140, w: 200, d: 190, h: 460, c: P.wall }, { dx: -90, dy: -150, w: 220, d: 200, h: 560, c: P.wall2 },
+      { dx: 190, dy: -130, w: 190, d: 190, h: 480, c: P.wall3 }, { dx: 400, dy: -120, w: 170, d: 170, h: 380, c: P.wall },
+      { dx: -180, dy: 150, w: 210, d: 190, h: 420, c: P.wall2 }, { dx: 130, dy: 160, w: 220, d: 200, h: 500, c: P.wall }
+    ];
+    towerSpecs.forEach((t, i) => {
+      const tx = wx + t.dx, ty = wy + t.dy;
+      box(root, mat(t.c, { roughness: 0.8 }), t.w, t.h, t.d, tx, t.h / 2 + 1, ty, { cast: true });
+      box(root, M.roof, t.w + 14, 14, t.d + 14, tx, t.h + 8, ty, {});
+      for (let k = 0; k < Math.floor(t.h / 60); k += 1) {
+        for (let c = 0; c < 3; c += 1) {
+          box(root, M.lampGlow, t.w / 4, 22, 4, tx - t.w / 3 + c * (t.w / 3), 38 + k * 60, ty + t.d / 2 + 2, {});
+          box(root, M.glassSolid, t.w / 4, 22, 4, tx - t.w / 3 + c * (t.w / 3), 38 + k * 60, ty - t.d / 2 - 2, {});
+          stats.windows += 2;
+        }
+      }
+      stats.towers += 1;
+    });
+    const sign = makeLabelSprite('구름 타워', { scaleH: 40, w: 320, h: 96, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, 610, wy);
+    root.add(sign);
+  }
+
+  // ---- 13) 구름 호텔 (스카이라인) -----------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'hotel');
+    const { wx, wy } = b;
+    box(root, M.wall, 520, 420, 260, wx, 211, wy - 60, { cast: true });
+    box(root, M.wall2, 260, 320, 420, wx - 100, 161, wy + 130, { cast: true });
+    box(root, M.roof, 560, 18, 300, wx, 430, wy - 60, {});
+    cone(root, M.roof, 150, 70, wx, 470, wy - 60, { four: true, ry: Math.PI / 4 });
+    for (let k = 0; k < 6; k += 1) {
+      for (let c = 0; c < 5; c += 1) {
+        box(root, M.lampGlow, 60, 28, 4, wx - 200 + c * 100, 50 + k * 58, wy - 60 + 132, {});
+        stats.windows += 1;
+      }
+    }
+    const sign = makeLabelSprite('구름 호텔', { scaleH: 40, w: 320, h: 96, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, 540, wy - 60);
+    root.add(sign);
+    stats.towers += 1;
+  }
+
+  // ---- 14) 구름 정원 (산책 공원) ---------------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'garden');
+    const { wx, wy } = b;
+    // winding path
+    for (let i = 0; i < 40; i += 1) {
+      const t = i / 39;
+      const sx = wx - 560 + t * 1120;
+      const sy = wy + Math.sin(t * Math.PI * 3) * 140;
+      batch.cyl(M.trim, 18, 1.4, sx, 1.2, sy);
+      stats.pathStones += 1;
+    }
+    // gazebo
+    const gx = wx, gy = wy - 230;
+    cyl(root, M.wood, 110, 110, 8, gx, 6, gy, { cast: true });
+    for (const [dx, dz] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) cyl(root, M.trim, 7, 8, 120, gx + dx, 68, gy + dz, { cast: true });
+    cone(root, M.roof, 130, 70, gx, 160, gy, {});
+    sph(root, M.lampGlow, 12, gx, 118, gy);
+    // benches 6
+    [[-380, 90, 0.6], [-190, 180, 0.2], [190, 180, -0.2], [380, 90, -0.6], [0, 250, Math.PI], [-330, -80, 1.4]].forEach((s, i) => {
+      addBench(`garden-bench-${i}`, wx + s[0], wy + s[1], s[2]);
+    });
+    // trees 14
+    for (let i = 0; i < 14; i += 1) {
+      const tx = wx - 560 + ((i * 211) % 1120);
+      const ty = wy - 260 + ((i * 131) % 520);
+      if (Math.hypot(tx - gx, ty - gy) < 140) continue;
+      addTree(tx, ty, 0.9 + (i % 3) * 0.15);
+    }
+    // flower beds 8
+    for (let i = 0; i < 8; i += 1) {
+      const fx = wx - 450 + (i % 4) * 300, fy = wy + (i < 4 ? -60 : -110);
+      batch.cyl(M.wood, 42, 7, fx, 3.5, fy);
+      for (let k = 0; k < 5; k += 1) {
+        const a = (k / 5) * Math.PI * 2;
+        batch.sph(mat(['#ff8fa3', '#ffe066', '#c3a6ff', '#8fd3ff'][(i + k) % 4], { roughness: 0.6 }), 7, fx + Math.cos(a) * 22, 11, fy + Math.sin(a) * 16);
+      }
+      stats.flowerBeds += 1;
+    }
+  }
+
+  // ---- 15) 구름 농장 ---------------------------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'farm');
+    const { wx, wy } = b;
+    // barn
+    const bx = wx - 380, by = wy - 150;
+    box(root, mat('#ffb3a1', { roughness: 0.8 }), 280, 160, 220, bx, 81, by, { cast: true });
+    cone(root, M.roof, 210, 90, bx, 205, by, { four: true, ry: Math.PI / 4 });
+    box(root, M.wood, 70, 100, 8, bx, 52, by + 112, {});
+    // crop rows
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 6; c += 1) {
+        const cx = wx - 180 + c * 110, cy = wy - 200 + r * 140;
+        batch.box(M.wood, 96, 4, 10, cx, 3, cy);
+        batch.sph(M.leaf, 15, cx, 14, cy, 1, 0.8, 1);
+        batch.sph(M.leaf2, 11, cx + 22, 11, cy + 5);
+        batch.sph(mat('#ff8fa3', { roughness: 0.6 }), 5, cx - 22, 12, cy - 5);
+      }
+    }
+    // windmill
+    const mx = wx + 420, my = wy - 160;
+    cyl(root, M.wall, 58, 76, 220, mx, 110, my, { cast: true });
+    cone(root, M.roof, 72, 60, mx, 248, my, {});
+    const blades = new THREE.Group();
+    blades.position.set(mx, 230, my + 70);
+    for (let i = 0; i < 4; i += 1) {
+      const arm = box(blades, M.trim, 16, 120, 5, 0, 0, 0, {});
+      arm.geometry = G.box();
+      arm.position.set(Math.sin((i / 4) * Math.PI * 2) * 56, Math.cos((i / 4) * Math.PI * 2) * 56, 0);
+      arm.rotation.z = -(i / 4) * Math.PI * 2;
+      arm.castShadow = true;
+    }
+    root.add(blades);
+    animated.windmill = blades;
+    // hay bales & benches
+    for (let i = 0; i < 4; i += 1) cyl(root, mat('#f0d27a', { roughness: 0.9 }), 26, 26, 44, wx + 120 + i * 80, 22, wy + 240, { rx: Math.PI / 2 });
+    addBench('farm-bench-0', wx - 40, wy + 280, Math.PI);
+    addBench('farm-bench-1', wx + 60, wy + 280, Math.PI);
+    addTree(wx - 560, wy + 300, 0.9);
+    addTree(wx + 560, wy + 280, 0.9);
+    addTree(wx + 580, wy - 300, 0.9);
+  }
+
+  // ---- 16) 구름 주차장 (구경용 차고) -------------------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'parking');
+    const { wx, wy } = b;
+    box(root, M.road, 1120, 0.8, 600, wx, 1.4, wy, { receive: true });
+    for (let r = 0; r < 2; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        const px = wx - 420 + c * 280, py = wy - 140 + r * 280;
+        batch.box(M.white, 5, 0.7, 190, px - 120, 1.9, py);
+        batch.box(M.white, 5, 0.7, 190, px + 120, 1.9, py);
+      }
+    }
+    const parked = ['compact', 'sedan', 'sports', 'cloud_convertible', 'sedan', 'compact'];
+    parked.forEach((id, i) => {
+      const px = wx - 420 + (i % 4) * 280, py = wy - 140 + Math.floor(i / 4) * 280;
+      const car = buildVehicle(id);
+      root.add(car.group);
+      car.group.position.set(px, 1.8, py);
+      car.group.rotation.y = i % 2 ? 0 : Math.PI;
+      animated.cars.push(car);
+      stats.parkedCars += 1;
+    });
+    const sign = makeLabelSprite('구름 주차장 · 내 차를 타고 달려요', { scaleH: 34, w: 520, h: 90, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    sign.position.set(wx, 90, wy - 260);
+    root.add(sign);
+  }
+
+  // ---- what the world needs ------------------------------------------------------
+  batch.build(root, { castShadow: true });
+
+  function floorAt(wx, wy) {
+    for (const b of CITY_BLOCKS) {
+      if (!b.h) continue;
+      if (Math.abs(wx - b.wx) <= b.w / 2 - 10 && Math.abs(wy - b.wy) <= b.d / 2 - 10) return FLOOR_Y;
+    }
+    return 0;
+  }
+
+  function tick(dt, tMs) {
+    const t = (tMs || 0) / 1000;
+    for (const r of animated.elevatorRings) {
+      const k = 0.75 + 0.25 * Math.sin(t * 1.8 + r.phase);
+      r.mesh.scale.setScalar(k);
+      r.mesh.rotation.z = t * 0.2;
+    }
+    if (animated.water) animated.water.scale.y = 1 + Math.sin(t * 2.2) * 0.15;
+    if (animated.windmill) animated.windmill.rotation.z = t * 0.6;
+    for (const m of animated.mannequins) m.tick(t + m.phase, 0, { sitting: false, dt });
+    // float the far cloud puffs is intentionally subtle (static instancing cost = 0)
+  }
+
+  stats.seats = seats.length;
+  stats.interactives = interactives.length;
+  stats.pickables = pickables.length;
+
+  return { group: root, pickables, seats, interactives, floorAt, tick, stats, spots: CITY_SPOTS, palette: P };
+}

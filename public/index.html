@@ -401,14 +401,14 @@
         <div class="cloud-title-wrap">
           <span class="cloud-title-icon ico-slot" data-icon="cloud" data-size="22" aria-hidden="true"></span>
           <div class="cloud-title-text">
-            <h2>구름 공간</h2>
-            <p id="cloud-subtitle">구름 마을을 거닐며 혼잣말도 하고, 가까이 있는 사람과 입체적으로 대화해요</p>
+            <h2>구름 도시</h2>
+            <p id="cloud-subtitle">5층 구름 도시 · 의자에 앉고, 일해서 코인을 벌고, 차와 집을 사요</p>
           </div>
         </div>
         <div class="cloud-top-actions">
           <span class="cloud-online-pill" id="cloud-online-pill" title="지금 구름 공간에 떠다니는 사람">
             <span class="online-dot" aria-hidden="true"></span>
-            <span id="cloud-count">0명 떠다니는 중</span>
+            <span id="cloud-count">0명 이 층에 있는 중</span>
           </span>
           <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-log-toggle" aria-pressed="false" title="최근 대화 로그">
             <span class="ico-slot" data-icon="chat" data-size="14" aria-hidden="true"></span><span class="cloud-tool-label">대화 로그</span>
@@ -445,8 +445,33 @@
         <div id="cloud-popover" class="cloud-popover" hidden role="dialog" aria-label="구름 공간 프로필"></div>
         <div id="cloud-join-hint" class="cloud-join-hint" hidden>
           <span class="spinner cloud-spinner" aria-hidden="true"></span>
-          <span id="cloud-join-hint-text">구름 위로 올라가는 중…</span>
+          <span id="cloud-join-hint-text">구름 도시로 올라가는 중…</span>
         </div>
+        <!-- v4.0: 5층 구름 도시 HUD -->
+        <div id="cloud-hud" class="cloud-hud" aria-label="구름 도시 정보">
+          <div class="cloud-hud-stats">
+            <span class="cloud-stat cloud-coins-pill" title="보유 코인"><span class="cloud-stat-label">코인</span><strong id="cloud-coins">0</strong></span>
+            <span class="cloud-stat cloud-tier-pill" title="내 계급"><strong id="cloud-tier">1층 새내기</strong></span>
+            <span class="cloud-stat cloud-energy-pill" title="일할 때 쓰는 기운"><span class="cloud-stat-label">기운</span><span class="cloud-energy-bar"><i id="cloud-energy-fill"></i></span><span id="cloud-energy">100</span></span>
+          </div>
+          <div class="cloud-hud-actions">
+            <button type="button" class="btn secondary small" id="cloud-inventory-btn" title="내 가방과 자산">가방</button>
+            <button type="button" class="btn primary small" id="cloud-tier-up-btn" hidden>승급하기</button>
+            <button type="button" class="btn primary small" id="cloud-login-btn" hidden>로그인</button>
+          </div>
+        </div>
+        <div id="cloud-floor-bar" class="cloud-floor-bar" role="group" aria-label="층 이동 엘리베이터 (1층~5층)"></div>
+        <div id="cloud-prompt" class="cloud-prompt" hidden></div>
+        <aside id="cloud-panel" class="cloud-panel" hidden aria-label="도시 시설 패널">
+          <header class="cloud-panel-head">
+            <h3 id="cloud-panel-title">구름 도시</h3>
+            <button type="button" class="icon-btn small" id="cloud-panel-close" aria-label="닫기">
+              <span class="ico-slot" data-icon="close" data-size="13" aria-hidden="true"></span>
+            </button>
+          </header>
+          <div id="cloud-panel-body" class="cloud-panel-body"></div>
+        </aside>
+        <div id="cloud-work-fx" class="cloud-work-fx" hidden aria-live="polite"></div>
       </div>
 
       <div class="cloud-composer">
@@ -464,7 +489,7 @@
             <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="cloud-composer-hint" id="cloud-composer-hint">가까울수록 또렷하게 들려요 · 드래그 회전 · 휠/핀치 줌 · 클릭·WASD 이동 · 혼잣말은 생각 풍선으로 퍼져요</p>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 드래그 회전 · 휠/핀치 줌 · 엘리베이터로 층 이동</p>
       </div>
     </main>
   </div>

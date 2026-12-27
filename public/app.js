@@ -315,7 +315,23 @@
     cloudInviteJoin: $('cloud-invite-join'),
     cloudInviteClose: $('cloud-invite-close'),
     settingsCloudAvatarBtn: $('settings-cloud-avatar-btn'),
-    settingsCloudEnterBtn: $('settings-cloud-enter-btn')
+    settingsCloudEnterBtn: $('settings-cloud-enter-btn'),
+    // v4.0: 5층 구름 도시 HUD·패널
+    cloudHud: $('cloud-hud'),
+    cloudCoins: $('cloud-coins'),
+    cloudTier: $('cloud-tier'),
+    cloudEnergy: $('cloud-energy'),
+    cloudEnergyFill: $('cloud-energy-fill'),
+    cloudFloorBar: $('cloud-floor-bar'),
+    cloudInventoryBtn: $('cloud-inventory-btn'),
+    cloudTierUpBtn: $('cloud-tier-up-btn'),
+    cloudLoginBtn: $('cloud-login-btn'),
+    cloudPrompt: $('cloud-prompt'),
+    cloudPanel: $('cloud-panel'),
+    cloudPanelTitle: $('cloud-panel-title'),
+    cloudPanelBody: $('cloud-panel-body'),
+    cloudPanelClose: $('cloud-panel-close'),
+    cloudWorkFx: $('cloud-work-fx')
   };
 
   // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
@@ -504,15 +520,26 @@
       lastInviteResult: null,
       // v3.8: Three.js 구름 마을 3D (WebGL) — 불가 환경에서는 기존 2D 월드로 폴백
       mode3d: false, three: null, preview: null, modLoading: null,
-      lostSince: 0, rebuildCount: 0
+      lostSince: 0, rebuildCount: 0,
+      // v4.0: 5층 구름 도시 · 경제 · 상호작용
+      floor: 1, floorInfo: null, tier: 1,
+      citizen: null, citizenGuest: true, catalog: null,
+      sitting: null, vehicle: null, accessories: [],
+      panel: null, panelBusy: false, panelFocus: null,
+      prompt: null, promptKey: '', lastPromptCheck: 0,
+      lastWork: null, workFxTimer: null,
+      floorSwitching: false
     }
   };
 
-  // 구름 공간 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤 — v3.9 확장)
-  const CLOUD_WORLD = { width: 3200, height: 2000 };
+  // 구름 도시 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤 — v4.0 5층 도시)
+  const CLOUD_WORLD = { width: 6000, height: 3800 };
   const CLOUD_HEARING_RADIUS = 780;
   const CLOUD_CLOSE_RADIUS = 170; // world units — full clarity inside this distance
-  const CLOUD_MOVE_SPEED = 600; // world units per second (2배 월드에 맞춰 상향)
+  const CLOUD_MOVE_SPEED = 190; // v4.0: 사람이 자연스럽게 걷는 속도 (기존 600 → 190)
+  const CLOUD_VEHICLE_SPEED = 440; // v4.0: 차량 탑승 시 속도
+  const CLOUD_SEAT_NEAR = 86; // 좌석 '앉기' 프롬프트 거리
+  const CLOUD_INTERACT_NEAR = 160; // 시설 상호작용 프롬프트 거리
   const CLOUD_TALK_BUBBLE_MS = 9000;
   const CLOUD_THINK_BUBBLE_MS = 7600;
   const CLOUD_DEFAULT_AVATAR = (window.SUDA && window.SUDA.CLOUD_AVATAR_DEFAULT) || {
@@ -2310,6 +2337,20 @@
       }
     });
     loadFriends();
+    // v4.0: 구름 도시에 있는 동안 로그인/로그아웃하면 시민 신분(계정)을 다시 연결합니다.
+    const cc = state.cloud;
+    if (cc.open && cc.joined) {
+      const wantGuest = !state.account;
+      if (cc.citizenGuest !== wantGuest) {
+        cc.citizen = null;
+        cc.citizenGuest = wantGuest;
+        cc.joined = false;
+        try { closeCloudSocket(); } catch (_) {}
+        connectCloud();
+        ensureCloudCitizen(true).catch(() => {});
+        ensureCloudCatalog().catch(() => {});
+      }
+    }
   }
 
   function updateAccountFromServer(account) {
@@ -5048,6 +5089,7 @@
       c.lostSince = 0;
       const { vw, vh } = cloudViewportSize();
       world.resize(vw, vh);
+      try { world.setFloor(c.floor || 1); } catch (_) {}
       world.syncParticipants(cloudSnapshotParticipants());
       if (c.you) world.setFocus(c.myPos.x, c.myPos.y);
       if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
@@ -5462,6 +5504,11 @@
       id: p.id,
       nickname: p.nickname || '손님',
       cloudAvatar: p.cloudAvatar ? cloudNormalizeAvatar(p.cloudAvatar) : null,
+      floor: p.floor || state.cloud.floor || 1,
+      tier: p.tier || 1,
+      sitting: p.sitting || null,
+      vehicle: p.vehicle || null,
+      accessories: Array.isArray(p.accessories) ? p.accessories.slice() : [],
       x, y, dx: x, dy: y,
       el: null, innerEl: null, artEl: null, bubbleSlot: null, nameEl: null,
       bubbleEl: null, lastBubble: null, lastBubbleAt: 0,
@@ -5527,6 +5574,10 @@
         x: isMe ? c.myPos.x : p.dx,
         y: isMe ? c.myPos.y : p.dy,
         cloudAvatar: p.cloudAvatar || null,
+        accessories: p.accessories || [],
+        sitting: isMe ? (c.sitting || null) : (p.sitting || null),
+        vehicle: isMe ? (c.vehicle || null) : (p.vehicle || null),
+        floor: c.floor,
         isMe
       });
     }
@@ -5544,7 +5595,7 @@
       if (p.el) {
         p.el.className = 'cloud-avatar' + (cloudIsMe(p.id) ? ' me' : '') + ` cav-body-${norm.body} cav-theme-${norm.theme}`;
       }
-      if (c.three) c.three.updateAvatar(p.id, norm);
+      if (c.three) c.three.updateAvatar(p.id, norm, p.accessories || []);
     } else {
       p.artEl.className = 'cloud-avatar-art';
       p.artEl.innerHTML = cloudAvatarMarkup(norm, 120);
@@ -5607,7 +5658,7 @@
 
   function updateCloudCount(n) {
     const count = Number(n) || 0;
-    if (els.cloudCount) els.cloudCount.textContent = `${count}명 떠다니는 중`;
+    if (els.cloudCount) els.cloudCount.textContent = `${count}명 이 층에 있는 중`;
     if (state.navTab === 'friends') renderFriends();
   }
 
@@ -5631,6 +5682,7 @@
     p.bubbleEl = el;
     p.lastBubble = record;
     p.lastBubbleAt = Date.now();
+    el.record = record;
     record.el = el;
     record.participant = p;
     if (c.popoverId === p.id) renderCloudPopoverContent();
@@ -5888,35 +5940,43 @@
     const c = state.cloud;
     if (!c.open || !els.cloudViewport) return;
     const my = c.myPos;
-    if (c.keys.size) {
-      let dx = 0;
-      let dy = 0;
-      if (c.keys.has('left')) dx -= 1;
-      if (c.keys.has('right')) dx += 1;
-      if (c.keys.has('up')) dy -= 1;
-      if (c.keys.has('down')) dy += 1;
-      if (dx || dy) {
-        const len = Math.hypot(dx, dy) || 1;
-        my.x += (dx / len) * CLOUD_MOVE_SPEED * dt;
-        my.y += (dy / len) * CLOUD_MOVE_SPEED * dt;
-        c.myTarget = null;
-      }
-    } else if (c.myTarget) {
-      const ddx = c.myTarget.x - my.x;
-      const ddy = c.myTarget.y - my.y;
-      const dist = Math.hypot(ddx, ddy);
-      if (dist < 3) {
-        my.x = c.myTarget.x;
-        my.y = c.myTarget.y;
-        c.myTarget = null;
-      } else {
-        const stepLen = Math.min(dist, CLOUD_MOVE_SPEED * 1.08 * dt);
-        my.x += (ddx / dist) * stepLen;
-        my.y += (ddy / dist) * stepLen;
+    const moveSpeed = c.vehicle ? CLOUD_VEHICLE_SPEED : CLOUD_MOVE_SPEED;
+    let movedNow = false;
+    // v4.0: 앉아 있을 때 이동 입력이 들어오면 자동으로 기립
+    if (c.sitting && c.keys.size) standUpFromSeat();
+    if (!c.sitting) {
+      if (c.keys.size) {
+        let dx = 0;
+        let dy = 0;
+        if (c.keys.has('left')) dx -= 1;
+        if (c.keys.has('right')) dx += 1;
+        if (c.keys.has('up')) dy -= 1;
+        if (c.keys.has('down')) dy += 1;
+        if (dx || dy) {
+          const len = Math.hypot(dx, dy) || 1;
+          my.x += (dx / len) * moveSpeed * dt;
+          my.y += (dy / len) * moveSpeed * dt;
+          c.myTarget = null;
+          movedNow = true;
+        }
+      } else if (c.myTarget) {
+        const ddx = c.myTarget.x - my.x;
+        const ddy = c.myTarget.y - my.y;
+        const dist = Math.hypot(ddx, ddy);
+        if (dist < 3) {
+          my.x = c.myTarget.x;
+          my.y = c.myTarget.y;
+          c.myTarget = null;
+        } else {
+          const stepLen = Math.min(dist, moveSpeed * 1.06 * dt);
+          my.x += (ddx / dist) * stepLen;
+          my.y += (ddy / dist) * stepLen;
+          movedNow = true;
+        }
       }
     }
     my.x = Math.max(60, Math.min(CLOUD_WORLD.width - 60, my.x));
-    my.y = Math.max(110, Math.min(CLOUD_WORLD.height - 70, my.y));
+    my.y = Math.max(90, Math.min(CLOUD_WORLD.height - 70, my.y));
 
     if (c.joined && c.ws && c.ws.readyState === WebSocket.OPEN) {
       const now = ts || 0;
@@ -5925,7 +5985,7 @@
         c.lastMoveSentAt = now;
         c.lastSent.x = my.x;
         c.lastSent.y = my.y;
-        try { c.ws.send(JSON.stringify({ type: 'cloud-move', x: Math.round(my.x), y: Math.round(my.y) })); } catch (_) {}
+        try { c.ws.send(JSON.stringify({ type: 'cloud-move', x: Math.round(my.x), y: Math.round(my.y), floor: c.floor })); } catch (_) {}
       }
     }
     if (c.you) {
@@ -5975,6 +6035,7 @@
       for (const p of c.participants.values()) updateCloudParticipantDom(p);
       updateCloudBubbleDistances(false);
       if (c.popoverId) positionCloudPopover();
+      if ((ts || 0) - (c.lastPromptCheck || 0) > 140) { c.lastPromptCheck = ts || 0; updateCloudPrompt(); }
       return;
     }
 
@@ -5982,6 +6043,7 @@
     applyCloudCamera();
     updateCloudBubbleDistances(false);
     if (c.popoverId) positionCloudPopover();
+    if ((ts || 0) - (c.lastPromptCheck || 0) > 140) { c.lastPromptCheck = ts || 0; updateCloudPrompt(); }
   }
 
   function cloudKeyName(event) {
@@ -6021,8 +6083,19 @@
       if (cloudModalOpen()) return;
       if (cloudTypingTarget(event.target)) return;
       const name = cloudKeyName(event);
-      if (!name) return;
+      if (!name) {
+        if ((event.key === 'e' || event.key === 'E') && c.prompt && !c.panel) {
+          event.preventDefault();
+          triggerCloudPrompt();
+        } else if (event.key === 'Escape' && c.panel) {
+          event.preventDefault();
+          closeCityPanel();
+        }
+        return;
+      }
       event.preventDefault();
+      if (!c.joined) return;
+      if (c.sitting) standUpFromSeat();
       c.keys.add(name);
       c.view.panX = 0;
       c.view.panY = 0;
@@ -6045,7 +6118,7 @@
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-join-hint'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
@@ -6122,10 +6195,17 @@
       }
       if (event.type === 'pointerup' && c.joined) {
         if (c.mode3d && c.three) {
-          const world = c.three.pick(event.clientX, event.clientY); // Raycaster: 바다/구름 섬 클릭
-          if (world) {
-            c.myTarget = { x: world.x, y: world.y };
+          const hit = c.three.pick(event.clientX, event.clientY); // Raycaster: 바닥 / 좌석 / 시설
+          if (hit) {
             closeCloudPopover();
+            if (hit.type === 'seat' && hit.seat) {
+              sitOnSeat(hit.seat);
+            } else if (hit.type === 'interact' && hit.interact) {
+              handleCloudInteract(hit.interact);
+            } else if (hit.type === 'ground') {
+              if (c.sitting) standUpFromSeat();
+              c.myTarget = { x: hit.x, y: hit.y };
+            }
           }
           return;
         }
@@ -6508,6 +6588,17 @@
     if (els.cloudLog) els.cloudLog.hidden = true;
     if (els.cloudModeTalk) { /* keep mode */ }
     c.logOpen = false;
+    c.sitting = null;
+    c.vehicle = null;
+    c.accessories = [];
+    c.panel = null;
+    c.panelBusy = false;
+    c.prompt = null;
+    c.promptKey = '';
+    c.floorSwitching = false;
+    if (els.cloudPanel) els.cloudPanel.hidden = true;
+    if (els.cloudPrompt) els.cloudPrompt.hidden = true;
+    if (els.cloudWorkFx) { els.cloudWorkFx.hidden = true; els.cloudWorkFx.classList.remove('show'); }
     if (els.cloudLogToggle) els.cloudLogToggle.setAttribute('aria-pressed', 'false');
     if (els.cloudView) els.cloudView.hidden = true;
     if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
@@ -6516,7 +6607,7 @@
     cloudAvatarDraft = null;
     hideCloudStatus();
     if (els.app) els.app.classList.remove('cloud-mode');
-    if (els.cloudCount) els.cloudCount.textContent = '0명 떠다니는 중';
+    if (els.cloudCount) els.cloudCount.textContent = '0명 이 층에 있는 중';
     if (!opts.keepNotify) ensureNotifySocket();
   }
 
@@ -6536,6 +6627,9 @@
     bindCloudPointer();
     await ensureCloudAvatarLoaded();
     if (!c.open) return;
+    ensureCloudCatalog().catch(() => {});
+    ensureCloudCitizen().catch(() => {});
+    updateCloudHud();
     // v3.8: Three.js 구름 마을(WebGL) 우선 — 불가 환경(jsdom 등)은 기존 2D 월드로 폴백
     if (!c.mode3d) {
       if (els.cloudJoinHint) els.cloudJoinHint.hidden = false;
@@ -6623,12 +6717,29 @@
         if (els.cloudJoinHint) els.cloudJoinHint.hidden = true;
         hideCloudStatus();
         const you = msg.you || {};
+        c.floor = Number(msg.floor) || Number(you.floor) || 1;
+        c.floorInfo = msg.floorInfo || null;
+        c.tier = Number(you.tier) || 1;
+        c.sitting = null;
+        c.vehicle = you.vehicle || null;
+        c.accessories = Array.isArray(you.accessories) ? you.accessories.slice() : [];
+        if (msg.citizen) {
+          c.citizen = msg.citizen;
+          c.citizenGuest = Boolean(msg.citizen.guest);
+          c.tier = Number(msg.citizen.tier) || c.tier;
+          if (!c.citizenGuest) {
+            c.vehicle = (msg.citizen.equipped && msg.citizen.equipped.vehicle) || null;
+            c.accessories = (msg.citizen.equipped && Array.isArray(msg.citizen.equipped.accessories)) ? msg.citizen.equipped.accessories.slice() : [];
+          }
+        }
         c.you = {
           id: you.id,
           nickname: you.nickname || '손님',
           cloudAvatar: you.cloudAvatar ? cloudNormalizeAvatar(you.cloudAvatar) : null,
-          x: Number(you.x) || 1600,
-          y: Number(you.y) || 1000
+          x: Number(you.x) || 3000,
+          y: Number(you.y) || 1900,
+          floor: c.floor, tier: c.tier,
+          sitting: null, vehicle: c.vehicle, accessories: c.accessories.slice()
         };
         if (you.account) {
           const hadAccount = Boolean(state.account);
@@ -6637,6 +6748,7 @@
           updatePushUi();
           if (!hadAccount) window.setTimeout(() => { autoEnablePushForLogin().catch(() => {}); }, 0);
         }
+        if (c.three && typeof c.three.setFloor === 'function') { try { c.three.setFloor(c.floor); } catch (_) {} }
         c.myPos.x = c.you.x;
         c.myPos.y = c.you.y;
         c.myTarget = null;
@@ -6648,7 +6760,10 @@
           if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
         }
         if (!c.participants.has(c.you.id)) {
-          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y }));
+          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y, floor: c.floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories }));
+        } else {
+          const meP = c.participants.get(c.you.id);
+          meP.vehicle = c.vehicle; meP.accessories = c.accessories.slice(); meP.tier = c.tier; meP.floor = c.floor;
         }
         renderCloudParticipants();
         for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
@@ -6666,7 +6781,57 @@
         c.view.cy = c.myPos.y;
         clampCloudCamera(true);
         applyCloudCamera();
+        updateCloudHud();
+        updateCloudPrompt(true);
         startCloudLoop();
+        break;
+      }
+      case 'cloud-floor-ok': {
+        applyCloudFloorChange(Number(msg.floor) || 1, msg);
+        break;
+      }
+      case 'cloud-citizen': {
+        if (msg.citizen) applyCitizenSnapshot(msg.citizen);
+        break;
+      }
+      case 'cloud-pose': {
+        const p = c.participants.get(msg.id);
+        if (p) {
+          p.sitting = msg.sitting || null;
+          if (msg.sitting) { p.x = msg.sitting.x; p.y = msg.sitting.y; p.dx = msg.sitting.x; p.dy = msg.sitting.y; }
+          if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+        }
+        break;
+      }
+      case 'cloud-equip': {
+        if (msg.id) {
+          const p = c.participants.get(msg.id);
+          if (p) {
+            p.accessories = Array.isArray(msg.accessories) ? msg.accessories.slice() : [];
+            p.vehicle = msg.vehicle || null;
+            renderCloudParticipantArt(p);
+            if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+          }
+          if (cloudIsMe(msg.id)) {
+            c.accessories = Array.isArray(msg.accessories) ? msg.accessories.slice() : [];
+            c.vehicle = msg.vehicle || null;
+            if (c.you) { c.you.accessories = c.accessories.slice(); c.you.vehicle = c.vehicle; }
+            if (c.citizen && c.citizen.equipped) {
+              c.citizen.equipped.accessories = c.accessories.slice();
+              c.citizen.equipped.vehicle = c.vehicle;
+            }
+            updateCloudHud();
+          }
+          if (c.popoverId === msg.id) renderCloudPopoverContent();
+        }
+        break;
+      }
+      case 'cloud-tier': {
+        if (msg.id && cloudIsMe(msg.id)) {
+          c.tier = Number(msg.tier) || c.tier;
+          if (c.citizen) c.citizen.tier = c.tier;
+          updateCloudHud();
+        }
         break;
       }
       case 'cloud-peer-joined': {
@@ -6829,6 +6994,750 @@
     }
     clampCloudCamera(true);
     applyCloudCamera();
+  }
+
+  // =========================================================================
+  // v4.0 · 구름 도시 생활 — HUD · 엘리베이터(층 이동) · 좌석 앉기 · 상점 · 일터(운) · 차량 · 내 집
+  // =========================================================================
+  const CLOUD_FLOORS_FALLBACK = [
+    { floor: 1, name: '1층 · 구름 광장', payMult: 1.0, unlockAt: 0 },
+    { floor: 2, name: '2층 · 민트 가든', payMult: 1.6, unlockAt: 1000 },
+    { floor: 3, name: '3층 · 노을 타운', payMult: 2.4, unlockAt: 4000 },
+    { floor: 4, name: '4층 · 로즈 힐', payMult: 3.4, unlockAt: 12000 },
+    { floor: 5, name: '5층 · 별빛 스카이', payMult: 4.8, unlockAt: 30000 }
+  ];
+  const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집' };
+  const CLOUD_PANEL_TITLES = {
+    restaurant: '구름 식당', cafe: '구름 카페', mart: '구름 마트', accessory: '악세서리 상점',
+    dealer: '자동차 전시장', housing: '주거 단지 · 내 집', work: '구름 일터',
+    inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내'
+  };
+
+  function cloudDefaultCitizen() {
+    return {
+      accountId: null, guest: true, coins: 0, totalEarned: 0, tier: 1, tierLabel: '1층 새내기', maxTier: 5,
+      currentFloor: 1, energy: 100, maxEnergy: 100, owned: [],
+      equipped: { accessories: [], vehicle: null, home: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
+      nextTierAt: 1000, canTierUp: false, thresholds: [1000, 4000, 12000, 30000], unlockedFloors: [1]
+    };
+  }
+  function cloudCitizen() { return state.cloud.citizen || cloudDefaultCitizen(); }
+  function cloudFloorList() {
+    const cat = state.cloud.catalog;
+    return (cat && Array.isArray(cat.floors) && cat.floors.length) ? cat.floors : CLOUD_FLOORS_FALLBACK;
+  }
+  function cloudFloorLabel(n) {
+    const f = cloudFloorList().find((x) => Number(x.floor) === Number(n));
+    return f ? f.name : `${n}층`;
+  }
+  function cloudOwnedQty(itemId) {
+    const entry = (cloudCitizen().owned || []).find((e) => e.id === itemId);
+    return entry ? Number(entry.qty) || 0 : 0;
+  }
+  function cloudItemById(id) {
+    const cat = state.cloud.catalog;
+    return (cat && Array.isArray(cat.items)) ? cat.items.find((i) => i.id === id) || null : null;
+  }
+
+  function applyCitizenSnapshot(cit) {
+    const c = state.cloud;
+    if (!cit) return;
+    c.citizen = cit;
+    c.citizenGuest = Boolean(cit.guest);
+    c.tier = Number(cit.tier) || 1;
+    if (cit.equipped) {
+      c.vehicle = cit.equipped.vehicle || null;
+      c.accessories = Array.isArray(cit.equipped.accessories) ? cit.equipped.accessories.slice() : [];
+      if (c.you) { c.you.vehicle = c.vehicle; c.you.accessories = c.accessories.slice(); c.you.tier = c.tier; }
+      const me = c.you ? c.participants.get(c.you.id) : null;
+      if (me) { me.vehicle = c.vehicle; me.accessories = c.accessories.slice(); me.tier = c.tier; renderCloudParticipantArt(me); }
+      if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    }
+    updateCloudHud();
+    if (c.panel) renderCityPanel();
+  }
+
+  async function ensureCloudCatalog() {
+    const c = state.cloud;
+    if (c.catalog) return c.catalog;
+    try {
+      const res = await authFetch('/api/cloud/catalog', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok && data.catalog) c.catalog = data.catalog;
+    } catch (_) { /* offline */ }
+    return c.catalog;
+  }
+
+  async function ensureCloudCitizen(force) {
+    const c = state.cloud;
+    if (c.citizen && !force) return c.citizen;
+    try {
+      const res = await authFetch('/api/cloud/citizen', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok && data.citizen) {
+        c.citizen = data.citizen;
+        c.citizenGuest = Boolean(data.guest);
+        c.tier = Number(data.citizen.tier) || c.tier;
+        if (data.citizen.equipped) {
+          c.vehicle = data.citizen.equipped.vehicle || null;
+          c.accessories = Array.isArray(data.citizen.equipped.accessories) ? data.citizen.equipped.accessories.slice() : [];
+        }
+      }
+    } catch (_) { /* keep */ }
+    if (!c.citizen) c.citizen = cloudDefaultCitizen();
+    updateCloudHud();
+    return c.citizen;
+  }
+
+  function updateCloudHud() {
+    const c = state.cloud;
+    const cit = cloudCitizen();
+    if (els.cloudCoins) els.cloudCoins.textContent = Number(cit.coins || 0).toLocaleString('ko-KR');
+    if (els.cloudTier) {
+      const next = cit.nextTierAt;
+      els.cloudTier.textContent = cit.tierLabel || `${cit.tier}층`;
+      els.cloudTier.title = cit.tier >= 5 ? '최고 계급이에요' : `다음 승급: 누적 수익 ${next ? Number(next).toLocaleString('ko-KR') : '?'}코인 (지금 ${Number(cit.totalEarned || 0).toLocaleString('ko-KR')}코인)`;
+    }
+    if (els.cloudEnergy) els.cloudEnergy.textContent = String(cit.energy == null ? 100 : cit.energy);
+    if (els.cloudEnergyFill) els.cloudEnergyFill.style.width = `${Math.max(0, Math.min(100, Number(cit.energy) || 0))}%`;
+    if (els.cloudTierUpBtn) {
+      els.cloudTierUpBtn.hidden = !(c.joined && !c.citizenGuest && cit.canTierUp);
+      if (cit.nextTierAt) els.cloudTierUpBtn.title = `${cit.tier + 1}층으로 승급할 수 있어요!`;
+    }
+    if (els.cloudLoginBtn) els.cloudLoginBtn.hidden = !(c.joined && c.citizenGuest);
+    if (els.cloudInventoryBtn) {
+      const count = (cit.owned || []).reduce((n, e) => n + (Number(e.qty) || 0), 0);
+      els.cloudInventoryBtn.textContent = count ? `가방 ${count}` : '가방';
+    }
+    renderCloudFloorBar();
+    if (els.cloudSubtitle) {
+      const fi = c.floorInfo || cloudFloorList().find((x) => Number(x.floor) === c.floor);
+      const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
+      els.cloudSubtitle.textContent = `${nm} · 걷기 이동 · 의자에 앉고 시설을 이용해 돈을 벌어요`;
+    }
+  }
+
+  function renderCloudFloorBar() {
+    const c = state.cloud;
+    const bar = els.cloudFloorBar;
+    if (!bar) return;
+    const floors = cloudFloorList();
+    if (!bar.dataset.built) {
+      bar.dataset.built = '1';
+      bar.textContent = '';
+      for (let n = 1; n <= 5; n += 1) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cloud-floor-btn';
+        btn.dataset.floor = String(n);
+        const num = document.createElement('span');
+        num.className = 'cloud-floor-num';
+        num.textContent = `${n}F`;
+        const lock = document.createElement('span');
+        lock.className = 'cloud-floor-lock';
+        lock.setAttribute('aria-hidden', 'true');
+        btn.appendChild(num);
+        btn.appendChild(lock);
+        btn.addEventListener('click', (event) => { event.stopPropagation(); requestCloudFloor(n); });
+        bar.appendChild(btn);
+      }
+    }
+    for (const btn of bar.querySelectorAll('.cloud-floor-btn')) {
+      const n = Number(btn.dataset.floor);
+      const locked = n > (c.tier || 1);
+      const active = n === c.floor;
+      btn.classList.toggle('locked', locked);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute('aria-label', `${cloudFloorLabel(n)}${locked ? ' (잠김)' : ''}`);
+      const f = floors.find((x) => Number(x.floor) === n);
+      btn.title = locked
+        ? `${n}층 · 잠김 (${n}층 계급 필요 · 누적 수익 ${f && f.unlockAt ? Number(f.unlockAt).toLocaleString('ko-KR') : '?'}코인)`
+        : `${cloudFloorLabel(n)}${f && f.payMult ? ` · 보상 ×${f.payMult}` : ''}`;
+    }
+  }
+
+  async function requestCloudFloor(n) {
+    const c = state.cloud;
+    if (!c.open || !c.joined || c.floorSwitching) return;
+    if (n === c.floor) return;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (n > (c.tier || 1)) {
+      const f = cloudFloorList().find((x) => Number(x.floor) === n);
+      showToast(`${n}층은 아직 잠겨 있어요. ${n}층 계급(누적 수익 ${f && f.unlockAt ? Number(f.unlockAt).toLocaleString('ko-KR') : '?'}코인)이 필요해요.`);
+      const btn = els.cloudFloorBar && els.cloudFloorBar.querySelector(`.cloud-floor-btn[data-floor="${n}"]`);
+      if (btn) { btn.classList.add('shake'); window.setTimeout(() => btn.classList.remove('shake'), 450); }
+      return;
+    }
+    c.floorSwitching = true;
+    try {
+      const res = await authFetch('/api/cloud/floor', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ floor: n })
+      });
+      const data = await res.json();
+      if (!res.ok || !data || !data.ok) {
+        c.floorSwitching = false;
+        showToast((data && data.error) || '층을 이동하지 못했어요.');
+        return;
+      }
+      if (data.citizen) applyCitizenSnapshot(data.citizen);
+      window.setTimeout(() => {
+        if (state.cloud.floor !== n && state.cloud.floorSwitching) {
+          applyCloudFloorChange(n, { participants: data.participants || [], count: data.count, floorInfo: data.floorInfo });
+        } else {
+          state.cloud.floorSwitching = false;
+        }
+      }, 1400);
+    } catch (_) {
+      c.floorSwitching = false;
+      showToast('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+    }
+  }
+
+  function applyCloudFloorChange(floor, data) {
+    const c = state.cloud;
+    c.floorSwitching = false;
+    if (!c.open) return;
+    c.floor = floor;
+    c.floorInfo = (data && data.floorInfo) || cloudFloorList().find((f) => Number(f.floor) === floor) || null;
+    c.sitting = null;
+    c.myTarget = null;
+    c.keys.clear();
+    if (data && Number.isFinite(Number(data.x))) c.myPos.x = Number(data.x);
+    if (data && Number.isFinite(Number(data.y))) c.myPos.y = Number(data.y);
+    c.lastSent.x = c.myPos.x;
+    c.lastSent.y = c.myPos.y;
+    if (c.you) { c.you.floor = floor; c.you.x = c.myPos.x; c.you.y = c.myPos.y; }
+    c.participants.clear();
+    if (els.cloudAvatars) els.cloudAvatars.textContent = '';
+    if (c.three) { try { c.three.setFloor(floor); c.three.clearAvatars(); } catch (_) {} }
+    const list = (data && Array.isArray(data.participants)) ? data.participants : [];
+    for (const p of list) if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
+    if (c.you && !c.participants.has(c.you.id)) {
+      c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.myPos.x, y: c.myPos.y, floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories }));
+    }
+    for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
+    c.bubbles.clear();
+    c.log = [];
+    if (data && Array.isArray(data.recent)) for (const b of data.recent) addCloudBubble(b, { fromHistory: true });
+    renderCloudLog();
+    renderCloudParticipants();
+    if (c.three) { c.three.setFocus(c.myPos.x, c.myPos.y); c.three.syncParticipants(cloudSnapshotParticipants()); }
+    c.view.cx = c.myPos.x;
+    c.view.cy = c.myPos.y;
+    clampCloudCamera(true);
+    applyCloudCamera();
+    updateCloudCount(data && data.count != null ? data.count : c.participants.size);
+    updateCloudHud();
+    updateCloudPrompt(true);
+    if (c.popoverId) closeCloudPopover();
+    showToast(`${(c.floorInfo && c.floorInfo.name) || cloudFloorLabel(floor)}으로 이동했어요.`);
+  }
+
+  // ---- 좌석 앉기 / 일어나기 ----
+  function sitOnSeat(seat) {
+    const c = state.cloud;
+    if (!c.joined || !seat) return;
+    if (c.sitting && c.sitting.seatId === seat.id) { standUpFromSeat(); return; }
+    if (c.vehicle) exitCloudVehicle({ silent: true });
+    c.myTarget = null;
+    c.keys.clear();
+    c.sitting = { seatId: seat.id, x: seat.x, y: seat.z, yaw: seat.yaw };
+    c.myPos.x = seat.x;
+    c.myPos.y = seat.z;
+    c.lastSent.x = seat.x;
+    c.lastSent.y = seat.z;
+    const me = c.you ? c.participants.get(c.you.id) : null;
+    if (me) { me.x = seat.x; me.y = seat.z; me.dx = seat.x; me.dy = seat.z; me.sitting = c.sitting; updateCloudParticipantDom(me); }
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-pose', sitting: c.sitting })); } catch (_) {}
+    }
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    updateCloudPrompt(true);
+  }
+  function standUpFromSeat() {
+    const c = state.cloud;
+    if (!c.sitting) return;
+    c.sitting = null;
+    const me = c.you ? c.participants.get(c.you.id) : null;
+    if (me) me.sitting = null;
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-pose', sitting: null })); } catch (_) {}
+    }
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    updateCloudPrompt(true);
+  }
+
+  // ---- 근접 프롬프트 (앉기 / 시설 이용 / 일어나기) ----
+  function cloudPromptState() {
+    const c = state.cloud;
+    if (!c.joined || !c.three) return null;
+    if (c.sitting) return { kind: 'stand', actions: [] };
+    const actions = [];
+    const it = typeof c.three.nearestInteract === 'function' ? c.three.nearestInteract(c.myPos.x, c.myPos.y, CLOUD_INTERACT_NEAR) : null;
+    if (it) {
+      if (it.type === 'rest') {
+        const home = cloudCitizen().equipped && cloudCitizen().equipped.home;
+        if (home) actions.push({ kind: 'interact', label: '내 집에서 휴식하기', interact: it });
+      } else {
+        actions.push({ kind: 'interact', label: it.label || '이용하기', interact: it });
+      }
+    }
+    const seat = typeof c.three.nearestSeat === 'function' ? c.three.nearestSeat(c.myPos.x, c.myPos.y, CLOUD_SEAT_NEAR) : null;
+    if (seat) actions.push({ kind: 'seat', label: '앉기', seat });
+    return { kind: 'actions', actions };
+  }
+  function updateCloudPrompt(force) {
+    const c = state.cloud;
+    const el = els.cloudPrompt;
+    if (!el) return;
+    const visible = c.joined && !c.panel;
+    if (!visible) { if (!el.hidden) el.hidden = true; c.prompt = null; return; }
+    const st = cloudPromptState();
+    c.prompt = st;
+    const key = !st ? '' : (st.kind === 'stand' ? 'stand' : st.actions.map((a) => (a.kind === 'interact' ? `i:${a.interact.type}:${a.interact.label || ''}:${a.interact.job || a.interact.shop || ''}` : `s:${a.seat.id}`)).join('|'));
+    if (!force && key === c.promptKey) return;
+    c.promptKey = key;
+    el.textContent = '';
+    if (!st || (st.kind === 'actions' && !st.actions.length)) { el.hidden = true; return; }
+    el.hidden = false;
+    const addBtn = (label, primary, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cloud-prompt-btn' + (primary ? ' primary' : '');
+      b.textContent = label;
+      b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+      el.appendChild(b);
+    };
+    if (st.kind === 'stand') { addBtn('일어나기 (이동키)', false, standUpFromSeat); return; }
+    st.actions.forEach((a, i) => {
+      if (a.kind === 'interact') addBtn(a.label, i === 0, () => handleCloudInteract(a.interact));
+      else addBtn(a.label, false, () => sitOnSeat(a.seat));
+    });
+  }
+  function triggerCloudPrompt() {
+    const st = state.cloud.prompt;
+    if (!st) return;
+    if (st.kind === 'stand') { standUpFromSeat(); return; }
+    const first = st.actions && st.actions[0];
+    if (!first) return;
+    if (first.kind === 'interact') handleCloudInteract(first.interact);
+    else if (first.kind === 'seat') sitOnSeat(first.seat);
+  }
+
+  function handleCloudInteract(it) {
+    if (!it) return;
+    if (it.type === 'elevator') { openCityPanel('elevator'); return; }
+    if (it.type === 'info') { openCityPanel('info'); return; }
+    if (it.type === 'rest') { doCloudRest(); return; }
+    if (it.type === 'work') { openCityPanel('work', { job: it.job, jobName: it.jobName }); return; }
+    if (it.type === 'shop') { openCityPanel(it.shop, it.shop === 'housing' ? { homeId: it.homeId } : null); return; }
+  }
+
+  function needCloudLogin() {
+    showToast('로그인하면 구름 도시에서 일하고 물건을 살 수 있어요.');
+    try { openAuthModal('login'); } catch (_) {}
+  }
+  async function cloudApi(path, body) {
+    try {
+      const res = await authFetch(path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body || {})
+      });
+      let json = null;
+      try { json = await res.json(); } catch (_) {}
+      return { ok: Boolean(res.ok && json && json.ok), status: res.status, json: json || {} };
+    } catch (_) {
+      return { ok: false, status: 0, json: { error: '서버에 연결할 수 없어요.' } };
+    }
+  }
+
+  function mkEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  // ---- 시설 패널 ----
+  function openCityPanel(kind, extra) {
+    const c = state.cloud;
+    if (!c.joined) return;
+    c.panel = { kind, ...(extra || {}) };
+    if (els.cloudPanel) els.cloudPanel.hidden = false;
+    renderCityPanel();
+    ensureCloudCatalog().then(() => { if (state.cloud.panel && state.cloud.panel.kind === kind) renderCityPanel(); });
+    updateCloudPrompt(true);
+  }
+  function closeCityPanel() {
+    const c = state.cloud;
+    c.panel = null;
+    if (els.cloudPanel) els.cloudPanel.hidden = true;
+    updateCloudPrompt(true);
+  }
+
+  function renderCityPanel() {
+    const c = state.cloud;
+    const panel = c.panel;
+    if (!panel || !els.cloudPanelBody) return;
+    const cit = cloudCitizen();
+    const cat = c.catalog;
+    const body = els.cloudPanelBody;
+    if (els.cloudPanelTitle) els.cloudPanelTitle.textContent = CLOUD_PANEL_TITLES[panel.kind] || '구름 도시';
+    body.textContent = '';
+    const add = (el) => { body.appendChild(el); return el; };
+
+    if (c.citizenGuest) {
+      const notice = add(mkEl('div', 'cloud-panel-notice', '게스트로 구경 중이에요. 로그인하면 일해서 코인을 벌고 상점·자동차·집을 살 수 있어요.'));
+      const lb = mkEl('button', 'btn primary small', '로그인 / 회원가입');
+      lb.type = 'button';
+      lb.addEventListener('click', () => needCloudLogin());
+      notice.appendChild(lb);
+      return;
+    }
+
+    if (panel.kind === 'elevator' || panel.kind === 'info') {
+      if (panel.kind === 'info') {
+        add(mkEl('p', 'cloud-panel-desc', '구름 도시는 5개 층으로 이루어져 있어요. 1층에서 일을 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요.'));
+        const list = add(mkEl('ul', 'cloud-info-list'));
+        list.appendChild(mkEl('li', '', '일터에서 일하면 기운을 쓰고 코인을 벌어요. 운이 좋으면 대성공·잭팟·피버 보너스!'
+        ));
+        list.appendChild(mkEl('li', '', '식당·카페 음식은 기운과 일 보상 버프를, 마트의 네잎클로버는 운 보정을 줘요.'));
+        list.appendChild(mkEl('li', '', '악세서리는 내 아바타에 즉시 장착되고, 자동차를 타면 440 속도로 도로를 달려요.'));
+        list.appendChild(mkEl('li', '', '집을 사면 주거 단지의 내 집에서 쉬어 기운을 100까지 회복할 수 있어요.'));
+      }
+      const listEl = add(mkEl('div', 'cloud-floor-list'));
+      for (const f of cloudFloorList()) {
+        const n = Number(f.floor);
+        const locked = n > (c.tier || 1);
+        const row = mkEl('div', 'cloud-floor-row' + (n === c.floor ? ' current' : '') + (locked ? ' locked' : ''));
+        const info = mkEl('div', 'cloud-floor-row-info');
+        info.appendChild(mkEl('strong', '', f.name));
+        info.appendChild(mkEl('span', '', locked ? `잠김 · ${n}층 계급 필요 (누적 수익 ${Number(f.unlockAt || 0).toLocaleString('ko-KR')}코인)` : `일 보상 ×${f.payMult}${n === c.floor ? ' · 지금 여기' : ''}`));
+        row.appendChild(info);
+        const btn = mkEl('button', 'btn small ' + (locked ? 'ghost' : (n === c.floor ? 'secondary' : 'primary')), locked ? '잠김' : (n === c.floor ? '현재 층' : '이동'));
+        btn.type = 'button';
+        btn.disabled = locked || n === c.floor;
+        btn.dataset.floor = String(n);
+        btn.addEventListener('click', () => { requestCloudFloor(n); });
+        row.appendChild(btn);
+        listEl.appendChild(row);
+      }
+      return;
+    }
+
+    if (panel.kind === 'work') {
+      const jobs = (cat && cat.jobs) || [];
+      const job = jobs.find((j) => j.id === panel.job) || jobs.find((j) => j.floor === c.floor) || null;
+      const fi = cloudFloorList().find((f) => Number(f.floor) === c.floor);
+      if (!job) { add(mkEl('p', 'cloud-panel-desc', '이 층의 일터 정보를 불러오는 중이에요…')); return; }
+      const card = add(mkEl('div', 'cloud-work-card'));
+      card.appendChild(mkEl('h4', '', job.name));
+      card.appendChild(mkEl('p', 'cloud-panel-desc', job.desc || ''));
+      const meta = mkEl('div', 'cloud-work-meta');
+      meta.appendChild(mkEl('span', 'cloud-chip', `기본 일당 ${job.base}코인`));
+      meta.appendChild(mkEl('span', 'cloud-chip', `기력 -${job.energy}`));
+      meta.appendChild(mkEl('span', 'cloud-chip', `${job.floor}층 · 보상 ×${fi ? fi.payMult : 1}`));
+      card.appendChild(meta);
+      const buffs = cit.equipped && cit.equipped.buffs ? cit.equipped.buffs : null;
+      if (buffs && ((buffs.workUses > 0) || (buffs.charmUses > 0))) {
+        const b = mkEl('div', 'cloud-buff-line', `적용 중인 버프: ${buffs.workUses > 0 ? `일 보상 ×${buffs.workMult} (${buffs.workUses}회 남음) ` : ''}${buffs.charmUses > 0 ? `· 행운 보정 +${buffs.charm} (${buffs.charmUses}회 남음)` : ''}`);
+        card.appendChild(b);
+      }
+      const workBtn = mkEl('button', 'btn primary cloud-work-btn', c.panelBusy ? '일하는 중…' : `일하기 (기운 ${job.energy} 소모)`);
+      workBtn.type = 'button';
+      workBtn.id = 'cloud-work-btn';
+      workBtn.disabled = Boolean(c.panelBusy) || Number(cit.energy) < Number(job.energy);
+      if (!c.panelBusy && Number(cit.energy) < Number(job.energy)) workBtn.textContent = `기운이 부족해요 (${cit.energy}/${job.energy}) — 음식을 먹어요`;
+      workBtn.addEventListener('click', () => doCloudWork(job.id));
+      card.appendChild(workBtn);
+      if (c.lastWork && c.lastWork.job === job.id) {
+        const lw = add(mkEl('div', 'cloud-last-work' + (c.lastWork.luck.id === 'mishap' ? ' bad' : ''), ''));
+        lw.appendChild(mkEl('strong', '', `최근 결과 · ${c.lastWork.luck.label}`));
+        lw.appendChild(mkEl('span', '', `${c.lastWork.jobName}: 기본 ${c.lastWork.base} × 층 ${c.lastWork.floorMult} × 운 ${c.lastWork.luck.mult}${c.lastWork.buffMult > 1 ? ` × 버프 ${c.lastWork.buffMult}` : ''} = ${c.lastWork.amount}${c.lastWork.bonus ? ` + 보너스 ${c.lastWork.bonus}` : ''} → +${c.lastWork.total}코인`));
+      }
+      add(mkEl('h5', 'cloud-panel-sub', '운(Luck) 확률'));
+      const luckList = add(mkEl('div', 'cloud-luck-list'));
+      for (const l of ((cat && cat.luck) || [])) {
+        const row = mkEl('div', 'cloud-luck-row luck-' + l.id);
+        row.appendChild(mkEl('strong', '', l.label));
+        row.appendChild(mkEl('span', '', `×${l.mult}${l.bonus ? ` + ${l.bonus}` : ''}`));
+        luckList.appendChild(row);
+      }
+      add(mkEl('p', 'cloud-panel-hint', '일 사이에는 잠깐 숨을 고르는 쿨다운이 있어요. 기운은 음식·음료로 회복! (E 키로도 바로 일할 수 있어요)'));
+      return;
+    }
+
+    if (panel.kind === 'inventory') {
+      const buffs = cit.equipped && cit.equipped.buffs ? cit.equipped.buffs : null;
+      const summary = add(mkEl('div', 'cloud-inv-summary'));
+      summary.appendChild(mkEl('span', 'cloud-chip', `보유 코인 ${Number(cit.coins).toLocaleString('ko-KR')}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `누적 수익 ${Number(cit.totalEarned).toLocaleString('ko-KR')}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `기운 ${cit.energy}/${cit.maxEnergy}`));
+      if (buffs && (buffs.workUses > 0 || buffs.charmUses > 0)) {
+        add(mkEl('div', 'cloud-buff-line', `버프: ${buffs.workUses > 0 ? `일 보상 ×${buffs.workMult} (${buffs.workUses}회) ` : ''}${buffs.charmUses > 0 ? `행운 +${buffs.charm} (${buffs.charmUses}회)` : ''}`));
+      }
+      const owned = cit.owned || [];
+      if (!owned.length) {
+        add(mkEl('p', 'cloud-panel-desc', '가방이 비어 있어요. 식당·카페·마트에서 음식을 사거나 악세서리·자동차·집을 구경해 보세요.'));
+      } else {
+        const list = add(mkEl('div', 'cloud-item-list'));
+        for (const entry of owned) {
+          const item = cloudItemById(entry.id);
+          if (!item) continue;
+          list.appendChild(buildInventoryRow(item, entry.qty, cit));
+        }
+      }
+      if (cit.equipped && cit.equipped.home) {
+        const restBtn = mkEl('button', 'btn secondary cloud-rest-btn', '내 집에서 휴식하기 (기운 100)');
+        restBtn.type = 'button';
+        restBtn.addEventListener('click', () => doCloudRest());
+        add(restBtn);
+      }
+      return;
+    }
+
+    // shop kinds: restaurant / cafe / mart / accessory / dealer / housing
+    const kindToItemKind = { restaurant: 'food', cafe: 'cafe', mart: 'mart', accessory: 'accessory', dealer: 'vehicle', housing: 'home' };
+    const kind = kindToItemKind[panel.kind] || panel.kind;
+    const items = ((cat && cat.items) || []).filter((i) => i.kind === kind);
+    if (!items.length) { add(mkEl('p', 'cloud-panel-desc', '상품 목록을 불러오는 중이에요…')); return; }
+    const descMap = {
+      restaurant: '높은 천장의 오픈 주방에서 만든 따끈한 음식. 먹으면 기운이 차오르고 일 보상 버프도 받아요.',
+      cafe: '달콤한 디저트와 커피. 기운을 채우고 다음 일의 보상을 올려 줘요.',
+      mart: '간식·에너지 드링크·행운의 네잎클로버까지. 장바구니에 담아 가방에 넣어요.',
+      accessory: '구매하면 내 아바타에게 즉시 장착돼요. 최대 4개까지 함께 착용!',
+      dealer: '자동차를 사면 바로 탑승해 440 속도로 도로를 달릴 수 있어요.',
+      housing: '나만의 집을 사서 내 집으로 정하면 주거 단지에서 휴식해 기운을 회복할 수 있어요.'
+    };
+    add(mkEl('p', 'cloud-panel-desc', descMap[panel.kind] || ''));
+    const list = add(mkEl('div', 'cloud-item-list'));
+    for (const item of items) {
+      list.appendChild(buildShopRow(item, cit));
+    }
+    if (panel.kind === 'restaurant' || panel.kind === 'cafe' || panel.kind === 'mart') {
+      add(mkEl('p', 'cloud-panel-hint', '산 음식은 [가방]에서 먹거나, 여기서 바로 먹어도 돼요.'));
+    }
+  }
+
+  function buildItemInfo(item) {
+    const wrap = mkEl('div', 'cloud-item-info');
+    wrap.appendChild(mkEl('strong', 'cloud-item-name', item.name));
+    const md = mkEl('span', 'cloud-item-desc', `${CLOUD_ITEM_KIND_LABEL[item.kind] || ''} · ${item.desc || ''}`);
+    wrap.appendChild(md);
+    return wrap;
+  }
+
+  function buildShopRow(item, cit) {
+    const c = state.cloud;
+    const row = mkEl('div', 'cloud-item-row');
+    row.dataset.itemId = item.id;
+    row.appendChild(buildItemInfo(item));
+    const right = mkEl('div', 'cloud-item-actions');
+    const owned = cloudOwnedQty(item.id);
+    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
+    const locked = item.minTier && cit.tier < item.minTier;
+    if (unique && owned) {
+      const badge = mkEl('span', 'cloud-owned-badge', '보유 중');
+      right.appendChild(badge);
+      if (item.kind === 'accessory') {
+        const on = (cit.equipped.accessories || []).includes(item.id);
+        const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '착용 해제' : '장착');
+        b.type = 'button';
+        b.dataset.equip = item.id;
+        b.addEventListener('click', () => doCloudEquip('accessory', item.id));
+        right.appendChild(b);
+      } else if (item.kind === 'vehicle') {
+        const on = cit.equipped.vehicle === item.id;
+        const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '하차' : '탑승');
+        b.type = 'button';
+        b.dataset.ride = item.id;
+        b.addEventListener('click', () => (on ? exitCloudVehicle() : doCloudEquip('vehicle', item.id)));
+        right.appendChild(b);
+      } else if (item.kind === 'home') {
+        const on = cit.equipped.home === item.id;
+        const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '내 집 해제' : '내 집으로 정하기');
+        b.type = 'button';
+        b.dataset.home = item.id;
+        b.addEventListener('click', () => doCloudEquip('home', on ? null : item.id));
+        right.appendChild(b);
+      }
+    } else {
+      const priceBtn = mkEl('button', 'btn small primary cloud-buy-btn', `${Number(item.price).toLocaleString('ko-KR')}코인 · 구매`);
+      priceBtn.type = 'button';
+      priceBtn.dataset.buy = item.id;
+      priceBtn.disabled = locked || cit.coins < item.price;
+      if (locked) priceBtn.textContent = `${item.minTier}층 계급 필요`;
+      else if (cit.coins < item.price) priceBtn.textContent = `${Number(item.price).toLocaleString('ko-KR')}코인 (코인 부족)`;
+      priceBtn.addEventListener('click', () => doCloudBuy(item.id));
+      right.appendChild(priceBtn);
+      if (!unique && owned > 0) right.insertBefore(mkEl('span', 'cloud-owned-badge', `${owned}개 보유`), priceBtn);
+    }
+    row.appendChild(right);
+    return row;
+  }
+
+  function buildInventoryRow(item, qty, cit) {
+    const row = mkEl('div', 'cloud-item-row');
+    row.dataset.itemId = item.id;
+    row.appendChild(buildItemInfo(item));
+    const right = mkEl('div', 'cloud-item-actions');
+    if (item.kind === 'food' || item.kind === 'cafe' || item.kind === 'mart') {
+      right.appendChild(mkEl('span', 'cloud-owned-badge', `×${qty}`));
+      const use = mkEl('button', 'btn small primary', '먹기 / 사용');
+      use.type = 'button';
+      use.dataset.use = item.id;
+      use.addEventListener('click', () => doCloudUseItem(item.id));
+      right.appendChild(use);
+    } else if (item.kind === 'accessory') {
+      const on = (cit.equipped.accessories || []).includes(item.id);
+      const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '착용 해제' : '장착');
+      b.type = 'button';
+      b.dataset.equip = item.id;
+      b.addEventListener('click', () => doCloudEquip('accessory', item.id));
+      right.appendChild(b);
+    } else if (item.kind === 'vehicle') {
+      const on = cit.equipped.vehicle === item.id;
+      const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '하차' : '탑승');
+      b.type = 'button';
+      b.dataset.ride = item.id;
+      b.addEventListener('click', () => (on ? exitCloudVehicle() : doCloudEquip('vehicle', item.id)));
+      right.appendChild(b);
+    } else if (item.kind === 'home') {
+      const on = cit.equipped.home === item.id;
+      const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '내 집 해제' : '내 집으로');
+      b.type = 'button';
+      b.dataset.home = item.id;
+      b.addEventListener('click', () => doCloudEquip('home', on ? null : item.id));
+      right.appendChild(b);
+    }
+    row.appendChild(right);
+    return row;
+  }
+
+  function rerenderPanel() {
+    const c = state.cloud;
+    if (c.panel) renderCityPanel();
+  }
+
+  async function doCloudWork(jobId) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.panelBusy) return;
+    c.panelBusy = true;
+    rerenderPanel();
+    const r = await cloudApi('/api/cloud/work', { job: jobId });
+    c.panelBusy = false;
+    if (!r.ok) {
+      if (r.json && r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+      showToast(r.json.error || '일하지 못했어요.');
+      rerenderPanel();
+      return;
+    }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    c.lastWork = r.json.result;
+    showCloudWorkFx(r.json.result);
+    rerenderPanel();
+  }
+
+  function showCloudWorkFx(result) {
+    const el = els.cloudWorkFx;
+    if (!el || !result) return;
+    el.textContent = '';
+    el.className = `cloud-work-fx luck-${result.luck.id}`;
+    const badge = mkEl('div', 'cloud-work-fx-badge', result.luck.label);
+    const jobline = mkEl('div', 'cloud-work-fx-job', `${result.jobName}${result.luck.id === 'mishap' ? '' : ' · 성공'}`);
+    const amount = mkEl('div', 'cloud-work-fx-amount', `+${Number(result.total).toLocaleString('ko-KR')} 코인`);
+    const detail = mkEl('div', 'cloud-work-fx-detail', `기본 ${result.base} × 층 ${result.floorMult} × 운 ${result.luck.mult}${result.buffMult > 1 ? ` × 버프 ${result.buffMult}` : ''}${result.bonus ? ` + 보너스 ${result.bonus}` : ''}`);
+    const msg = mkEl('div', 'cloud-work-fx-msg', result.luck.message || '');
+    el.appendChild(badge); el.appendChild(jobline); el.appendChild(amount); el.appendChild(detail); el.appendChild(msg);
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    window.clearTimeout(c_workFxTimer);
+    c_workFxTimer = window.setTimeout(() => { el.hidden = true; el.classList.remove('show'); }, result.luck.id === 'fever' || result.luck.id === 'jackpot' ? 3600 : 2600);
+  }
+  let c_workFxTimer = null;
+
+  async function doCloudBuy(itemId) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.panelBusy) return;
+    c.panelBusy = true;
+    const r = await cloudApi('/api/cloud/buy', { itemId });
+    c.panelBusy = false;
+    if (!r.ok) { showToast(r.json.error || '구매하지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    showToast(`${r.json.item.name}${r.json.qty > 1 ? ` ×${r.json.qty}` : ''}을(를) 샀어요! (-${Number(r.json.cost).toLocaleString('ko-KR')}코인)`);
+    rerenderPanel();
+  }
+
+  async function doCloudEquip(type, itemId) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.panelBusy) return;
+    c.panelBusy = true;
+    if (type === 'vehicle' && itemId && c.sitting) standUpFromSeat();
+    const r = await cloudApi('/api/cloud/equip', { type, itemId });
+    c.panelBusy = false;
+    if (!r.ok) { showToast(r.json.error || '장착하지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    const item = cloudItemById(itemId);
+    if (type === 'accessory') {
+      const on = (r.json.equipped.accessories || []).includes(itemId);
+      showToast(on ? `${item ? item.name : '악세서리'}을(를) 착용했어요!` : `${item ? item.name : '악세서리'}을(를) 벗었어요.`);
+    } else if (type === 'vehicle') {
+      if (itemId) showToast(`${item ? item.name : '자동차'}에 탑승했어요! 이동 속도가 빨라져요.`);
+      else showToast('자동차에서 내렸어요.');
+    } else if (type === 'home') {
+      showToast(itemId ? `${item ? item.name : '집'}을(를) 내 집으로 정했어요.` : '내 집을 해제했어요.');
+    }
+    rerenderPanel();
+  }
+
+  async function exitCloudVehicle(opts = {}) {
+    const c = state.cloud;
+    if (!c.vehicle) return;
+    c.panelBusy = true;
+    const r = await cloudApi('/api/cloud/equip', { type: 'vehicle', itemId: null });
+    c.panelBusy = false;
+    if (!r.ok) { if (!opts.silent) showToast(r.json.error || '하차하지 못했어요.'); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    if (!opts.silent) { showToast('자동차에서 내렸어요.'); rerenderPanel(); }
+  }
+
+  async function doCloudUseItem(itemId) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.panelBusy) return;
+    c.panelBusy = true;
+    const r = await cloudApi('/api/cloud/use-item', { itemId });
+    c.panelBusy = false;
+    if (!r.ok) { showToast(r.json.error || '사용하지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    const gain = Number(r.json.energyGained) || 0;
+    showToast(`${r.json.name || '아이템'}을(를) 사용했어요.${gain > 0 ? ` 기운 +${gain}` : ''}`);
+    rerenderPanel();
+  }
+
+  async function doCloudRest() {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    const r = await cloudApi('/api/cloud/use-item', { rest: true });
+    if (!r.ok) { showToast(r.json.error || '쉴 수 없어요.'); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    showToast(`내 집에서 푹 쉬었어요. 기운이 ${r.json.citizen.energy}까지 회복됐어요.`);
+    rerenderPanel();
+  }
+
+  async function doCloudTierUp() {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    const r = await cloudApi('/api/cloud/tier-up', {});
+    if (!r.ok) { showToast(r.json.error || '아직 승급할 수 없어요.'); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    showToast(`${r.json.tier}층으로 승급했어요! ${r.json.tier}층 도시가 열렸어요.`);
+    if (c.panel) rerenderPanel();
   }
 
   // -------------------------------------------------------------------------
@@ -7134,6 +8043,11 @@
   });
   if (els.cloudInviteJoin) els.cloudInviteJoin.addEventListener('click', joinCloudInvite);
   if (els.cloudInviteClose) els.cloudInviteClose.addEventListener('click', hideCloudInvite);
+  // v4.0: 구름 도시 HUD · 패널 wiring
+  if (els.cloudInventoryBtn) els.cloudInventoryBtn.addEventListener('click', (event) => { event.stopPropagation(); openCityPanel('inventory'); });
+  if (els.cloudTierUpBtn) els.cloudTierUpBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudTierUp(); });
+  if (els.cloudLoginBtn) els.cloudLoginBtn.addEventListener('click', (event) => { event.stopPropagation(); needCloudLogin(); });
+  if (els.cloudPanelClose) els.cloudPanelClose.addEventListener('click', (event) => { event.stopPropagation(); closeCityPanel(); });
   if (els.cloudStatus) {
     els.cloudStatus.addEventListener('click', (event) => {
       if (event.target && event.target.id === 'cloud-reconnect-btn' && state.cloud.open) connectCloud();
@@ -7142,7 +8056,7 @@
   if (els.cloudViewport) {
     els.cloudViewport.addEventListener('pointerdown', (event) => {
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status'))) return;
+      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx'))) return;
       if (state.cloud.popoverId) closeCloudPopover();
     }, true);
   }
@@ -7368,10 +8282,43 @@
       lossLog: c.lossLog || [],
       world: c.three ? c.three.debug() : null,
       preview: c.preview ? c.preview.debug() : null,
+      // v4.0: 구름 도시 상태
+      floor: c.floor, tier: c.tier, seated: c.sitting || null, vehicle: c.vehicle || null,
+      accessories: c.accessories || [], panel: c.panel ? c.panel.kind : null, prompt: c.promptKey || '',
+      citizen: c.citizen || null, citizenGuest: Boolean(c.citizenGuest),
+      joined: Boolean(c.joined), myPos: { x: c.myPos.x, y: c.myPos.y },
+      moveSpeed: CLOUD_MOVE_SPEED, vehicleSpeed: CLOUD_VEHICLE_SPEED,
+      spots: (c.three && c.three.spots) || (mod && mod.SPOTS) || null,
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
       viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()
     };
   };
+  // v4.0 검증·스크린샷 보조: 월드 좌표로 순간이동 / 좌석 앉기 / 시설 패널 열기
+  window.__sudabangCloudTeleport = (wx, wy) => {
+    const c = state.cloud;
+    if (!c.open || !c.joined) return false;
+    if (c.sitting) standUpFromSeat();
+    c.myPos.x = wx; c.myPos.y = wy; c.myTarget = null;
+    c.lastSent.x = wx; c.lastSent.y = wy;
+    if (c.three) {
+      c.three.setFocus(wx, wy);
+      for (const p of c.participants.values()) updateCloudParticipantDom(p);
+    }
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-move', x: Math.round(wx), y: Math.round(wy), floor: c.floor })); } catch (_) {}
+    }
+    updateCloudPrompt(true);
+    return true;
+  };
+  window.__sudabangCloudSit = (seatId) => {
+    const c = state.cloud;
+    if (!c.three || typeof c.three.seats !== 'function') return false;
+    const seat = c.three.seats().find((s) => s.id === seatId);
+    if (!seat) return false;
+    sitOnSeat(seat);
+    return true;
+  };
+  window.__sudabangCloudPanel = (kind) => { openCityPanel(kind); return true; };
 
   // Initial state
   setupViewport();

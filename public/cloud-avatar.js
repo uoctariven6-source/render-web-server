@@ -1,0 +1,490 @@
+// 수다방 v4.0 · 구름 도시 사람형 3D 아바타 & 3D 차량
+// - 머리 · 목 · 몸통(옷) · 양팔 · 양다리 · 발 로 비율이 잡힌 귀여운 휴머노이드
+// - 걷기(팔·다리 스윙) / 서기 / 앉기(무릎 굽힘, 의자 높이에 착석) 포즈
+// - 기존 cloud_avatars 7개 옵션(body·theme·eyes·hair·accessory·pedestal·aura)과 100% 호환
+// - 상점 악세서리(모자·비니·선글라스·헤드폰·리본·꽃·왕관·헤일로·날개)를 추가로 장착
+import {
+  THREE, G, mat, glowMat, sph, box, cyl, cone, torus, octa, starShape, makeCanvas, texCache
+} from '/cloud-kit.js';
+
+export const AVATAR_SCALE = 0.58;
+export const AVATAR_RAW_HEIGHT = 112;
+export const AVATAR_HEIGHT = Math.round(AVATAR_RAW_HEIGHT * AVATAR_SCALE); // ≈ 65
+export const AVATAR_HIP_RAW = 46; // 다리 회전축(골반) 높이(원본 단위)
+export const AVATAR_HIP_WORLD = AVATAR_HIP_RAW * AVATAR_SCALE; // ≈ 26.7
+
+const DEFAULT_THEME = { from: '#d9edff', mid: '#8ec5ff', to: '#4f7fe0', deep: '#3554b8', accent: '#3b5bdb' };
+const AVATAR_DEFAULT = { v: 1, body: 'fairy', theme: 'sky', eyes: 'happy', hair: 'none', accessory: 'none', pedestal: 'puff', aura: 'none' };
+
+export function normalizeAvatarCfg(cfg) {
+  if (typeof window !== 'undefined' && window.SUDA && typeof window.SUDA.normalizeCloudAvatar === 'function') {
+    return window.SUDA.normalizeCloudAvatar(cfg);
+  }
+  const out = { ...AVATAR_DEFAULT };
+  if (cfg && typeof cfg === 'object') {
+    for (const k of ['body', 'theme', 'eyes', 'hair', 'accessory', 'pedestal', 'aura']) {
+      if (typeof cfg[k] === 'string' && cfg[k]) out[k] = cfg[k];
+    }
+  }
+  return out;
+}
+
+export function themeOf(id) {
+  const o = (typeof window !== 'undefined' && window.SUDA && window.SUDA.CLOUD_AVATAR_OPTIONS) || null;
+  if (o && Array.isArray(o.theme)) {
+    const t = o.theme.find((x) => x.id === id);
+    if (t) return t;
+  }
+  return DEFAULT_THEME;
+}
+
+function crescentShape(outerR, innerR, shiftX) {
+  const s = new THREE.Shape();
+  s.absarc(0, 0, outerR, -Math.PI / 2, Math.PI / 2, false);
+  s.absarc(shiftX, 0, innerR, Math.PI / 2, -Math.PI / 2, true);
+  s.closePath();
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// buildAvatar(cfg, scale, accessories) → { group, tilt, tick, setPose, dispose, ... }
+// ---------------------------------------------------------------------------
+export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
+  const cfg = normalizeAvatarCfg(cfgIn);
+  const acc = new Set(Array.isArray(accessories) ? accessories : []);
+  if (cfg.accessory && cfg.accessory !== 'none') acc.add(cfg.accessory === 'hat' ? 'cap' : cfg.accessory);
+  const th = themeOf(cfg.theme);
+  const body = cfg.body;
+
+  const group = new THREE.Group(); // yaw + position + 전역 스케일
+  group.scale.setScalar(scale);
+  const tilt = new THREE.Group(); // bob / lean / 앉기 기울기
+  group.add(tilt);
+  const disposables = [];
+
+  const mFrom = mat(th.from, { roughness: 0.62 });
+  const mMid = mat(th.mid, { roughness: 0.58 });
+  const mTo = mat(th.to, { roughness: 0.6 });
+  const mDeep = mat(th.deep, { roughness: 0.7 });
+  const mAccent = mat(th.accent, { roughness: 0.5, emissive: th.accent, emissiveDay: 0.08, emissiveNight: 0.45 });
+  const mWhite = mat('#ffffff', { roughness: 0.55 });
+  const mHi = mat('#ffffff', { roughness: 0.35, emissive: '#ffffff', emissiveDay: 0.18, emissiveNight: 0.35 });
+  const mSoftWhite = mat('#ffffff', { roughness: 0.8, opacity: 0.62 });
+  const mBlush = mat('#ff8fa3', { roughness: 0.7, emissive: '#ff8fa3', emissiveDay: 0.05, emissiveNight: 0.25, opacity: 0.55 });
+  const mFace = mat(cfg.theme === 'midnight' ? '#f3f5ff' : '#2a2f4a', { roughness: 0.35 });
+  const mSkin = mat(cfg.theme === 'midnight' ? '#f1eeff' : '#ffe1cc', { roughness: 0.62 });
+  const mHair = mat(th.deep, { roughness: 0.72 });
+  const mPants = mat('#3d4670', { roughness: 0.8 });
+  const mShoe = mat('#2c3352', { roughness: 0.55 });
+  const mGold = mat('#ffe066', { roughness: 0.35, metalness: 0.25, emissive: '#ffcf4d', emissiveDay: 0.45, emissiveNight: 1.6 });
+  const mStarGlow = mat('#fff2b0', { roughness: 0.3, emissive: '#ffd24d', emissiveDay: 0.6, emissiveNight: 2.2 });
+  const mPed = mat('#ffffff', { roughness: 0.9 });
+  const mPedShade = mat('#c9d8f2', { roughness: 0.95 });
+  const mPedNight = mat('#7f8ad6', { roughness: 0.9 });
+  const mPedNight2 = mat('#3b4380', { roughness: 0.9 });
+  const mGlass = mat('#1d2238', { roughness: 0.25, metalness: 0.15 });
+
+  const extras = { aura: [], orbiters: [], sparkles: [], halo: null };
+
+  // --- Optional cloud pedestal at the feet (hidden while sitting) -----------
+  const ped = new THREE.Group();
+  tilt.add(ped);
+  if (cfg.pedestal === 'puff' || cfg.pedestal === 'rainbow') {
+    if (cfg.pedestal === 'rainbow') {
+      const cols = ['#ff8fa3', '#ffb45e', '#ffe066', '#7fe0b0', '#7fb8ff'];
+      cols.forEach((c, i) => {
+        torus(ped, mat(c, { roughness: 0.6, emissive: c, emissiveDay: 0.1, emissiveNight: 0.7 }), 36 - i * 5, 2.2, 0, 4, -16, { arc: Math.PI, radial: 8, tubular: 26 });
+      });
+    }
+    sph(ped, mPed, 9, -22, 3, 2, 1, 0.72, 1.05);
+    sph(ped, mPed, 11, -7, 2, 4, 1, 0.72, 1.1);
+    sph(ped, mPed, 10, 10, 3, 3, 1, 0.72, 1.08);
+    sph(ped, mPed, 8, 24, 4, 1, 1, 0.75, 1);
+    sph(ped, mPed, 29, 1, 2, 2, 1, 0.3, 0.72);
+    sph(ped, mSoftWhite, 6, -15, 8, 7, 1, 0.7, 0.9);
+  } else if (cfg.pedestal === 'starlight') {
+    sph(ped, mPedNight, 9, -22, 3, 2, 1, 0.72, 1.05);
+    sph(ped, mPedNight, 11, -7, 2, 4, 1, 0.72, 1.1);
+    sph(ped, mPedNight, 10, 10, 3, 3, 1, 0.72, 1.08);
+    sph(ped, mPedNight2, 28, 1, 2, 2, 1, 0.3, 0.72);
+    for (const s of [[-16, 9, 10], [4, 11, 13], [18, 8, 9]]) {
+      const st = octa(ped, mStarGlow, 2.8, s[0], s[1], s[2]);
+      extras.sparkles.push({ mesh: st, baseY: s[1], phase: Math.random() * 6.28, spin: 0.6 });
+    }
+  } else if (cfg.pedestal === 'ring') {
+    torus(ped, mPed, 27, 3.4, 0, 3, 0, { rx: Math.PI / 2, radial: 10, tubular: 30 });
+    torus(ped, mPedShade, 27, 0.8, 0, 3, 0, { rx: Math.PI / 2, radial: 6, tubular: 30 });
+  }
+
+  // --- Aura behind the body --------------------------------------------------
+  const auraGroup = new THREE.Group();
+  tilt.add(auraGroup);
+  let glowSprite = null;
+  if (cfg.aura === 'glow' || cfg.aura === 'sparkles') {
+    const gm = glowMat(th.accent, 0.62).clone();
+    gm.opacity = cfg.aura === 'glow' ? 0.6 : 0.34;
+    glowSprite = new THREE.Sprite(gm);
+    glowSprite.position.set(0, 62, -22);
+    glowSprite.scale.set(cfg.aura === 'glow' ? 130 : 104, cfg.aura === 'glow' ? 130 : 104, 1);
+    auraGroup.add(glowSprite);
+    extras.aura.push(glowSprite);
+  }
+  if (cfg.aura === 'sparkles') {
+    [[-30, 92, 4], [32, 98, 0], [28, 40, 8], [-28, 36, 6], [12, 116, -2]].forEach((p, i) => {
+      const st = octa(auraGroup, i % 2 ? mStarGlow : mWhite, 2.6 + (i % 3) * 0.7, p[0], p[1], p[2]);
+      extras.sparkles.push({ mesh: st, baseY: p[1], phase: i * 1.1, spin: 1.1 + i * 0.17 });
+    });
+  }
+  if (cfg.aura === 'orbit') {
+    const orbRing = torus(auraGroup, mAccent, 38, 1.1, 0, 60, 0, { rx: 0.5, rz: -0.25, radial: 6, tubular: 40 });
+    const moon = sph(auraGroup, mStarGlow, 3.2, 32, 60, 22);
+    extras.orbiters.push({ ring: orbRing, moon });
+  }
+
+  // --- Legs (pivot at hips) ---------------------------------------------------
+  function makeLeg(side) {
+    const leg = new THREE.Group();
+    leg.position.set(side * 7.5, AVATAR_HIP_RAW, 0);
+    // thigh (trousers or tights)
+    box(leg, body === 'fairy' ? mWhite : mPants, 10.5, 21, 11.5, 0, -10.5, 0);
+    const knee = new THREE.Group();
+    knee.position.set(0, -20, 0);
+    leg.add(knee);
+    box(knee, mSkin, 8.5, 17, 9.5, 0, -8.5, 0); // shin (skin)
+    box(knee, mWhite, 9, 4, 10.5, 0, -19, 0); // sock
+    box(knee, mShoe, 11, 6, 17, 0, -22.2, 3.2); // shoe
+    for (const m of leg.children) if (m.isMesh) m.castShadow = true;
+    leg.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return { leg, knee };
+  }
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
+  tilt.add(legL.leg, legR.leg);
+
+  // --- Torso / outfit ---------------------------------------------------------
+  sph(tilt, body === 'fairy' ? mWhite : mPants, 12.5, 0, 48, 0, 1.2, 0.82, 0.98, { cast: true });
+  if (body === 'fairy') {
+    // pastel dress with flared skirt + ribbon trim
+    cone(tilt, mFrom, 21, 20, 0, 51, 0, { cast: true });
+    torus(tilt, mAccent, 20.5, 2, 0, 42.5, 0, { rx: Math.PI / 2, radial: 8, tubular: 28 });
+  }
+  if (body === 'round') {
+    sph(tilt, mMid, 16.5, 0, 64, 0, 1, 1.02, 0.86, { hi: true, cast: true });
+  } else {
+    cyl(tilt, mMid, 14, 11.5, 31, 0, 67.5, 0, { cast: true });
+  }
+  // collar / shirt highlight
+  cyl(tilt, mFrom, 10.5, 13, 5, 0, 81, 0, { cast: true });
+  sph(tilt, mWhite, 5, 0, 74, 10.5, 1, 0.75, 0.35);
+  if (body === 'star') {
+    const sGeo = new THREE.ExtrudeGeometry(starShape(8.5, 4.2, 5), { depth: 2.4, bevelEnabled: false });
+    disposables.push(sGeo);
+    const emblem = new THREE.Mesh(sGeo, mGold);
+    emblem.position.set(0, 68, 12);
+    tilt.add(emblem);
+  } else if (body === 'moon') {
+    const cGeo = new THREE.ExtrudeGeometry(crescentShape(7.5, 6, -2.6), { depth: 2.2, bevelEnabled: false, curveSegments: 16 });
+    disposables.push(cGeo);
+    const emblem = new THREE.Mesh(cGeo, mStarGlow);
+    emblem.position.set(1.5, 68, 12);
+    tilt.add(emblem);
+  } else if (body === 'fairy') {
+    // translucent wings on the back
+    const wingMat = mat(th.from, { roughness: 0.4, emissive: th.from, emissiveDay: 0.15, emissiveNight: 0.55, opacity: 0.86, transparent: true, side: THREE.DoubleSide });
+    sph(tilt, wingMat, 10, -15, 74, -12, 0.42, 1.7, 0.16, { rz: 0.55 });
+    sph(tilt, wingMat, 10, 15, 74, -12, 0.42, 1.7, 0.16, { rz: -0.55 });
+    sph(tilt, wingMat, 7, -13, 58, -11, 0.42, 1.2, 0.16, { rz: 0.95 });
+    sph(tilt, wingMat, 7, 13, 58, -11, 0.42, 1.2, 0.16, { rz: -0.95 });
+  }
+
+  // --- Arms (pivot at shoulders) ----------------------------------------------
+  function makeArm(side) {
+    const arm = new THREE.Group();
+    arm.position.set(side * 17.5, 78, 0);
+    sph(arm, mMid, 6.5, 0, 0, 0, 1, 1, 1, { cast: true }); // shoulder puff
+    box(arm, mMid, 7, 16, 7.5, 0, -10, 0); // sleeve
+    box(arm, mSkin, 6, 12, 6.5, 0, -23, 0); // forearm
+    sph(arm, mSkin, 4.4, 0, -31, 0, 1, 1, 1, { cast: true }); // hand
+    arm.rotation.z = side * 0.14;
+    arm.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return arm;
+  }
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+  tilt.add(armL, armR);
+
+  // --- Neck & Head --------------------------------------------------------------
+  cyl(tilt, mSkin, 4.8, 5.4, 8, 0, 86, 0);
+  const head = new THREE.Group();
+  head.position.set(0, 99, 0);
+  tilt.add(head);
+  sph(head, mSkin, 15.5, 0, 0, 0, 1, 1, 0.98, { hi: true, cast: true });
+
+  // face
+  const eyeY = 1.5, eyeX = [-5.7, 5.7], ez = 14.6;
+  if (cfg.eyes === 'sparkle') {
+    for (const ex of eyeX) {
+      sph(head, mFace, 3.0, ex, eyeY, ez - 0.5, 1, 1.15, 0.7);
+      sph(head, mHi, 1.2, ex - 0.9, eyeY + 1.2, ez + 2.2, 1, 1, 1);
+      sph(head, mHi, 0.6, ex + 1.0, eyeY - 1.0, ez + 2.1, 1, 1, 1);
+    }
+  } else if (cfg.eyes === 'wink') {
+    sph(head, mFace, 2.9, eyeX[0], eyeY, ez - 0.4, 1, 1.15, 0.7);
+    sph(head, mHi, 1.0, eyeX[0] - 0.9, eyeY + 1.1, ez + 2.0, 1, 1, 1);
+    torus(head, mFace, 2.9, 0.85, eyeX[1], eyeY - 1.0, ez - 0.3, { arc: Math.PI, radial: 8, tubular: 16 });
+  } else if (cfg.eyes === 'sleepy') {
+    for (const ex of eyeX) {
+      box(head, mFace, 7.5, 1.1, 1.2, ex, eyeY + 1.3, ez);
+      torus(head, mFace, 2.7, 0.8, ex, eyeY - 0.6, ez - 0.4, { arc: Math.PI, rz: Math.PI, radial: 8, tubular: 14 });
+    }
+  } else if (cfg.eyes === 'surprised') {
+    for (const ex of eyeX) {
+      sph(head, mWhite, 3.5, ex, eyeY, ez - 0.2, 1, 1, 0.6);
+      sph(head, mFace, 1.5, ex, eyeY, ez + 2.0, 1, 1, 0.6);
+    }
+  } else if (cfg.eyes === 'closed') {
+    for (const ex of eyeX) torus(head, mFace, 2.9, 0.85, ex, eyeY + 0.9, ez - 0.4, { arc: Math.PI, rz: Math.PI, radial: 8, tubular: 16 });
+  } else {
+    for (const ex of eyeX) torus(head, mFace, 2.9, 0.9, ex, eyeY - 0.9, ez - 0.4, { arc: Math.PI, radial: 8, tubular: 16 });
+  }
+  if (cfg.eyes === 'surprised') sph(head, mFace, 2.1, 0, -5.5, 15.0, 1, 1.25, 0.6);
+  else if (cfg.eyes === 'sleepy' || cfg.eyes === 'closed') torus(head, mFace, 2.4, 0.8, 0, -4.5, 15.0, { arc: Math.PI, rz: Math.PI, radial: 8, tubular: 12 });
+  else torus(head, mFace, 3.4, 0.85, 0, -4.2, 15.0, { arc: Math.PI, rz: Math.PI, radial: 8, tubular: 16 });
+  sph(head, mBlush, 3.2, -9.2, -4.8, 13.2, 1, 0.72, 0.22);
+  sph(head, mBlush, 3.2, 9.2, -4.8, 13.2, 1, 0.72, 0.22);
+
+  // hair (on head, relative to head centre)
+  if (cfg.hair === 'tuft') {
+    cone(head, mHair, 3.2, 11, 0, 19, 1, { rz: -0.25, cast: true });
+    cone(head, mHair, 2.1, 8, 3.4, 17.5, 0, { rz: 0.55 });
+  } else if (cfg.hair === 'bangs') {
+    const gGeo = new THREE.SphereGeometry(1, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    disposables.push(gGeo);
+    const cap = new THREE.Mesh(gGeo, mHair);
+    cap.position.set(0, 0.6, 0.4);
+    cap.scale.set(16.4, 16.4, 16.4);
+    cap.rotation.x = -0.26;
+    cap.castShadow = true;
+    head.add(cap);
+  } else if (cfg.hair === 'twin') {
+    sph(head, mHair, 6.4, -16.5, -2, -2, 1, 1, 1, { cast: true });
+    sph(head, mHair, 6.4, 16.5, -2, -2, 1, 1, 1, { cast: true });
+    sph(head, mAccent, 2.6, -16.5, 3.6, 0, 1, 1, 1);
+    sph(head, mAccent, 2.6, 16.5, 3.6, 0, 1, 1, 1);
+  } else if (cfg.hair === 'bun') {
+    sph(head, mHair, 6.6, 0, 16.5, -2.5, 1, 1, 1, { cast: true });
+    torus(head, mAccent, 4.2, 1.2, 0, 12.5, -1.5, { rx: Math.PI / 2, radial: 8, tubular: 18 });
+  }
+
+  // --- Accessories (builder + shop items) -------------------------------------
+  if (acc.has('sunglasses')) {
+    box(head, mGlass, 9.6, 6.2, 2, -5.8, eyeY, ez + 2.2);
+    box(head, mGlass, 9.6, 6.2, 2, 5.8, eyeY, ez + 2.2);
+    box(head, mGlass, 3.4, 1.3, 1.6, 0, eyeY + 1.2, ez + 2.2);
+    box(head, mGlass, 1.3, 1.3, 13, -11.2, eyeY + 1, ez - 4.5);
+    box(head, mGlass, 1.3, 1.3, 13, 11.2, eyeY + 1, ez - 4.5);
+  }
+  if (acc.has('headphones')) {
+    torus(head, mAccent, 16.6, 1.7, 0, 1.5, -1, { arc: Math.PI, radial: 8, tubular: 26, cast: true });
+    cyl(head, mAccent, 4.4, 4.4, 5.5, -16.8, 0, 0, { rz: Math.PI / 2, cast: true });
+    cyl(head, mAccent, 4.4, 4.4, 5.5, 16.8, 0, 0, { rz: Math.PI / 2, cast: true });
+    cyl(head, mSoftWhite, 2.1, 2.1, 5.8, -17.2, 0, 0, { rz: Math.PI / 2 });
+    cyl(head, mSoftWhite, 2.1, 2.1, 5.8, 17.2, 0, 0, { rz: Math.PI / 2 });
+  }
+  if (acc.has('ribbon')) {
+    const pink = mat('#ff7d9c', { roughness: 0.55, emissive: '#ff7d9c', emissiveDay: 0.08, emissiveNight: 0.4 });
+    const pinkL = mat('#ffd1dc', { roughness: 0.5 });
+    const rg = new THREE.Group();
+    rg.position.set(11, 11.5, 4);
+    rg.rotation.z = -0.3;
+    head.add(rg);
+    cone(rg, pink, 4.6, 8, -5.5, 0, 0, { rz: Math.PI / 2, low: true, cast: true });
+    cone(rg, pink, 4.6, 8, 5.5, 0, 0, { rz: -Math.PI / 2, low: true, cast: true });
+    sph(rg, pinkL, 2.8, 0, 0, 0.6, 1, 1, 1);
+  }
+  if (acc.has('crown')) {
+    const cy = 11;
+    cyl(head, mGold, 10.2, 8.6, 4, 0, cy, 0, { cast: true });
+    [-0.55, -0.27, 0, 0.27, 0.55].forEach((a, i) => {
+      const x = Math.sin(a) * 9.4;
+      const z = Math.cos(a) * 9.4 - 1;
+      cone(head, mGold, 2.2, i === 2 ? 8 : 6, x, cy + 5 + (i === 2 ? 0.8 : 0), z, { low: true, cast: true });
+    });
+    sph(head, mat('#e5484d', { roughness: 0.3, emissive: '#e5484d', emissiveDay: 0.3, emissiveNight: 1 }), 1.5, 0, cy + 0.6, 8.8, 1, 1, 0.7);
+  }
+  if (acc.has('cap')) {
+    sph(head, mAccent, 16.6, 0, 5.2, 0, 1, 0.62, 1, { cast: true });
+    box(head, mAccent, 20, 1.5, 13, 0, 5.4, 16.5, { rx: 0.08, cast: true });
+    sph(head, mWhite, 3.2, 0, 15.6, 0.5, 1, 1, 1);
+  }
+  if (acc.has('beanie')) {
+    const pinkW = mat('#ff9bb5', { roughness: 0.85 });
+    sph(head, pinkW, 16.8, 0, 5.4, 0, 1, 0.78, 1, { cast: true });
+    torus(head, mat('#ffe3ea', { roughness: 0.85 }), 15.8, 2, 0, 4.6, 0, { rx: Math.PI / 2, radial: 8, tubular: 26, cast: true });
+    sph(head, mWhite, 3.4, 0, 17.6, 0, 1, 1, 1);
+  }
+  if (acc.has('flower')) {
+    const fg = new THREE.Group();
+    fg.position.set(11.5, 5, 10.5);
+    fg.rotation.z = -0.35;
+    fg.rotation.y = 0.35;
+    head.add(fg);
+    const pk = mat('#ff8fa3', { roughness: 0.6, emissive: '#ff8fa3', emissiveDay: 0.08, emissiveNight: 0.45 });
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * Math.PI * 2;
+      sph(fg, pk, 3.0, Math.cos(a) * 4, Math.sin(a) * 4, 0, 1, 1, 0.55);
+    }
+    sph(fg, mGold, 2.4, 0, 0, 0.9, 1, 1, 0.8);
+  }
+  if (acc.has('halo')) {
+    const halo = torus(head, mGold, 10.5, 1.5, 0, 21, 0, { rx: Math.PI / 2, radial: 8, tubular: 26 });
+    extras.halo = halo;
+  }
+  if (acc.has('wings')) {
+    const wingMat = mat('#ffffff', { roughness: 0.42, emissive: th.from, emissiveDay: 0.2, emissiveNight: 0.7, opacity: 0.9, transparent: true, side: THREE.DoubleSide });
+    sph(tilt, wingMat, 12, -17, 70, -13, 0.42, 1.9, 0.16, { rz: 0.5 });
+    sph(tilt, wingMat, 12, 17, 70, -13, 0.42, 1.9, 0.16, { rz: -0.5 });
+    sph(tilt, wingMat, 8, -14, 52, -12, 0.42, 1.25, 0.16, { rz: 0.95 });
+    sph(tilt, wingMat, 8, 14, 52, -12, 0.42, 1.25, 0.16, { rz: -0.95 });
+  }
+
+  let meshCount = 0;
+  group.traverse((o) => { if (o.isMesh) meshCount += 1; });
+
+  // --- Animation ---------------------------------------------------------------
+  const cur = {
+    legL: 0, legR: 0, kneeL: 0, kneeR: 0, armL: 0, armR: 0,
+    tiltX: 0, sit: 0, armOut: 0.14
+  };
+  const state = { group, tilt, cfg, body, accessories: Array.from(acc), phase: Math.random() * Math.PI * 2, meshCount, disposables, extras };
+
+  state.tick = (t, speed = 0, pose = {}) => {
+    const dt = Math.min(0.08, Math.max(0.001, pose.dt == null ? 0.016 : pose.dt));
+    const sitting = Boolean(pose.sitting);
+    const sp = Math.max(0, Math.min(1.25, speed || 0));
+    const k = Math.min(1, dt * 12);
+    // aura / sparkle idle motion
+    for (const s of extras.sparkles) {
+      const m = s.mesh;
+      m.position.y = s.baseY + Math.sin(t * 1.7 + s.phase) * 1.8;
+      m.rotation.y = t * s.spin + s.phase;
+      const sc = 0.85 + 0.25 * Math.sin(t * 3.1 + s.phase);
+      m.scale.setScalar((m.userData.baseR || 3) * sc);
+    }
+    for (const ob of extras.orbiters) {
+      ob.ring.rotation.z = -0.25 + Math.sin(t * 0.9) * 0.18;
+      const a = t * 1.2;
+      ob.moon.position.set(Math.cos(a) * 32, 60 + Math.sin(a * 1.3) * 6, Math.sin(a) * 22);
+    }
+    if (extras.halo) extras.halo.position.y = 21 + Math.sin(t * 2.1) * 1.4;
+    if (glowSprite) {
+      const sc = (cfg.aura === 'glow' ? 130 : 104) * (1 + Math.sin(t * 2.3) * 0.04 + sp * 0.06);
+      glowSprite.scale.set(sc, sc, 1);
+    }
+    ped.visible = !sitting;
+    if (ped.visible) ped.rotation.y = Math.sin(t * 0.7 + state.phase) * 0.04;
+
+    // Targets
+    let tLegL, tLegR, tKneeL, tKneeR, tArmL, tArmR, tTilt;
+    if (sitting) {
+      tLegL = -Math.PI / 2; tLegR = -Math.PI / 2;
+      tKneeL = Math.PI / 2; tKneeR = Math.PI / 2;
+      tArmL = -0.55; tArmR = -0.55;
+      tTilt = 0.05;
+    } else {
+      const stride = Math.sin(t * 9.2 + state.phase) * 0.62 * sp;
+      tLegL = stride; tLegR = -stride;
+      tKneeL = Math.max(0, -stride) * 1.15; tKneeR = Math.max(0, stride) * 1.15;
+      tArmL = -stride * 0.62; tArmR = stride * 0.62;
+      tTilt = sp * 0.07;
+    }
+    cur.legL += (tLegL - cur.legL) * k; cur.legR += (tLegR - cur.legR) * k;
+    cur.kneeL += (tKneeL - cur.kneeL) * k; cur.kneeR += (tKneeR - cur.kneeR) * k;
+    cur.armL += (tArmL - cur.armL) * k; cur.armR += (tArmR - cur.armR) * k;
+    cur.tiltX += (tTilt - cur.tiltX) * k;
+    legL.leg.rotation.x = cur.legL; legR.leg.rotation.x = cur.legR;
+    legL.knee.rotation.x = cur.kneeL; legR.knee.rotation.x = cur.kneeR;
+    armL.rotation.x = cur.armL; armR.rotation.x = cur.armR;
+    armL.rotation.z = -0.14 - (sitting ? 0 : sp * 0.05);
+    armR.rotation.z = 0.14 + (sitting ? 0 : sp * 0.05);
+    tilt.rotation.x = cur.tiltX;
+    tilt.position.y = sitting ? 0 : Math.abs(Math.sin(t * 9.2 + state.phase)) * 3.4 * sp + Math.sin(t * 1.7 + state.phase) * 0.7;
+    tilt.rotation.z = sitting ? 0 : Math.sin(t * 9.2 + state.phase) * 0.025 * sp;
+    head.rotation.x = sitting ? -0.04 : Math.sin(t * 9.2 + state.phase) * 0.03 * sp;
+  };
+
+  state.dispose = () => {
+    for (const g of disposables) { try { g.dispose(); } catch (_) {} }
+  };
+  return state;
+}
+
+// ---------------------------------------------------------------------------
+// 3D vehicles (world units — peer sees you driving)
+// ---------------------------------------------------------------------------
+export const VEHICLE_SPECS = {
+  compact: { len: 118, wid: 58, bodyH: 26, cabinH: 20, cabinLen: 52, color: '#6fb8ff', accent: '#e8f4ff' },
+  sedan: { len: 150, wid: 64, bodyH: 26, cabinH: 22, cabinLen: 70, color: '#8f9bd8', accent: '#dfe6ff' },
+  sports: { len: 160, wid: 70, bodyH: 20, cabinH: 15, cabinLen: 52, color: '#ff6b6b', accent: '#ffe066' },
+  cloud_convertible: { len: 150, wid: 66, bodyH: 26, cabinH: 0, cabinLen: 48, color: '#ffe08a', accent: '#7fd4ff' }
+};
+export const VEHICLE_SEAT_HEIGHT = 20; // 월드 단위 — 운전석에 앉는 높이
+
+export function buildVehicle(id) {
+  const spec = VEHICLE_SPECS[id] || VEHICLE_SPECS.compact;
+  const g = new THREE.Group();
+  const mBody = mat(spec.color, { roughness: 0.35, metalness: 0.18, emissive: spec.color, emissiveDay: 0.05, emissiveNight: 0.25 });
+  const mTrim = mat(spec.accent, { roughness: 0.4, metalness: 0.2 });
+  const mGlass = mat('#1c2a4a', { roughness: 0.18, metalness: 0.3, opacity: 0.82, transparent: true });
+  const mTire = mat('#23283f', { roughness: 0.85 });
+  const mHub = mat('#dfe6ff', { roughness: 0.35, metalness: 0.4 });
+  const baseY = 16;
+  // chassis
+  box(g, mBody, spec.wid, spec.bodyH, spec.len, 0, baseY + spec.bodyH / 2, 0, { cast: true });
+  // hood / trunk rounding
+  sph(g, mBody, spec.wid * 0.46, 0, baseY + spec.bodyH, spec.len * 0.34, 1.0, 0.34, 0.72, { cast: true });
+  sph(g, mBody, spec.wid * 0.46, 0, baseY + spec.bodyH, -spec.len * 0.36, 1.0, 0.34, 0.62, { cast: true });
+  if (spec.cabinH > 0) {
+    const cabZ = -4;
+    box(g, mBody, spec.wid - 12, spec.cabinH, spec.cabinLen, 0, baseY + spec.bodyH + spec.cabinH / 2, cabZ, { cast: true });
+    box(g, mGlass, spec.wid - 8, spec.cabinH - 7, spec.cabinLen + 3, 0, baseY + spec.bodyH + spec.cabinH / 2 + 1, cabZ, {});
+    box(g, mTrim, spec.wid - 12, 3, spec.cabinLen - 6, 0, baseY + spec.bodyH + spec.cabinH + 1, cabZ, {});
+    box(g, mGlass, spec.wid - 14, spec.cabinH - 8, 3, 0, baseY + spec.bodyH + spec.cabinH / 2, cabZ + spec.cabinLen / 2 + 2, { rx: 0.32 });
+  } else {
+    // open-top cloud convertible: seats + windshield + fluffy cloud trail
+    box(g, mTrim, spec.wid - 16, 8, spec.cabinLen, 0, baseY + spec.bodyH + 2, -8, {});
+    box(g, mBody, spec.wid - 26, 12, 16, 0, baseY + spec.bodyH + 6, 2, { cast: true });
+    box(g, mGlass, spec.wid - 16, 16, 3, 0, baseY + spec.bodyH + 8, 26, { rx: 0.28 });
+    for (const px of [-16, 0, 16]) sph(g, mSoftPuff(), 12, px, 16, -spec.len / 2 - 6, 1, 0.7, 1);
+  }
+  // wheels
+  const wheelR = 13;
+  const wxo = spec.wid / 2 - 1;
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const wx = sx * wxo, wz = sz * (spec.len / 2 - 25);
+    cyl(g, mTire, wheelR, wheelR, 8, wx, wheelR, wz, { rz: Math.PI / 2, cast: true });
+    cyl(g, mHub, wheelR * 0.52, wheelR * 0.52, 8.6, wx, wheelR, wz, { rz: Math.PI / 2 });
+  }
+  // lights
+  const lightMat = mat('#fff3b0', { roughness: 0.3, emissive: '#ffe066', emissiveDay: 0.7, emissiveNight: 2.2 });
+  const tailMat = mat('#ff5a66', { roughness: 0.3, emissive: '#ff5a66', emissiveDay: 0.4, emissiveNight: 1.4 });
+  for (const sx of [-1, 1]) {
+    sph(g, lightMat, 4.4, sx * (spec.wid / 2 - 11), baseY + spec.bodyH * 0.62, spec.len / 2 + 1, 1, 0.8, 0.5);
+    sph(g, tailMat, 3.6, sx * (spec.wid / 2 - 11), baseY + spec.bodyH * 0.62, -spec.len / 2 - 1, 1, 0.8, 0.5);
+  }
+  if (id === 'sports') {
+    box(g, mTrim, spec.wid - 8, 3, 12, 0, baseY + spec.bodyH + 20, -spec.len / 2 + 10, { cast: true });
+    box(g, mTrim, 4, 18, 4, -spec.wid / 2 + 12, baseY + spec.bodyH + 10, -spec.len / 2 + 10, {});
+    box(g, mTrim, 4, 18, 4, spec.wid / 2 - 12, baseY + spec.bodyH + 10, -spec.len / 2 + 10, {});
+    box(g, mTrim, spec.wid - 20, 2, 30, 0, baseY + 2, 0, {});
+  }
+  let meshCount = 0;
+  g.traverse((o) => { if (o.isMesh) meshCount += 1; });
+  return { group: g, meshCount, id };
+}
+
+let _puffMat = null;
+function mSoftPuff() {
+  if (!_puffMat) _puffMat = mat('#ffffff', { roughness: 0.9, opacity: 0.85, transparent: true });
+  return _puffMat;
+}

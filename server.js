@@ -29,35 +29,98 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.9.0';
+const APP_VERSION = '4.0.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
-// ── 구름 공간 (Cloud Space) ─────────────────────────────────────────────────
-// A shared floating world (3200×2000 world coordinates). Everyone spawns at a
-// random position on one of the cloud village islands, walks around the plaza
-// and the open places (cafe · sports field · park · restaurant), whispers to
-// themselves (혼잣말) and talks to people near them. Positions/bubbles are
-// synced over the existing WebSocket.
-const CLOUD_WORLD = { width: 3200, height: 2000 };
-const CLOUD_SPAWN_MARGIN = { x: 150, y: 170 };
-// v3.9: 확장 구름 마을 섬 위에서 랜덤 스폰 (클라이언트 public/cloud-3d.js 의 ISLANDS·PLACES 와 맞춤)
-//   각 반경(minR~r)은 분수대·카운터·테이블·정자 같은 구조물을 피한 안전한 빈 바닥 구간입니다.
-const CLOUD_SPAWN_ZONES = [
-  { x: 1600, y: 1000, minR: 115, r: 250, weight: 3 }, // 중앙 구름 광장 (분수대 바깥 링)
-  { x: 620, y: 480, minR: 198, r: 240, weight: 2 },   // 구름 카페 (데크 바깥 잔디 링)
-  { x: 2350, y: 470, minR: 110, r: 150, weight: 2 },  // 구름 운동장 (축구공 바깥, 트랙/잔디)
-  { x: 620, y: 1520, minR: 190, r: 262, weight: 2 },  // 구름 공원 (연못·정자 바깥 산책로 링)
-  { x: 2350, y: 1530, minR: 232, r: 258, weight: 2 }, // 구름 식당 (홀 바깥 잔디 링)
-  { x: 1600, y: 300, minR: 70, r: 165, weight: 1 },   // 전망대 풍차 섬 (타워 바깥)
-  { x: 1600, y: 1710, minR: 95, r: 160, weight: 1 },  // 우체국 섬 (오두막 바깥)
-  { x: 2950, y: 1000, minR: 90, r: 145, weight: 1 }   // 별빛 집 섬
-];
-const CLOUD_HEARING_RADIUS = 780; // world units — client fades bubbles past this (v3.9: 2배 월드에 맞춰 확대)
-const CLOUD_SPAWN_MIN_DISTANCE = 240; // world units — keep spawns apart in the 2× world
+// ── 구름 도시 (Cloud City v4.0) ──────────────────────────────────────────────
+// A huge 5-floor floating city (6000×3800 world coordinates). Everyone starts
+// on floor 1 (tier 1) and works their way up: earning coins at jobs (with a
+// luck roll), buying food / mart goods / accessories / vehicles / homes and
+// moving freely between every floor they have unlocked (1 <= floor <= tier).
+// Cities are rendered per floor and WebSocket broadcasts are scoped to the
+// sender's floor so hundreds of citizens never clutter each other's view.
+const CLOUD_WORLD = { width: 6000, height: 3800 };
+const CLOUD_CITY_CENTER = { x: 3000, y: 1900 };
+const CLOUD_CITY_FLOORS = 5;
+const CLOUD_SPAWN_MARGIN = { x: 120, y: 120 };
+// Central plaza ring (fountain ring) on every floor — where citizens arrive.
+const CLOUD_SPAWN_RING = { minR: 150, maxR: 380 };
+const CLOUD_HEARING_RADIUS = 780; // world units — client fades bubbles past this
+const CLOUD_SPAWN_MIN_DISTANCE = 70;
 const MAX_CLOUD_TEXT_LENGTH = 200;
-const MAX_CLOUD_BUBBLE_LOG = 40;
+const MAX_CLOUD_BUBBLE_LOG = 60;
 const CLOUD_BUBBLE_TTL_MS = 10 * 60 * 1000;
+const CLOUD_ENERGY_MAX = 100;
+const CLOUD_WORK_COOLDOWN_MS = 800;
+const CLOUD_REST_COOLDOWN_MS = 30000;
+const CLOUD_GUEST_COOLDOWN_KEY = '__guest__';
+// Total earned (누적 수익) needed to reach each tier — index = target tier.
+const CLOUD_TIER_THRESHOLDS = [0, 0, 1000, 4000, 12000, 30000];
+const CLOUD_TIER_LABELS = ['', '1층 새내기', '2층 주민', '3층 시민', '4층 명사', '5층 귀족'];
+const CLOUD_FLOORS = [
+  { floor: 1, name: '1층 · 구름 광장', theme: 'day', payMult: 1.0 },
+  { floor: 2, name: '2층 · 민트 가든', theme: 'mint', payMult: 1.6 },
+  { floor: 3, name: '3층 · 노을 타운', theme: 'sunset', payMult: 2.4 },
+  { floor: 4, name: '4층 · 로즈 힐', theme: 'rose', payMult: 3.4 },
+  { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.8 }
+];
+const CLOUD_LUCK_TIERS = [
+  { id: 'mishap', label: '아차, 실수!', max: 0.08, mult: 0.65, bonus: 0, message: '일이 살짝 꼬였어요. 그래도 내일은 잘될 거예요.' },
+  { id: 'normal', label: '평범한 하루', max: 0.38, mult: 1.0, bonus: 0, message: '무난하게 일을 마쳤어요.' },
+  { id: 'good', label: '기분 좋은 성과', max: 0.68, mult: 1.25, bonus: 10, message: '능률이 좋았어요! 보너스를 받았어요.' },
+  { id: 'great', label: '대성공!', max: 0.88, mult: 1.6, bonus: 30, message: '대성공! 팀이 박수를 보내요.' },
+  { id: 'jackpot', label: '잭팟!', max: 0.97, mult: 2.5, bonus: 120, message: '잭팟! 뜻밖의 큰 보너스가 터졌어요!' },
+  { id: 'fever', label: '피버 타임!!', max: 1.0, mult: 3.5, bonus: 300, message: '피버 타임!! 오늘 운이 하늘을 뚫었어요!' }
+];
+// Authoritative item catalog. kind: food | cafe | mart | accessory | vehicle | home
+const CLOUD_ITEMS = {
+  cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 120, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 일 2번 보상 1.1배' },
+  cloud_burger: { id: 'cloud_burger', name: '구름 버거', kind: 'food', shop: 'restaurant', price: 200, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 일 2번 보상 1.15배' },
+  pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 320, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 일 3번 보상 1.25배' },
+  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 600, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 일 3번 보상 1.4배' },
+  americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 80, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 일 1번 보상 1.1배' },
+  latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 120, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 일 2번 보상 1.15배' },
+  cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 150, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 일 2번 보상 1.1배' },
+  dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 280, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 일 2번 보상 1.3배' },
+  energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 100, energy: 40, desc: '기운 +40' },
+  snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 60, energy: 15, desc: '기운 +15' },
+  picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 250, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 일 2번 보상 1.2배' },
+  lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 400, charm: 0.3, charmUses: 4, desc: '다음 일 4번 운 판정에 행운 보정 +0.3' },
+  cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 500, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
+  cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 300, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
+  beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 350, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
+  sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 450, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
+  headphones: { id: 'headphones', name: '구름 헤드폰', kind: 'accessory', shop: 'accessory', price: 550, slot: 'head', desc: '음악이 들릴 것 같은 헤드폰' },
+  ribbon: { id: 'ribbon', name: '리본 머리핀', kind: 'accessory', shop: 'accessory', price: 400, slot: 'head', desc: '사랑스러운 리본 장식' },
+  flower: { id: 'flower', name: '들꽃 머리장식', kind: 'accessory', shop: 'accessory', price: 380, slot: 'head', desc: '머리 옆에 피는 작은 꽃' },
+  crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 1500, slot: 'head', desc: '당당한 황금 왕관' },
+  halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 1800, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
+  wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 2500, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
+  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 1200, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
+  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 3000, speed: 440, desc: '편안한 승차감의 세단' },
+  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 8000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
+  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 15000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
+  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 800, desc: '아늑한 첫 보금자리' },
+  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 2500, desc: '정겨운 연립주택' },
+  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 6000, minTier: 2, desc: '테라스가 있는 빌라' },
+  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 12000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
+  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 30000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' }
+};
+const CLOUD_JOBS = {
+  office: { id: 'office', name: '구름 오피스', floor: 1, base: 45, energy: 8, desc: '서류 정리와 회의' },
+  logistics: { id: 'logistics', name: '물류센터', floor: 1, base: 55, energy: 12, desc: '소포 분류와 배송' },
+  finance: { id: 'finance', name: '클라우드 금융', floor: 2, base: 95, energy: 12, desc: '계좌와 투자 상담' },
+  boutique: { id: 'boutique', name: '부티크 매니저', floor: 2, base: 110, energy: 14, desc: '고급 상품 진열과 응대' },
+  tech: { id: 'tech', name: '테크 랩', floor: 3, base: 170, energy: 14, desc: '신제품을 개발하는 연구원' },
+  design: { id: 'design', name: '디자인 스튜디오', floor: 3, base: 190, energy: 16, desc: '도시의 간판을 디자인' },
+  gallery: { id: 'gallery', name: '아트 갤러리', floor: 4, base: 280, energy: 16, desc: '작품을 소개하는 큐레이터' },
+  law: { id: 'law', name: '하늘 법무법인', floor: 4, base: 320, energy: 18, desc: '구름 도시의 법률 자문' },
+  council: { id: 'council', name: '하늘 의회', floor: 5, base: 460, energy: 18, desc: '도시 정책을 의결하는 의원' },
+  venture: { id: 'venture', name: '벤처 캐피탈', floor: 5, base: 540, energy: 22, desc: '미래 유망 기업에 투자' }
+};
+const CLOUD_WORK_BUFF_MAX_USES = 10;
+const CLOUD_CHARM_MAX_USES = 12;
 const CLOUD_AVATAR_SPEC = {
   body: ['fairy', 'round', 'star', 'moon'],
   theme: ['sky', 'peach', 'mint', 'lilac', 'sunset', 'ocean', 'rose', 'midnight'],
@@ -520,6 +583,17 @@ const SCHEMA_SQL = [
   `CREATE TABLE IF NOT EXISTS cloud_avatars (
     username TEXT PRIMARY KEY REFERENCES accounts(username) ON DELETE CASCADE,
     avatar JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS cloud_citizens (
+    account_id TEXT PRIMARY KEY,
+    coins INTEGER NOT NULL DEFAULT 0,
+    total_earned INTEGER NOT NULL DEFAULT 0,
+    tier INTEGER NOT NULL DEFAULT 1,
+    current_floor INTEGER NOT NULL DEFAULT 1,
+    energy INTEGER NOT NULL DEFAULT 100,
+    owned_items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    equipped_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE TABLE IF NOT EXISTS friends (
@@ -1046,12 +1120,25 @@ function cloudParticipantOf(client) {
     cloudAvatar: client.cloudAvatar || null,
     x: Number(client.cloudX) || 0,
     y: Number(client.cloudY) || 0,
+    floor: client.cloudFloor || 1,
+    tier: client.cloudTier || 1,
+    sitting: client.cloudSitting || null,
+    vehicle: client.cloudVehicle || null,
+    accessories: Array.isArray(client.cloudAccessories) ? client.cloudAccessories : [],
     joinedAt: client.cloudJoinedAt || null
   };
 }
 
-function cloudParticipantsList() {
-  return Array.from(cloudClients, cloudParticipantOf);
+function cloudParticipantsList(floor = null) {
+  const all = Array.from(cloudClients, cloudParticipantOf);
+  if (floor == null) return all;
+  return all.filter((p) => p.floor === floor);
+}
+
+function cloudFloorCount(floor) {
+  let n = 0;
+  for (const c of cloudClients) if ((c.cloudFloor || 1) === floor) n += 1;
+  return n;
 }
 
 function cloudClientIds() {
@@ -1065,14 +1152,19 @@ function pruneCloudBubbles() {
   }
 }
 
-function cloudBroadcast(payload, { except = null } = {}) {
+function cloudBroadcast(payload, { except = null, floor = null } = {}) {
   const data = JSON.stringify(payload);
   for (const client of cloudClients) {
     if (client === except) continue;
+    if (floor != null && (client.cloudFloor || 1) !== floor) continue;
     if (client.ws.readyState === client.ws.OPEN) {
       try { client.ws.send(data); } catch (_) { /* ignore broken socket */ }
     }
   }
+}
+
+function cloudBroadcastFloor(floor, payload, opts = {}) {
+  cloudBroadcast(payload, { ...opts, floor });
 }
 
 // Deliver a payload to every open socket belonging to a user id (acct:<name> or
@@ -1122,6 +1214,221 @@ async function saveCloudAvatarFor(username, avatar) {
   }
   memoryCloudAvatars.set(username, avatar);
 }
+
+// ---------------------------------------------------------------------------
+// Cloud City economy (v4.0) — citizens, jobs with luck, shop, tiers & floors
+// ---------------------------------------------------------------------------
+const memoryCitizens = new Map(); // username -> citizen (memory mode)
+const cloudWorkCooldowns = new Map(); // username -> last work timestamp
+const cloudRestCooldowns = new Map(); // username -> last rest timestamp
+
+function citizenAccountId(username) {
+  return `acct:${username}`;
+}
+
+function defaultEquipped() {
+  return { accessories: [], vehicle: null, home: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
+}
+
+function defaultCitizen() {
+  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, owned: [], equipped: defaultEquipped() };
+}
+
+function normalizeEquipped(raw) {
+  const out = defaultEquipped();
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (Array.isArray(raw.accessories)) {
+      out.accessories = raw.accessories.filter((id) => typeof id === 'string' && CLOUD_ITEMS[id] && CLOUD_ITEMS[id].kind === 'accessory').slice(0, 4);
+    }
+    if (typeof raw.vehicle === 'string' && CLOUD_ITEMS[raw.vehicle] && CLOUD_ITEMS[raw.vehicle].kind === 'vehicle') out.vehicle = raw.vehicle;
+    if (typeof raw.home === 'string' && CLOUD_ITEMS[raw.home] && CLOUD_ITEMS[raw.home].kind === 'home') out.home = raw.home;
+    const b = raw.buffs && typeof raw.buffs === 'object' ? raw.buffs : {};
+    out.buffs = {
+      workMult: Math.max(1, Math.min(2, Number(b.workMult) || 1)),
+      workUses: Math.max(0, Math.min(CLOUD_WORK_BUFF_MAX_USES, Math.floor(Number(b.workUses) || 0))),
+      charm: Math.max(0, Math.min(1, Number(b.charm) || 0)),
+      charmUses: Math.max(0, Math.min(CLOUD_CHARM_MAX_USES, Math.floor(Number(b.charmUses) || 0)))
+    };
+  }
+  return out;
+}
+
+function normalizeOwned(raw) {
+  const list = [];
+  if (!Array.isArray(raw)) return list;
+  for (const entry of raw) {
+    if (!entry) continue;
+    const id = typeof entry === 'string' ? entry : entry.id;
+    if (typeof id !== 'string' || !CLOUD_ITEMS[id]) continue;
+    const item = CLOUD_ITEMS[id];
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home') {
+      if (!list.some((e) => e.id === id)) list.push({ id, qty: 1 });
+    } else {
+      const qty = Math.max(1, Math.min(9999, Math.floor(Number(entry.qty) || 1)));
+      const existing = list.find((e) => e.id === id);
+      if (existing) existing.qty = Math.min(9999, existing.qty + qty);
+      else list.push({ id, qty });
+    }
+  }
+  return list;
+}
+
+function clampCitizen(c) {
+  c.coins = Math.max(0, Math.floor(Number(c.coins) || 0));
+  c.totalEarned = Math.max(0, Math.floor(Number(c.totalEarned) || 0));
+  c.tier = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(c.tier) || 1)));
+  c.currentFloor = Math.max(1, Math.min(c.tier, Math.floor(Number(c.currentFloor) || 1)));
+  c.energy = Math.max(0, Math.min(CLOUD_ENERGY_MAX, Math.floor(Number(c.energy) || 0)));
+  return c;
+}
+
+function citizenFromRow(row) {
+  return clampCitizen({
+    coins: Number(row.coins) || 0,
+    totalEarned: Number(row.total_earned) || 0,
+    tier: Number(row.tier) || 1,
+    currentFloor: Number(row.current_floor) || 1,
+    energy: Number(row.energy) || 0,
+    owned: normalizeOwned(row.owned_items_json),
+    equipped: normalizeEquipped(row.equipped_json)
+  });
+}
+
+function cloneCitizen(c) {
+  return JSON.parse(JSON.stringify(c));
+}
+
+async function loadCitizenFor(username) {
+  if (!username) return defaultCitizen();
+  if (db.pool) {
+    const res = await dbQuery(
+      'SELECT coins, total_earned, tier, current_floor, energy, owned_items_json, equipped_json FROM cloud_citizens WHERE account_id = $1',
+      [citizenAccountId(username)]
+    );
+    if (!res.rows[0]) return defaultCitizen();
+    return citizenFromRow(res.rows[0]);
+  }
+  const stored = memoryCitizens.get(username);
+  return stored ? cloneCitizen(stored) : defaultCitizen();
+}
+
+async function saveCitizenFor(username, citizen) {
+  if (!username) return;
+  const c = clampCitizen(citizen);
+  if (db.pool) {
+    await dbQuery(
+      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, owned_items_json, equipped_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NOW())
+       ON CONFLICT (account_id) DO UPDATE SET
+         coins = EXCLUDED.coins, total_earned = EXCLUDED.total_earned, tier = EXCLUDED.tier,
+         current_floor = EXCLUDED.current_floor, energy = EXCLUDED.energy,
+         owned_items_json = EXCLUDED.owned_items_json, equipped_json = EXCLUDED.equipped_json, updated_at = NOW()`,
+      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, JSON.stringify(c.owned), JSON.stringify(c.equipped)]
+    );
+    return;
+  }
+  memoryCitizens.set(username, cloneCitizen(c));
+}
+
+function nextTierThreshold(tier) {
+  if (tier >= CLOUD_CITY_FLOORS) return null;
+  return CLOUD_TIER_THRESHOLDS[tier + 1];
+}
+
+function publicCitizen(c, username) {
+  const next = nextTierThreshold(c.tier);
+  const floorInfo = CLOUD_FLOORS.find((f) => f.floor === c.currentFloor) || CLOUD_FLOORS[0];
+  return {
+    accountId: username ? citizenAccountId(username) : null,
+    coins: c.coins,
+    totalEarned: c.totalEarned,
+    tier: c.tier,
+    tierLabel: CLOUD_TIER_LABELS[c.tier] || CLOUD_TIER_LABELS[1],
+    maxTier: CLOUD_CITY_FLOORS,
+    currentFloor: c.currentFloor,
+    floorName: floorInfo.name,
+    floorPayMult: floorInfo.payMult,
+    energy: c.energy,
+    maxEnergy: CLOUD_ENERGY_MAX,
+    owned: c.owned,
+    equipped: c.equipped,
+    nextTierAt: next,
+    canTierUp: next != null && c.totalEarned >= next,
+    canAfford: {},
+    unlockedFloors: Array.from({ length: c.tier }, (_, i) => i + 1),
+    thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function ownedQty(c, itemId) {
+  const entry = c.owned.find((e) => e.id === itemId);
+  return entry ? entry.qty : 0;
+}
+
+function addOwned(c, itemId, qty = 1) {
+  const item = CLOUD_ITEMS[itemId];
+  if (!item) return;
+  const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
+  const existing = c.owned.find((e) => e.id === itemId);
+  if (existing) existing.qty = unique ? 1 : Math.min(9999, existing.qty + qty);
+  else c.owned.push({ id: itemId, qty: unique ? 1 : Math.min(9999, qty) });
+}
+
+function removeOwnedOne(c, itemId) {
+  const idx = c.owned.findIndex((e) => e.id === itemId);
+  if (idx < 0) return false;
+  c.owned[idx].qty -= 1;
+  if (c.owned[idx].qty <= 0) c.owned.splice(idx, 1);
+  return true;
+}
+
+function floorConfigOf(floor) {
+  return CLOUD_FLOORS.find((f) => f.floor === floor) || CLOUD_FLOORS[0];
+}
+
+function rollCloudLuck(charm) {
+  let r = Math.random();
+  if (charm > 0) r = Math.min(0.9999, r + charm * 0.5);
+  let pick = CLOUD_LUCK_TIERS[CLOUD_LUCK_TIERS.length - 1];
+  for (const t of CLOUD_LUCK_TIERS) {
+    if (r < t.max) { pick = t; break; }
+  }
+  return pick;
+}
+
+function cloudCatalog() {
+  return {
+    world: CLOUD_WORLD,
+    center: CLOUD_CITY_CENTER,
+    maxFloor: CLOUD_CITY_FLOORS,
+    floors: CLOUD_FLOORS.map((f) => ({ ...f, unlockAt: CLOUD_TIER_THRESHOLDS[f.floor] })),
+    thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
+    tierLabels: CLOUD_TIER_LABELS.slice(1),
+    energyMax: CLOUD_ENERGY_MAX,
+    luck: CLOUD_LUCK_TIERS,
+    jobs: Object.values(CLOUD_JOBS),
+    items: Object.values(CLOUD_ITEMS)
+  };
+}
+
+// Apply a citizen's equipped state to every live cloud socket of that account
+// and tell the people standing on the same floor.
+function applyCitizenToLiveClients(username, citizen) {
+  if (!username || !citizen) return;
+  const id = citizenAccountId(username);
+  for (const client of cloudClients) {
+    if (client.id !== id) continue;
+    client.cloudAccessories = citizen.equipped.accessories.slice();
+    client.cloudVehicle = citizen.equipped.vehicle;
+    if (client.cloudFloor !== citizen.currentFloor) {
+      moveClientToFloor(client, citizen.currentFloor, { announce: true, silentSelf: false });
+      continue;
+    }
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-equip', id, accessories: client.cloudAccessories, vehicle: client.cloudVehicle }, {});
+  }
+}
+
 
 function friendRowToFriend(row) {
   return {
@@ -2677,11 +2984,285 @@ app.get('/api/cloud/info', (req, res) => {
   res.json({
     ok: true,
     world: CLOUD_WORLD,
+    center: CLOUD_CITY_CENTER,
+    maxFloor: CLOUD_CITY_FLOORS,
+    floors: CLOUD_FLOORS,
     hearingRadius: CLOUD_HEARING_RADIUS,
     count: cloudClients.size,
     participants: cloudParticipantsList(),
     bubbles: cloudBubbles.slice(-MAX_CLOUD_BUBBLE_LOG)
   });
+});
+
+app.get('/api/cloud/catalog', (req, res) => {
+  res.json({ ok: true, catalog: cloudCatalog() });
+});
+
+// v4.0 · 구름 도시 경제 API — citizens, work(luck), buy, equip, use-item, tier-up, floor
+async function requireCloudAccount(req, res) {
+  const session = await resolveRequestSession(req, res);
+  const account = session ? session.account : null;
+  if (!account) {
+    res.status(401).json({ ok: false, code: 'login_required', error: '로그인하면 구름 도시 경제 활동을 할 수 있어요.' });
+    return null;
+  }
+  if (account.is_banned) {
+    res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    return null;
+  }
+  return account;
+}
+
+app.get('/api/cloud/citizen', async (req, res, next) => {
+  try {
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    if (!account) {
+      return res.json({ ok: true, guest: true, citizen: { ...publicCitizen(defaultCitizen(), null), accountId: null, guest: true } });
+    }
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const citizen = await loadCitizenFor(account.username);
+    res.json({ ok: true, guest: false, citizen: publicCitizen(citizen, account.username) });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'citizen load', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/work', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const job = typeof body.job === 'string' ? CLOUD_JOBS[body.job] : null;
+    if (!job) return res.status(404).json({ ok: false, code: 'unknown_job', error: '그런 일터는 없어요.' });
+    const now = Date.now();
+    const last = cloudWorkCooldowns.get(account.username) || 0;
+    if (now - last < CLOUD_WORK_COOLDOWN_MS) {
+      return res.status(429).json({ ok: false, code: 'work_cooldown', retryAfterMs: CLOUD_WORK_COOLDOWN_MS - (now - last), error: '숨을 살짝 고르고 다시 시작해요.' });
+    }
+    const citizen = await loadCitizenFor(account.username);
+    if (citizen.currentFloor !== job.floor) {
+      return res.status(400).json({ ok: false, code: 'job_wrong_floor', error: `${job.name}은(는) ${job.floor}층에 있어요. ${job.floor}층으로 이동해 주세요.`, requiredFloor: job.floor });
+    }
+    if (citizen.energy < job.energy) {
+      return res.status(400).json({ ok: false, code: 'insufficient_energy', error: `기운이 부족해요. (필요 ${job.energy}, 지금 ${citizen.energy}) 음식을 먹거나 집에서 쉬어요.`, energy: citizen.energy, required: job.energy });
+    }
+    const floorInfo = floorConfigOf(citizen.currentFloor);
+    const buffs = citizen.equipped.buffs;
+    const charmActive = buffs.charmUses > 0 && buffs.charm > 0;
+    const luck = rollCloudLuck(charmActive ? buffs.charm : 0);
+    if (charmActive) {
+      buffs.charmUses = Math.max(0, buffs.charmUses - 1);
+      if (buffs.charmUses === 0) buffs.charm = 0;
+    }
+    const buffActive = buffs.workUses > 0 && buffs.workMult > 1;
+    const buffMult = buffActive ? buffs.workMult : 1;
+    if (buffActive) {
+      buffs.workUses = Math.max(0, buffs.workUses - 1);
+      if (buffs.workUses === 0) buffs.workMult = 1;
+    }
+    const base = job.base;
+    const amount = Math.round(base * floorInfo.payMult * luck.mult * buffMult);
+    const bonus = Math.round(luck.bonus * floorInfo.payMult);
+    const total = amount + bonus;
+    citizen.coins += total;
+    citizen.totalEarned += total;
+    citizen.energy = Math.max(0, citizen.energy - job.energy);
+    await saveCitizenFor(account.username, citizen);
+    cloudWorkCooldowns.set(account.username, now);
+    res.json({
+      ok: true,
+      result: {
+        job: job.id, jobName: job.name, floor: citizen.currentFloor, floorMult: floorInfo.payMult,
+        base, luck: { id: luck.id, label: luck.label, mult: luck.mult, bonus: luck.bonus, message: luck.message },
+        buffMult, buffUsed: buffActive, charmUsed: charmActive,
+        amount, bonus, total, energyCost: job.energy
+      },
+      citizen: publicCitizen(citizen, account.username)
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud work', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/buy', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
+    if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 상품은 없어요.' });
+    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
+    const qty = unique ? 1 : Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)));
+    const citizen = await loadCitizenFor(account.username);
+    if (item.minTier && citizen.tier < item.minTier) {
+      return res.status(403).json({ ok: false, code: 'tier_locked', error: `${item.name}은(는) ${item.minTier}층 계급부터 살 수 있어요.`, requiredTier: item.minTier });
+    }
+    if (unique && ownedQty(citizen, item.id) > 0) {
+      return res.status(409).json({ ok: false, code: 'already_owned', error: '이미 가지고 있는 상품이에요.' });
+    }
+    const cost = item.price * qty;
+    if (citizen.coins < cost) {
+      return res.status(400).json({ ok: false, code: 'insufficient_coins', error: `코인이 부족해요. (필요 ${cost}, 보유 ${citizen.coins})`, coins: citizen.coins, cost });
+    }
+    citizen.coins -= cost;
+    addOwned(citizen, item.id, qty);
+    await saveCitizenFor(account.username, citizen);
+    res.json({ ok: true, item: { ...item }, qty, cost, citizen: publicCitizen(citizen, account.username) });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud buy', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/equip', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const type = body.type === 'accessory' || body.type === 'vehicle' || body.type === 'home' ? body.type : null;
+    if (!type) return res.status(400).json({ ok: false, code: 'invalid_equip_type', error: '장착 종류가 올바르지 않아요.' });
+    const itemId = body.itemId == null || body.itemId === '' ? null : String(body.itemId);
+    const citizen = await loadCitizenFor(account.username);
+    if (type === 'accessory') {
+      if (itemId === null) {
+        citizen.equipped.accessories = [];
+      } else {
+        const item = CLOUD_ITEMS[itemId];
+        if (!item || item.kind !== 'accessory') return res.status(400).json({ ok: false, code: 'invalid_item', error: '악세서리가 아니에요.' });
+        if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 가지고 있지 않은 악세서리예요.' });
+        const list = citizen.equipped.accessories;
+        const idx = list.indexOf(itemId);
+        if (idx >= 0) list.splice(idx, 1);
+        else {
+          if (list.length >= 4) return res.status(400).json({ ok: false, code: 'accessory_limit', error: '악세서리는 한 번에 4개까지 착용할 수 있어요.' });
+          list.push(itemId);
+        }
+      }
+    } else if (type === 'vehicle') {
+      if (itemId !== null) {
+        const item = CLOUD_ITEMS[itemId];
+        if (!item || item.kind !== 'vehicle') return res.status(400).json({ ok: false, code: 'invalid_item', error: '자동차가 아니에요.' });
+        if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 자동차예요.' });
+      }
+      citizen.equipped.vehicle = itemId;
+    } else {
+      if (itemId !== null) {
+        const item = CLOUD_ITEMS[itemId];
+        if (!item || item.kind !== 'home') return res.status(400).json({ ok: false, code: 'invalid_item', error: '집이 아니에요.' });
+        if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 집이에요.' });
+      }
+      citizen.equipped.home = itemId;
+    }
+    await saveCitizenFor(account.username, citizen);
+    applyCitizenToLiveClients(account.username, citizen);
+    res.json({ ok: true, type, itemId, equipped: citizen.equipped, citizen: publicCitizen(citizen, account.username) });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud equip', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/use-item', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const citizen = await loadCitizenFor(account.username);
+    if (body.rest === true) {
+      if (!citizen.equipped.home) return res.status(400).json({ ok: false, code: 'no_home', error: '먼저 내 집을 마련해야 쉴 수 있어요.' });
+      const now = Date.now();
+      const last = cloudRestCooldowns.get(account.username) || 0;
+      if (now - last < CLOUD_REST_COOLDOWN_MS) {
+        return res.status(429).json({ ok: false, code: 'rest_cooldown', retryAfterMs: CLOUD_REST_COOLDOWN_MS - (now - last), error: '조금만 더 휴식한 뒤 다시 쉬어요.' });
+      }
+      const before = citizen.energy;
+      citizen.energy = CLOUD_ENERGY_MAX;
+      await saveCitizenFor(account.username, citizen);
+      cloudRestCooldowns.set(account.username, now);
+      return res.json({ ok: true, rested: true, home: citizen.equipped.home, energyGained: citizen.energy - before, citizen: publicCitizen(citizen, account.username) });
+    }
+    const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
+    if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 아이템은 없어요.' });
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home') {
+      return res.status(400).json({ ok: false, code: 'not_usable', error: '이 아이템은 사용하는 대신 장착할 수 있어요.' });
+    }
+    if (ownedQty(citizen, item.id) <= 0) return res.status(400).json({ ok: false, code: 'not_owned', error: '가지고 있지 않은 아이템이에요.' });
+    const before = citizen.energy;
+    if (item.energy) citizen.energy = Math.min(CLOUD_ENERGY_MAX, citizen.energy + item.energy);
+    const buffs = citizen.equipped.buffs;
+    if (item.workMult && item.workUses) {
+      buffs.workMult = Math.max(buffs.workMult || 1, item.workMult);
+      buffs.workUses = Math.min(CLOUD_WORK_BUFF_MAX_USES, (buffs.workUses || 0) + item.workUses);
+    }
+    if (item.charm && item.charmUses) {
+      buffs.charm = Math.max(buffs.charm || 0, item.charm);
+      buffs.charmUses = Math.min(CLOUD_CHARM_MAX_USES, (buffs.charmUses || 0) + item.charmUses);
+    }
+    removeOwnedOne(citizen, item.id);
+    await saveCitizenFor(account.username, citizen);
+    res.json({ ok: true, used: item.id, name: item.name, energyGained: citizen.energy - before, citizen: publicCitizen(citizen, account.username) });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud use-item', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/tier-up', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const citizen = await loadCitizenFor(account.username);
+    if (citizen.tier >= CLOUD_CITY_FLOORS) {
+      return res.status(400).json({ ok: false, code: 'max_tier', error: '이미 최고 계급(5층)이에요.' });
+    }
+    const need = CLOUD_TIER_THRESHOLDS[citizen.tier + 1];
+    if (citizen.totalEarned < need) {
+      return res.status(400).json({ ok: false, code: 'not_enough_earned', error: `${citizen.tier + 1}층으로 승급하려면 누적 수익 ${need}코인이 필요해요. (지금 ${citizen.totalEarned}코인)`, required: need, totalEarned: citizen.totalEarned });
+    }
+    const prevTier = citizen.tier;
+    citizen.tier += 1;
+    citizen.currentFloor = citizen.tier;
+    await saveCitizenFor(account.username, citizen);
+    applyCitizenToLiveClients(account.username, citizen);
+    cloudBroadcastFloor(citizen.currentFloor, { type: 'cloud-tier', id: citizenAccountId(account.username), tier: citizen.tier });
+    res.json({ ok: true, tier: citizen.tier, unlockedFloor: citizen.tier, floor: citizen.currentFloor, citizen: publicCitizen(citizen, account.username), previousTier: prevTier });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud tier-up', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/floor', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const floor = Number(body.floor);
+    if (!Number.isInteger(floor) || floor < 1 || floor > CLOUD_CITY_FLOORS) {
+      return res.status(400).json({ ok: false, code: 'invalid_floor', error: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
+    }
+    const citizen = await loadCitizenFor(account.username);
+    if (floor > citizen.tier) {
+      return res.status(403).json({ ok: false, code: 'floor_locked', error: `${floor}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층 · ${floor}층 해금 누적 수익 ${CLOUD_TIER_THRESHOLDS[floor]}코인)`, requiredTier: floor, tier: citizen.tier });
+    }
+    citizen.currentFloor = floor;
+    await saveCitizenFor(account.username, citizen);
+    applyCitizenToLiveClients(account.username, citizen);
+    res.json({ ok: true, floor, floorInfo: floorConfigOf(floor), citizen: publicCitizen(citizen, account.username), count: cloudFloorCount(floor), participants: cloudParticipantsList(floor) });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud floor', err);
+    next(err);
+  }
 });
 
 app.get('/api/cloud/avatar', async (req, res, next) => {
@@ -3613,60 +4194,32 @@ function cloudNicknameFor(raw, account) {
   return nickname;
 }
 
-function randomCloudIslandPoint() {
+// v4.0: every floor has its own city around the central plaza (CLOUD_CITY_CENTER).
+// New citizens arrive on the four road arms just outside the central plaza (never inside a block).
+function cloudFloorSpawn(floor = 1) {
   const minX = CLOUD_SPAWN_MARGIN.x;
   const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
   const minY = CLOUD_SPAWN_MARGIN.y;
   const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
-  const total = CLOUD_SPAWN_ZONES.reduce((sum, z) => sum + z.weight, 0);
-  let pick = Math.random() * total;
-  let zone = CLOUD_SPAWN_ZONES[0];
-  for (const z of CLOUD_SPAWN_ZONES) {
-    pick -= z.weight;
-    if (pick <= 0) { zone = z; break; }
-  }
-  const angle = Math.random() * Math.PI * 2;
-  const minR = zone.minR || 0;
-  const dist = minR + Math.sqrt(Math.random()) * (zone.r - minR);
-  const x = Math.round(zone.x + Math.cos(angle) * dist);
-  const y = Math.round(zone.y + Math.sin(angle) * dist);
-  return {
-    x: Math.max(minX, Math.min(maxX, x)),
-    y: Math.max(minY, Math.min(maxY, y))
-  };
-}
-
-function randomCloudSpawn() {
-  const minX = CLOUD_SPAWN_MARGIN.x;
-  const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
-  const minY = CLOUD_SPAWN_MARGIN.y;
-  const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
-  // 구름 마을 섬 위 랜덤 스폰 (다른 사람과 CLOUD_SPAWN_MIN_DISTANCE 이상 이격) — v3.9
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const p = randomCloudIslandPoint();
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const arm = Math.floor(Math.random() * 4);
+    const dir = arm < 2 ? -1 : 1;
+    const horizontal = arm % 2 === 1;
+    const along = 130 + Math.random() * 290;
+    const off = (Math.random() * 2 - 1) * 76;
+    let x, y;
+    if (!horizontal) { x = CLOUD_CITY_CENTER.x + dir * along; y = CLOUD_CITY_CENTER.y + off; }
+    else { x = CLOUD_CITY_CENTER.x + off; y = CLOUD_CITY_CENTER.y + dir * along; }
+    x = Math.round(Math.max(minX, Math.min(maxX, x)));
+    y = Math.round(Math.max(minY, Math.min(maxY, y)));
     let tooClose = false;
     for (const c of cloudClients) {
-      if (Math.hypot((Number(c.cloudX) || 0) - p.x, (Number(c.cloudY) || 0) - p.y) < CLOUD_SPAWN_MIN_DISTANCE) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (!tooClose) return p;
-  }
-  // 모두 가까우면(사람이 많을 때) 기존처럼 월드 전체 랜덤
-  for (let attempt = 0; attempt < 16; attempt += 1) {
-    const x = crypto.randomInt(minX, maxX + 1);
-    const y = crypto.randomInt(minY, maxY + 1);
-    let tooClose = false;
-    for (const c of cloudClients) {
-      if (Math.hypot((Number(c.cloudX) || 0) - x, (Number(c.cloudY) || 0) - y) < CLOUD_SPAWN_MIN_DISTANCE) {
-        tooClose = true;
-        break;
-      }
+      if ((c.cloudFloor || 1) !== floor) continue;
+      if (Math.hypot((Number(c.cloudX) || 0) - x, (Number(c.cloudY) || 0) - y) < CLOUD_SPAWN_MIN_DISTANCE) { tooClose = true; break; }
     }
     if (!tooClose) return { x, y };
   }
-  return { x: crypto.randomInt(minX, maxX + 1), y: crypto.randomInt(minY, maxY + 1) };
+  return { x: CLOUD_CITY_CENTER.x + 240, y: CLOUD_CITY_CENTER.y + Math.round((Math.random() * 2 - 1) * 60) };
 }
 
 function clampCloudX(v) {
@@ -3675,6 +4228,39 @@ function clampCloudX(v) {
 
 function clampCloudY(v) {
   return Math.max(110, Math.min(CLOUD_WORLD.height - 70, Number(v) || 0));
+}
+
+// Move a live cloud socket to another floor (already validated <= tier by callers).
+// Peers on the old floor get cloud-left, peers on the new floor get cloud-peer-joined,
+// and the client itself receives cloud-floor-ok with the new floor's city state.
+function moveClientToFloor(client, floor, { announce = true, silentSelf = false } = {}) {
+  if (!client.cloudJoined) return;
+  const oldFloor = client.cloudFloor || 1;
+  const f = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(floor) || 1)));
+  client.cloudFloor = f;
+  client.cloudSitting = null;
+  const spawn = cloudFloorSpawn(f);
+  client.cloudX = spawn.x;
+  client.cloudY = spawn.y;
+  client.cloudLastMoveAt = 0;
+  pruneCloudBubbles();
+  if (announce && oldFloor !== f) {
+    cloudBroadcastFloor(oldFloor, { type: 'cloud-left', id: client.id, count: cloudFloorCount(oldFloor) }, { except: client });
+    cloudBroadcastFloor(f, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(f) }, { except: client });
+  }
+  if (!silentSelf) {
+    safeSend(client.ws, {
+      type: 'cloud-floor-ok',
+      floor: f,
+      x: spawn.x,
+      y: spawn.y,
+      count: cloudFloorCount(f),
+      participants: cloudParticipantsList(f),
+      recent: cloudBubbles.filter((b) => (b.floor || 1) === f).slice(-20),
+      floorInfo: floorConfigOf(f),
+      serverTime: new Date().toISOString()
+    });
+  }
 }
 
 async function handleCloudJoin(client, msg) {
@@ -3714,6 +4300,26 @@ async function handleCloudJoin(client, msg) {
     if (!cloudAvatar) cloudAvatar = { ...CLOUD_AVATAR_DEFAULTS };
     if (client.closed || client.ws.readyState !== client.ws.OPEN) return;
 
+    // v4.0: load the account's citizen record (tier, coins, floor, equipped state).
+    let citizen = defaultCitizen();
+    if (account) {
+      try { citizen = await loadCitizenFor(account.username); } catch (err) { reportDbError('ws cloud citizen load', err); citizen = defaultCitizen(); }
+      if (citizen.currentFloor > citizen.tier) citizen.currentFloor = citizen.tier;
+    }
+    let joinFloor = account ? citizen.currentFloor : 1;
+    if (msg.floor !== undefined && msg.floor !== null) {
+      const want = Number(msg.floor);
+      if (!Number.isInteger(want) || want < 1 || want > CLOUD_CITY_FLOORS) {
+        safeSend(client.ws, { type: 'cloud-error', code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
+        return;
+      }
+      if (want > citizen.tier) {
+        safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${want}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층)` });
+        return;
+      }
+      joinFloor = want;
+    }
+
     client.id = account ? `acct:${account.username}` : crypto.randomUUID();
     client.account = account;
     // A reconnecting socket (page reload / second tab) replaces any stale cloud client
@@ -3730,7 +4336,16 @@ async function handleCloudJoin(client, msg) {
     client.cloudJoined = true;
     client.cloudJoinedAt = new Date().toISOString();
     client.cloudRecent = [];
-    const spawn = randomCloudSpawn();
+    client.cloudFloor = joinFloor;
+    client.cloudTier = account ? citizen.tier : 1;
+    client.cloudSitting = null;
+    client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
+    client.cloudVehicle = account ? citizen.equipped.vehicle : null;
+    if (account && joinFloor !== citizen.currentFloor) {
+      citizen.currentFloor = joinFloor;
+      saveCitizenFor(account.username, citizen).catch((err) => reportDbError('cloud floor save', err));
+    }
+    const spawn = cloudFloorSpawn(joinFloor);
     client.cloudX = spawn.x;
     client.cloudY = spawn.y;
     client.cloudLastMoveAt = 0;
@@ -3749,16 +4364,27 @@ async function handleCloudJoin(client, msg) {
         cloudAvatar: client.cloudAvatar,
         x: spawn.x,
         y: spawn.y,
+        floor: joinFloor,
+        tier: client.cloudTier,
+        sitting: null,
+        vehicle: client.cloudVehicle,
+        accessories: client.cloudAccessories,
         account: account ? publicAccount(account) : null
       },
+      floor: joinFloor,
+      floorInfo: floorConfigOf(joinFloor),
+      citizen: account ? publicCitizen(citizen, account.username) : { ...publicCitizen(citizen, null), accountId: null, guest: true },
       world: CLOUD_WORLD,
+      center: CLOUD_CITY_CENTER,
+      maxFloor: CLOUD_CITY_FLOORS,
       hearingRadius: CLOUD_HEARING_RADIUS,
-      count: cloudClients.size,
-      participants: cloudParticipantsList(),
-      recent: cloudBubbles.slice(-20),
+      count: cloudFloorCount(joinFloor),
+      totalCount: cloudClients.size,
+      participants: cloudParticipantsList(joinFloor),
+      recent: cloudBubbles.filter((b) => (b.floor || 1) === joinFloor).slice(-20),
       serverTime: new Date().toISOString()
     });
-    cloudBroadcast({ type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudClients.size }, { except: client });
+    cloudBroadcastFloor(joinFloor, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(joinFloor) }, { except: client });
   } finally {
     client.cloudJoining = false;
   }
@@ -3766,6 +4392,14 @@ async function handleCloudJoin(client, msg) {
 
 function handleCloudMove(client, msg) {
   if (!client.cloudJoined) return;
+  if (msg.floor !== undefined && msg.floor !== null) {
+    const want = Number(msg.floor);
+    if (want !== (client.cloudFloor || 1)) {
+      const locked = want > (client.cloudTier || 1);
+      safeSend(client.ws, { type: 'cloud-error', code: locked ? 'floor_locked' : 'floor_mismatch', message: locked ? `${want}층은 아직 잠겨 있어요.` : '지금 있는 층에서만 이동할 수 있어요.' });
+      return;
+    }
+  }
   const x = Number(msg.x);
   const y = Number(msg.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -3774,7 +4408,54 @@ function handleCloudMove(client, msg) {
   client.cloudLastMoveAt = now;
   client.cloudX = clampCloudX(x);
   client.cloudY = clampCloudY(y);
-  cloudBroadcast({ type: 'cloud-move', id: client.id, x: client.cloudX, y: client.cloudY }, { except: client });
+  cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-move', id: client.id, x: client.cloudX, y: client.cloudY, floor: client.cloudFloor || 1 }, { except: client });
+}
+
+function handleCloudPose(client, msg) {
+  if (!client.cloudJoined) return;
+  const raw = msg.sitting;
+  if (raw === null || raw === undefined || raw === false) {
+    client.cloudSitting = null;
+  } else if (raw && typeof raw === 'object') {
+    const seatId = typeof raw.seatId === 'string' ? raw.seatId.slice(0, 48) : '';
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    const yaw = Number(raw.yaw);
+    if (!seatId || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    client.cloudSitting = { seatId, x: clampCloudX(x), y: clampCloudY(y), yaw: Number.isFinite(yaw) ? yaw : 0 };
+    client.cloudX = clampCloudX(x);
+    client.cloudY = clampCloudY(y);
+  } else {
+    return;
+  }
+  cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-pose', id: client.id, sitting: client.cloudSitting }, { except: client });
+}
+
+async function handleCloudFloor(client, msg) {
+  if (!client.cloudJoined) return;
+  const floor = Number(msg.floor);
+  if (!Number.isInteger(floor) || floor < 1 || floor > CLOUD_CITY_FLOORS) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
+    return;
+  }
+  let tier = client.cloudTier || 1;
+  let citizen = null;
+  if (client.account) {
+    try { citizen = await loadCitizenFor(client.account.username); tier = citizen.tier; } catch (err) { reportDbError('ws cloud floor load', err); }
+  }
+  if (floor > tier) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${floor}층은 아직 잠겨 있어요. (내 계급: ${tier}층)` });
+    return;
+  }
+  client.cloudTier = tier;
+  if (citizen) {
+    if (citizen.currentFloor !== floor) {
+      citizen.currentFloor = floor;
+      try { await saveCitizenFor(client.account.username, citizen); } catch (err) { reportDbError('ws cloud floor save', err); }
+    }
+    safeSend(client.ws, { type: 'cloud-citizen', citizen: publicCitizen(citizen, client.account.username) });
+  }
+  moveClientToFloor(client, floor, { announce: true });
 }
 
 function handleCloudSay(client, msg) {
@@ -3805,11 +4486,12 @@ function handleCloudSay(client, msg) {
     text,
     x: client.cloudX,
     y: client.cloudY,
+    floor: client.cloudFloor || 1,
     createdAt: new Date(now).toISOString()
   };
   cloudBubbles.push(bubble);
   pruneCloudBubbles();
-  cloudBroadcast({ type: 'cloud-say', bubble });
+  cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-say', bubble });
 }
 
 async function handleCloudAvatar(client, msg) {
@@ -3824,7 +4506,7 @@ async function handleCloudAvatar(client, msg) {
     try { await saveCloudAvatarFor(client.account.username, avatar); } catch (err) { reportDbError('cloud avatar save', err); }
   }
   if (client.cloudJoined) {
-    cloudBroadcast({ type: 'cloud-avatar', id: client.id, cloudAvatar: avatar });
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-avatar', id: client.id, cloudAvatar: avatar });
     safeSend(client.ws, { type: 'cloud-avatar-saved', cloudAvatar: avatar, persisted: Boolean(client.account) });
   } else {
     safeSend(client.ws, { type: 'cloud-avatar-saved', cloudAvatar: avatar, persisted: Boolean(client.account) });
@@ -3862,7 +4544,8 @@ function leaveCloud(client) {
   // (a reloading account briefly holds both the old and the new socket).
   const stillHere = Array.from(cloudClients).some((c) => c.id === client.id);
   if (stillHere) return;
-  cloudBroadcast({ type: 'cloud-left', id: client.id, count: cloudClients.size });
+  const floor = client.cloudFloor || 1;
+  cloudBroadcastFloor(floor, { type: 'cloud-left', id: client.id, count: cloudFloorCount(floor) });
 }
 
 wss.on('connection', (ws, req) => {
@@ -3889,6 +4572,11 @@ wss.on('connection', (ws, req) => {
     cloudAvatar: null,
     cloudX: 0,
     cloudY: 0,
+    cloudFloor: 1,
+    cloudTier: 1,
+    cloudSitting: null,
+    cloudVehicle: null,
+    cloudAccessories: [],
     cloudJoinedAt: null,
     cloudLastMoveAt: 0,
     cloudRecent: []
@@ -3972,6 +4660,14 @@ wss.on('connection', (ws, req) => {
         break;
       case 'cloud-invite':
         handleCloudInvite(client, msg);
+        break;
+      case 'cloud-pose':
+        handleCloudPose(client, msg);
+        break;
+      case 'cloud-floor':
+        handleCloudFloor(client, msg).catch((err) => {
+          console.error('[cloud] floor handling failed:', redactError(err));
+        });
         break;
       case 'cloud-leave':
         leaveCloud(client);

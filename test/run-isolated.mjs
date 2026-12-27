@@ -50,7 +50,7 @@ const env = { ...process.env, TEST_DATABASE_URL: isolatedUrl, NEON_DATABASE_URL:
 
 let exitCode = 0;
 try {
-  for (const file of ['test/persistence-test.mjs', 'test/account-test.mjs', 'test/cloud-test.mjs', 'test/push-test.mjs']) {
+  for (const file of ['test/persistence-test.mjs', 'test/account-test.mjs', 'test/cloud-test.mjs', 'test/cloud-city-test.mjs', 'test/push-test.mjs']) {
     console.log(`\n==================== ${file} ====================`);
     const result = spawnSync(process.execPath, [file], {
       cwd: ROOT,

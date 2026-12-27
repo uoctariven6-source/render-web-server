@@ -29,25 +29,32 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '3.8.1';
+const APP_VERSION = '3.9.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
 // ── 구름 공간 (Cloud Space) ─────────────────────────────────────────────────
-// A shared floating world (1600×1000 world coordinates). Everyone spawns at a
-// random position, drifts around, whispers to themselves (혼잣말) and talks to
-// people near them. Positions/bubbles are synced over the existing WebSocket.
-const CLOUD_WORLD = { width: 1600, height: 1000 };
+// A shared floating world (3200×2000 world coordinates). Everyone spawns at a
+// random position on one of the cloud village islands, walks around the plaza
+// and the open places (cafe · sports field · park · restaurant), whispers to
+// themselves (혼잣말) and talks to people near them. Positions/bubbles are
+// synced over the existing WebSocket.
+const CLOUD_WORLD = { width: 3200, height: 2000 };
 const CLOUD_SPAWN_MARGIN = { x: 150, y: 170 };
-// v3.8: 구름 마을 3D 섬 위에서 랜덤 스폰 (클라이언트 public/cloud-3d.js 의 ISLANDS 와 맞춤)
+// v3.9: 확장 구름 마을 섬 위에서 랜덤 스폰 (클라이언트 public/cloud-3d.js 의 ISLANDS·PLACES 와 맞춤)
+//   각 반경(minR~r)은 분수대·카운터·테이블·정자 같은 구조물을 피한 안전한 빈 바닥 구간입니다.
 const CLOUD_SPAWN_ZONES = [
-  { x: 800, y: 500, minR: 72, r: 122, weight: 3 }, // 구름 광장 (분수대 주변 링)
-  { x: 470, y: 300, minR: 50, r: 68, weight: 2 },  // 카페 섬 (오두막 바깥 링)
-  { x: 1120, y: 285, minR: 42, r: 68, weight: 2 }, // 전망대 풍차 섬 (풍차 타워 바깥)
-  { x: 480, y: 705, minR: 50, r: 68, weight: 2 },  // 우체국 섬
-  { x: 1115, y: 710, minR: 52, r: 68, weight: 2 }  // 별빛 집 섬
+  { x: 1600, y: 1000, minR: 115, r: 250, weight: 3 }, // 중앙 구름 광장 (분수대 바깥 링)
+  { x: 620, y: 480, minR: 198, r: 240, weight: 2 },   // 구름 카페 (데크 바깥 잔디 링)
+  { x: 2350, y: 470, minR: 110, r: 150, weight: 2 },  // 구름 운동장 (축구공 바깥, 트랙/잔디)
+  { x: 620, y: 1520, minR: 190, r: 262, weight: 2 },  // 구름 공원 (연못·정자 바깥 산책로 링)
+  { x: 2350, y: 1530, minR: 232, r: 258, weight: 2 }, // 구름 식당 (홀 바깥 잔디 링)
+  { x: 1600, y: 300, minR: 70, r: 165, weight: 1 },   // 전망대 풍차 섬 (타워 바깥)
+  { x: 1600, y: 1710, minR: 95, r: 160, weight: 1 },  // 우체국 섬 (오두막 바깥)
+  { x: 2950, y: 1000, minR: 90, r: 145, weight: 1 }   // 별빛 집 섬
 ];
-const CLOUD_HEARING_RADIUS = 520; // world units — client fades bubbles past this
+const CLOUD_HEARING_RADIUS = 780; // world units — client fades bubbles past this (v3.9: 2배 월드에 맞춰 확대)
+const CLOUD_SPAWN_MIN_DISTANCE = 240; // world units — keep spawns apart in the 2× world
 const MAX_CLOUD_TEXT_LENGTH = 200;
 const MAX_CLOUD_BUBBLE_LOG = 40;
 const CLOUD_BUBBLE_TTL_MS = 10 * 60 * 1000;
@@ -3634,12 +3641,12 @@ function randomCloudSpawn() {
   const maxX = CLOUD_WORLD.width - CLOUD_SPAWN_MARGIN.x;
   const minY = CLOUD_SPAWN_MARGIN.y;
   const maxY = CLOUD_WORLD.height - CLOUD_SPAWN_MARGIN.y;
-  // 구름 마을 섬 위 랜덤 스폰 (다른 사람과 180 이상 이격) — v3.8
+  // 구름 마을 섬 위 랜덤 스폰 (다른 사람과 CLOUD_SPAWN_MIN_DISTANCE 이상 이격) — v3.9
   for (let attempt = 0; attempt < 24; attempt += 1) {
     const p = randomCloudIslandPoint();
     let tooClose = false;
     for (const c of cloudClients) {
-      if (Math.hypot((Number(c.cloudX) || 0) - p.x, (Number(c.cloudY) || 0) - p.y) < 180) {
+      if (Math.hypot((Number(c.cloudX) || 0) - p.x, (Number(c.cloudY) || 0) - p.y) < CLOUD_SPAWN_MIN_DISTANCE) {
         tooClose = true;
         break;
       }
@@ -3652,7 +3659,7 @@ function randomCloudSpawn() {
     const y = crypto.randomInt(minY, maxY + 1);
     let tooClose = false;
     for (const c of cloudClients) {
-      if (Math.hypot((Number(c.cloudX) || 0) - x, (Number(c.cloudY) || 0) - y) < 180) {
+      if (Math.hypot((Number(c.cloudX) || 0) - x, (Number(c.cloudY) || 0) - y) < CLOUD_SPAWN_MIN_DISTANCE) {
         tooClose = true;
         break;
       }

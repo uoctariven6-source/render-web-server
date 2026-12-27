@@ -3,7 +3,7 @@
 // Starts the real server locally with DATABASE_URL pointing at the Neon test
 // database and verifies:
 //   1) 계정 구름 아바타 저장: WS cloud-avatar / PUT /api/cloud/avatar → cloud_avatars 테이블
-//   2) cloud-join 시 저장된 구름 아바타 복원 + 랜덤 스폰(1600×1000) + 실시간 이동/말풍선/초대
+//   2) cloud-join 시 저장된 구름 아바타 복원 + 랜덤 스폰(3200×2000) + 실시간 이동/말풍선/초대
 //   3) 친구: POST/GET/DELETE /api/friends → friends 테이블 (게스트 401, 자기 자신 400)
 //   4) 서버 재시작 후에도 cloud avatar·friends·세션 유지
 //   5) 테스트 데이터 정리 (zz_cloud_* 계정/방)
@@ -143,7 +143,7 @@ try {
   srv = await startServer('cloud-1');
 
   const health = await waitForServer();
-  check('GET /api/health -> version 3.8.1, storage postgres', health.version === '3.8.1' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
+  check('GET /api/health -> version 3.9.0, storage postgres', health.version === '3.9.0' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
 
   // --- register two accounts
   const regA = await call('POST', '/api/auth/register', { body: { username: TEST_USER, password: TEST_PW, nickname: '구름계정' } });
@@ -157,7 +157,7 @@ try {
   check('guest GET /api/friends -> 401 login_required', guestFriends.status === 401 && guestFriends.json.code === 'login_required');
   const guestInfo = await call('GET', '/api/cloud/avatar');
   check('GET /api/cloud/avatar tells a guest there is no saved avatar', guestInfo.status === 200 && guestInfo.json.guest === true && guestInfo.json.cloudAvatar === null);
-  check('/api/cloud/info exposes the 1600×1000 world + hearing radius 520', (await call('GET', '/api/cloud/info')).json.world.width === 1600 && (await call('GET', '/api/cloud/info')).json.hearingRadius === 520);
+  check('/api/cloud/info exposes the 3200×2000 world + hearing radius 780', (await call('GET', '/api/cloud/info')).json.world.width === 3200 && (await call('GET', '/api/cloud/info')).json.world.height === 2000 && (await call('GET', '/api/cloud/info')).json.hearingRadius === 780);
 
   // --- account saves a cloud avatar via HTTP PUT
   const putAvatar = await call('PUT', '/api/cloud/avatar', { body: { cloudAvatar: AVATAR_A }, cookie: regA.cookie });
@@ -177,18 +177,19 @@ try {
   a.send({ type: 'cloud-join', nickname: '구름계정' });
   const joinedA = await a.waitFor((m) => m.type === 'cloud-joined');
   check('A cloud-join without an avatar uses the saved DB cloud avatar (star)', joinedA && joinedA.you.cloudAvatar.body === 'star' && joinedA.you.cloudAvatar.theme === 'lilac');
-  check('A joined as acct:zz_cloud_user and spawned randomly inside the world', joinedA.you.id === `acct:${TEST_USER}` && joinedA.you.x >= 150 && joinedA.you.x <= 1450 && joinedA.you.y >= 170 && joinedA.you.y <= 830, JSON.stringify(joinedA.you));
+  check('A joined as acct:zz_cloud_user and spawned randomly inside the 3200×2000 world', joinedA.you.id === `acct:${TEST_USER}` && joinedA.you.x >= 150 && joinedA.you.x <= 3050 && joinedA.you.y >= 170 && joinedA.you.y <= 1830, JSON.stringify(joinedA.you));
   const villages = [
-    { x: 800, y: 500, min: 72, r: 122 }, { x: 470, y: 300, min: 50, r: 68 }, { x: 1120, y: 285, min: 42, r: 68 },
-    { x: 480, y: 705, min: 50, r: 68 }, { x: 1115, y: 710, min: 52, r: 68 }
+    { x: 1600, y: 1000, min: 115, r: 250 }, { x: 620, y: 480, min: 198, r: 240 }, { x: 2350, y: 470, min: 110, r: 150 },
+    { x: 620, y: 1520, min: 190, r: 262 }, { x: 2350, y: 1530, min: 232, r: 258 }, { x: 1600, y: 300, min: 70, r: 165 },
+    { x: 1600, y: 1710, min: 95, r: 160 }, { x: 2950, y: 1000, min: 90, r: 145 }
   ];
-  const spawnDist = Math.hypot(joinedA.you.x - 800, joinedA.you.y - 500);
+  const spawnDist = Math.hypot(joinedA.you.x - 1600, joinedA.you.y - 1000);
   const inVillage = villages.some((z) => {
     const d = Math.hypot(joinedA.you.x - z.x, joinedA.you.y - z.y);
     return d <= z.r + 6 && (z.min == null || d >= z.min - 6);
   });
-  check('v3.8: cloud spawn lands on one of the cloud village islands (not the fountain/centre)', inVillage && spawnDist >= 66, JSON.stringify({ x: joinedA.you.x, y: joinedA.you.y, spawnDist: Math.round(spawnDist) }));
-  check('cloud-joined carries world size, hearing radius and participant list', joinedA.world.width === 1600 && joinedA.world.height === 1000 && joinedA.hearingRadius === 520 && Array.isArray(joinedA.participants) && joinedA.participants.length === 1);
+  check('v3.9: cloud spawn lands on one of the 8 cloud village places (not the fountain/centre)', inVillage && spawnDist >= 109, JSON.stringify({ x: joinedA.you.x, y: joinedA.you.y, spawnDist: Math.round(spawnDist) }));
+  check('cloud-joined carries world size, hearing radius and participant list', joinedA.world.width === 3200 && joinedA.world.height === 2000 && joinedA.hearingRadius === 780 && Array.isArray(joinedA.participants) && joinedA.participants.length === 1);
 
   b.send({ type: 'cloud-join', nickname: '구름친구', cloudAvatar: AVATAR_B });
   const joinedB = await b.waitFor((m) => m.type === 'cloud-joined');
@@ -200,14 +201,14 @@ try {
     const d = Math.hypot(joinedB.you.x - z.x, joinedB.you.y - z.y);
     return d <= z.r + 6 && (z.min == null || d >= z.min - 6);
   });
-  check('v3.8: B also spawns on a cloud village island', joinedBOnIsland, JSON.stringify({ x: joinedB.you.x, y: joinedB.you.y }));
+  check('v3.9: B also spawns on a cloud village place', joinedBOnIsland, JSON.stringify({ x: joinedB.you.x, y: joinedB.you.y }));
 
   a.send({ type: 'cloud-move', x: 500, y: 420 });
   const mv = await b.waitFor((m) => m.type === 'cloud-move');
   check('cloud-move relays realtime position to peers', mv && mv.id === `acct:${TEST_USER}` && mv.x === 500 && mv.y === 420);
   await sleep(40);
   a.send({ type: 'cloud-move', x: 9999, y: -100 });
-  const mvClamped = await b.waitFor((m) => m.type === 'cloud-move' && m.x === 1540);
+  const mvClamped = await b.waitFor((m) => m.type === 'cloud-move' && m.x === 3140);
   check('cloud-move is clamped to the world bounds', mvClamped && mvClamped.y === 110, JSON.stringify(mvClamped));
 
   a.send({ type: 'cloud-say', mode: 'think', text: '구름 위 중얼중얼' });
@@ -273,7 +274,7 @@ try {
   await stopServer(srv);
   srv = await startServer('cloud-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 3.8.1, db connected', health2.version === '3.8.1' && health2.db.connected === true);
+  check('restart: /api/health version 3.9.0, db connected', health2.version === '3.9.0' && health2.db.connected === true);
   const me2 = await call('GET', '/api/auth/me', { cookie: regA.cookie });
   check('restart: session cookie still valid for zz_cloud_user', me2.status === 200 && me2.json.account && me2.json.account.username === TEST_USER);
   const avatarAfter = await call('GET', '/api/cloud/avatar', { cookie: regA.cookie });

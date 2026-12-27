@@ -490,12 +490,12 @@
       bubbles: new Map(), // bubble id -> record
       log: [],
       mode: 'talk',
-      myPos: { x: 800, y: 500 },
+      myPos: { x: 1600, y: 1000 },
       myTarget: null,
       keys: new Set(),
       raf: null, lastFrame: 0, lastMoveSentAt: 0, lastSent: { x: 0, y: 0 },
       lastBubbleTick: 0,
-      view: { scale: 1, cx: 800, cy: 500, panX: 0, panY: 0, vw: 0, vh: 0, drag: null, draggingActive: false, pinch: null },
+      view: { scale: 1, cx: 1600, cy: 1000, panX: 0, panY: 0, vw: 0, vh: 0, drag: null, draggingActive: false, pinch: null },
       popoverId: null,
       logOpen: false,
       friends: [], friendsLoaded: false,
@@ -508,11 +508,11 @@
     }
   };
 
-  // 구름 공간 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤)
-  const CLOUD_WORLD = { width: 1600, height: 1000 };
-  const CLOUD_HEARING_RADIUS = 520;
-  const CLOUD_CLOSE_RADIUS = 120; // world units — full clarity inside this distance
-  const CLOUD_MOVE_SPEED = 330; // world units per second
+  // 구름 공간 월드 상수 (서버 server.js의 CLOUD_WORLD / CLOUD_HEARING_RADIUS와 맞춤 — v3.9 확장)
+  const CLOUD_WORLD = { width: 3200, height: 2000 };
+  const CLOUD_HEARING_RADIUS = 780;
+  const CLOUD_CLOSE_RADIUS = 170; // world units — full clarity inside this distance
+  const CLOUD_MOVE_SPEED = 600; // world units per second (2배 월드에 맞춰 상향)
   const CLOUD_TALK_BUBBLE_MS = 9000;
   const CLOUD_THINK_BUBBLE_MS = 7600;
   const CLOUD_DEFAULT_AVATAR = (window.SUDA && window.SUDA.CLOUD_AVATAR_DEFAULT) || {
@@ -5008,6 +5008,8 @@
   // WebGL 컨텍스트를 더 이상 만들 수 없으면 기존 2D DOM 월드로 안전하게 폴백합니다.
   function cloudFallbackTo2D() {
     const c = state.cloud;
+    // v3.9: 손실된 3D 캔버스를 반드시 정리해야 2D 월드가 그 위에 가려지지 않습니다.
+    if (c.three && typeof c.three.dispose === 'function') { try { c.three.dispose(); } catch (_) {} }
     c.mode3d = false;
     c.three = null;
     c.lostSince = 0;
@@ -5024,15 +5026,23 @@
   }
 
   // WebGL 컨텍스트가 복구되지 않을 때(모바일 배경 전환 등) 3D 월드를 다시 만듭니다.
+  // v3.9: 새 월드를 먼저 만든 뒤 성공했을 때만 기존 월드를 정리합니다. 자동 복구
+  // (webglcontextrestored)를 기다리고, 실패하면 다음 프레임에 재시도할 수 있게 둡니다.
   function rebuildCloud3D() {
     const c = state.cloud;
     const mod = window.SUDACloud3D;
-    if (!mod || !mod.available || typeof mod.createWorld !== 'function') { cloudFallbackTo2D(); return false; }
+    if (!c.rebuildLog) c.rebuildLog = [];
+    if (!mod || !mod.available || typeof mod.createWorld !== 'function') { c.rebuildLog.push({ t: Date.now(), ok: false, why: 'no-module' }); cloudFallbackTo2D(); return false; }
+    let world = null;
+    try { world = mod.createWorld(els.cloudViewport); } catch (err) { console.warn('[cloud3d] rebuild failed:', err && err.message); world = null; }
+    if (!world) {
+      c.rebuildLog.push({ t: Date.now(), ok: false, why: 'createWorld-null', attempt: c.rebuildCount });
+      if ((c.rebuildCount || 0) >= 5) cloudFallbackTo2D(); // 여러 번 실패하면 2D 폴백 (약 15초 유예)
+      return false;
+    }
     try { if (c.three) c.three.dispose(); } catch (_) {}
     c.three = null;
     try {
-      const world = mod.createWorld(els.cloudViewport);
-      if (!world) { cloudFallbackTo2D(); return false; }
       mod.world = world;
       c.three = world;
       c.lostSince = 0;
@@ -5041,9 +5051,11 @@
       world.syncParticipants(cloudSnapshotParticipants());
       if (c.you) world.setFocus(c.myPos.x, c.myPos.y);
       if (els.cloudViewport) els.cloudViewport.classList.add('cloud-3d');
+      c.rebuildLog.push({ t: Date.now(), ok: true, attempt: c.rebuildCount });
       return true;
     } catch (err) {
       console.warn('[cloud3d] rebuild failed:', err && err.message);
+      c.rebuildLog.push({ t: Date.now(), ok: false, why: 'post-init:' + (err && err.message) });
       cloudFallbackTo2D();
       return false;
     }
@@ -5503,7 +5515,7 @@
     });
   }
 
-  const CLOUD_AVATAR_3D_HEIGHT = 112; // 월드 단위 — 구름 마을 3D 아바타 키(오버레이/클릭 영역 오프셋)
+  const CLOUD_AVATAR_3D_HEIGHT = 65; // 월드 단위 — 3D 아바타 키(112×0.58, 오버레이/클릭 영역 오프셋)
 
   function cloudSnapshotParticipants() {
     const c = state.cloud;
@@ -5672,7 +5684,7 @@
       if (sender) {
         const relX = sender.dx - c.myPos.x;
         const d = Math.hypot(relX, sender.dy - c.myPos.y);
-        const pan = Math.max(-1, Math.min(1, relX / 380));
+        const pan = Math.max(-1, Math.min(1, relX / 560));
         if (record.mode === 'talk') {
           if (d < CLOUD_HEARING_RADIUS) cloudPlayVoiceSound(pan, 0.2 + 0.8 * (1 - d / CLOUD_HEARING_RADIUS), 'talk');
         } else if (d < CLOUD_HEARING_RADIUS * 0.9) {
@@ -5942,11 +5954,16 @@
     if (c.mode3d && c.three) {
       const nowMs = ts || ((window.performance && performance.now) ? performance.now() : Date.now());
       if (typeof c.three.isContextLost === 'function' && c.three.isContextLost()) {
-        // WebGL 컨텍스트 손실: 잠시 기다린 뒤에도 복구되지 않으면 3D 월드를 다시 만들고,
-        // 그래도 안 되면 cloudFallbackTo2D()로 2D 폴백합니다.
-        if (!c.lostSince) c.lostSince = nowMs;
-        else if (nowMs - c.lostSince > 1000 && c.rebuildCount < 2) {
+        // WebGL 컨텍스트 손실: 브라우저의 자동 복구(webglcontextrestored)를 먼저 기다리고,
+        // 3초가 지나도 복구되지 않으면 3D 월드를 다시 만듭니다. (최대 5번, 약 15초 재시도 후 2D 폴백)
+        if (!c.lostSince) {
+          c.lostSince = nowMs;
+          if (!c.lossLog) c.lossLog = [];
+          c.lossLog.push({ t: Date.now(), rebuildCount: c.rebuildCount });
+        }
+        else if (nowMs - c.lostSince > 3000 && c.rebuildCount < 5) {
           c.rebuildCount += 1;
+          c.lostSince = nowMs; // 다음 재시도까지 다시 대기
           if (rebuildCloud3D()) {
             for (const p of c.participants.values()) updateCloudParticipantDom(p);
           }
@@ -6610,8 +6627,8 @@
           id: you.id,
           nickname: you.nickname || '손님',
           cloudAvatar: you.cloudAvatar ? cloudNormalizeAvatar(you.cloudAvatar) : null,
-          x: Number(you.x) || 800,
-          y: Number(you.y) || 500
+          x: Number(you.x) || 1600,
+          y: Number(you.y) || 1000
         };
         if (you.account) {
           const hadAccount = Boolean(state.account);
@@ -7344,6 +7361,11 @@
       moduleLoaded: Boolean(mod),
       moduleAvailable: mod ? Boolean(mod.available) : null,
       three: mod ? mod.three : null,
+      contextLost: Boolean(c.three && typeof c.three.isContextLost === 'function' && c.three.isContextLost()),
+      lostSince: c.lostSince || 0,
+      rebuildCount: c.rebuildCount || 0,
+      rebuildLog: c.rebuildLog || [],
+      lossLog: c.lossLog || [],
       world: c.three ? c.three.debug() : null,
       preview: c.preview ? c.preview.debug() : null,
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),

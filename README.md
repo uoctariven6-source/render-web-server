@@ -6,6 +6,18 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v3.9.0 — 구름 마을 확장 & 실사용 장소 구현 (3200×2000 · 아바타 0.58배 축소 · 오픈형 카페·운동장·공원·식당)**
+  - **월드 2배 확장 + 캐릭터 축소**: `CLOUD_WORLD`를 1600×1000 → **3200×2000**으로 확장(`server.js` · `public/app.js` · `public/cloud-3d.js` · `styles.css` 2D 폴백 일관), 3D 아바타는 **0.58배**(`AVATAR_SCALE`, 키 112→65)로 줄여 마을·건물·내부 공간이 거대하고 시원하게 느껴집니다. 이동 속도 330→600, 청취 반경 520→**780**(가까움 120→170), 카메라 기본 거리 590/660→**900/1020**·줌 380~1950, 안개·하늘돔·별·구름 바다·열기구·새·그림자 범위도 확장 스케일에 맞췄습니다.
+  - **실제로 들어가 걸어 다니는 오픈형 장소 8곳** (모두 지붕 없이 들보·기둥·부분 차양만 있는 반오픈/오픈 구조라 Orbit 시점에서도 내부가 다 보이고 아바타가 안을 걸어 다닙니다 — 데크·홀·코트·정자 바닥 높이에 맞춰
+ 아바타가 부드럽게 올라섭니다):
+    - **중앙 구름 광장**: 원형 타일 광장(3겹 파스텔 링) · 대형 분수대 · 소원 나무 · 벤치 6 · 7개 장소 방향 이정표 · 환영 간판 · 가로등 8 · 화단 8.
+    - **구름 카페 (NW)**: 340×300 나무 데크 · 기둥 6+들보 오픈 펄고라(뒤쪽 줄무늬 차양) · 바 카운터 · 에스프레소 머신 · 디저트 진열대 · 선반/병/간판 · 2인 테이블 4 · 4인 테이블 2 · 야외 파라솔 좌석 2세트(총 테이블 8·의자 20) · 전구 줄.
+    - **구름 운동장 (NE)**: 474×304 트랙 + 418×248 잔디 필드(하프라인·센터서클·페널티 박스) · 축구 골대 2골(골망 포함) · 축구공 · 농구 하프코트(150×74)와 농구대·골망 · 관중석 3단 스탠드(좌석 패드) · 코너 깃발 · 조명탑 4개.
+    - **구름 공원 (SW)**: Catmull-Rom 굽이진 산책로(디딤돌 97) · 연못(수련잎·돌)과 아치형 나무 다리 · 원두막 정자(파고라, 조명·벤치) · 구름 나무 14 · 꽃밭 5 · 벤치 4 · 가로등 6.
+    - **구름 식당 (SE)**: 380×250 오픈 홀(낮은 벽·기둥 8·들보 트러스·주방쪽 차양) · 오픈 주방 카운터·스토브·냄비·싱크·선반(접시/병) · 긴 식탁(세로 150) · 4인 테이블 2 · 2인 테이블 2 · 식기/음식 소품 · 따뜻한 펜던트 7 · 메뉴판 · 큰 간판.
+    - **전망대 풍차 섬 · 우체국 섬 · 별빛 집 섬**: 확장 스케일(풍차 1.55배·오두막 1.15~1.25배)로 리모델링, 망원경·우체통·연못·별빛 랜턴과 넓은 구름 다리 7개(별빛 집 다리는 가장자리 가로등 포함).
+  - **자연스러운 마감 · 성능**: 라이트/다크 모드에서 식당·카페 실내등·공원·운동장 야간 조명·하늘·별·안개가 함께 전환. 나무·랜턴·가구·식기·꽃잎·울타리·구름을 `InstancedMesh`로 배칭(재질별 병합), 그림자 맵·키 라이트가 플레이어를 따라가 넓은 월드 어디서나 그림자 유지, 저사양 GPU에서는 해상도(0.8→0.6배)와 그림자 해상도(768→512)를 자동으로 낮춥니다. 시작 시 전체 셰이더를 미리 컴파일하고, 컨텍스트 손실 시 `restoreContext()` 요청 → 자동 복구 대기 → 월드 재구성(최대 5회) → 2D 폴백 순으로 안전하게 내려갑니다. 3D 아바타 꾸미기 미리보기는 축소 전 원래 크기(카메라 거리 유지)로 보여줍니다. 기존 이름표·말풍선·혼잣말·입체 사운드·프로필 팝오버·친구·1:1 초대·대화 로그·2D 폴백은 그대로입니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `3.9.0`으로 올렸습니다.
 - **v3.8.1 — 로그인 전용 자동 푸시 · 화면 꺼짐 알림 수정**
   - **로그인 계정 전용 푸시**: `POST /api/push/subscribe`는 로그인한 계정 세션에서만 허용(비로그인 `401 login_required`)하고, `account_id = acct:<username>` 구독에만 메시지 푸시를 발송합니다(레거시 게스트 구독 행은 발송 대상에서 제외). `POST /api/push/test`도 로그인한 본인 계정 구독에서만 동작합니다(비로그인 `401`, 타인 endpoint `403 not_owner`). 설정의 푸시 카드는 게스트에게 "로그인하면 자동으로 켜져요" 안내만 표시하고 토글을 비활성화합니다.
   - **시작·로그인 시 자동 권한 요청·구독**: 로그인된 상태로 앱을 열거나 로그인/회원가입을 마치면(사용자 제스처 직후) 사용자가 설정에서 직접 끈 적(`localStorage: sudabang-push-user-disabled`)이 없는 한 자동으로 `Notification.requestPermission()` → `enablePush({ silent: true })`로 구독을 등록·동기화합니다. 브라우저가 사용자 제스처 없는 자동 팝업을 막아 권한이 `default`로 남으면, 로그인 사용자 화면 상단에 1회성·닫기 가능한 **알림 허용 배너**(`#push-permission-banner`: "새 메시지 알림을 받으려면 알림 권한을 허용해 주세요" + `[알림 허용]`)를 띄워 한 번 누르면 구독이 끝납니다.
@@ -113,7 +125,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.8.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "3.9.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -153,7 +165,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `POST /api/auth/logout` — body `{ endpoint? }`: 세션 삭제 + 이 브라우저의 푸시 구독 삭제(endpoint 없으면 계정 전체 구독 삭제), `{ ok, pushRemoved }`
   - WebSocket `{ type: 'presence', active: boolean }` — 화면 꺼짐/백그라운드(`false`)이면 그 소켓을 방을 보고 있지 않음으로 처리해 즉시 푸시 발송
 - **구름 공간 · 친구 API (v3.5)**
-  - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 1600, height: 1000 }, hearingRadius: 520, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
+  - `GET /api/cloud/info` — 구름 공간 상태 `{ ok, world: { width: 3200, height: 2000 }, hearingRadius: 780, count, participants: [{ id, nickname, cloudAvatar, x, y, joinedAt }], bubbles: [...] }`
   - `GET /api/cloud/avatar` — 내 구름 아바타 조회 `{ ok, guest, cloudAvatar }` (로그인 계정은 `cloud_avatars`에서, 게스트는 `null`)
   - `PUT /api/cloud/avatar` — 로그인 필요, body `{ cloudAvatar }` → `{ ok, cloudAvatar }` (`400 invalid_cloud_avatar`, 미로그인 `401 login_required`)
   - `GET /api/friends` — 로그인 필요, 계정 친구 목록 `{ ok, friends: [{ friendId, nickname, cloudAvatar, createdAt, online }] }`
@@ -169,7 +181,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
   - `{ type: "read", seq }` → `read-update`
   - `{ type: "leave-room" }` — 명시적 방 나가기(계정이면 `account_rooms`에서 제거, `room-left` 응답). `{ type: "leave" }`/소켓 종료는 참여 유지
 - **구름 공간 WebSocket 메시지 (v3.5)**
-  - `{ type: "cloud-join", nickname?, cloudAvatar? }` → `cloud-joined` `{ you: { id, nickname, cloudAvatar, x, y, account }, world, hearingRadius, count, participants[], recent[] }`. 1600×1000 안의 랜덤 위치에 스폰되며, 로그인 계정은 저장된 구름 아바타가 자동으로 적용됩니다. 다른 사람에게는 `cloud-peer-joined` 브로드캐스트
+  - `{ type: "cloud-join", nickname?, cloudAvatar? }` → `cloud-joined` `{ you: { id, nickname, cloudAvatar, x, y, account }, world, hearingRadius, count, participants[], recent[] }`. 3200×2000 안의 8개 장소 위 랜덤 위치에 스폰되며, 로그인 계정은 저장된 구름 아바타가 자동으로 적용됩니다. 다른 사람에게는 `cloud-peer-joined` 브로드캐스트
   - `{ type: "cloud-move", x, y }` → `cloud-move { id, x, y }` (월드 경계로 클램프, 초당 ~40회 가드)
   - `{ type: "cloud-say", mode: "talk"|"think", text }` → `cloud-say { bubble: { id, senderId, nickname, cloudAvatar, mode, text, x, y, createdAt } }` (최대 200자, 최근 40개 로그 보관)
   - `{ type: "cloud-avatar", cloudAvatar }` → 클라우드 참가자에게 `cloud-avatar { id, cloudAvatar }` + 본인에게 `cloud-avatar-saved` (계정이면 `cloud_avatars` 저장)
@@ -191,7 +203,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 - 이미지 URL: `https://`만 허용 (최대 500자)
 - WebSocket 최대 페이로드: 64KB (`MAX_PAYLOAD_BYTES`)
 - 구름 아바타 구성(모두 화이트리스트 검증, 알 수 없는 값은 `400 invalid_cloud_avatar`): `body: fairy|round|star|moon`, `theme: sky|peach|mint|lilac|sunset|ocean|rose|midnight`, `eyes: happy|sparkle|wink|sleepy|surprised|closed`, `hair: none|tuft|bangs|twin|bun`, `accessory: none|sunglasses|headphones|ribbon|crown|hat|flower|halo`, `pedestal: none|puff|rainbow|starlight|ring`, `aura: none|glow|sparkles|orbit`
-- 구름 공간 월드: 1600×1000, 청취 반경 520, 말풍선 최대 200자
+- 구름 공간 월드: 3200×2000, 청취 반경 780, 말풍선 최대 200자
 
 ## 데이터 영구 저장 (Neon Postgres)
 
@@ -279,6 +291,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 3.9.0 — 구름 마을 확장 & 실사용 장소 구현: 월드 1600×1000 → 3200×2000(서버·클라이언트·2D 폴백 CSS 일관), 3D 아바타 0.58배 축소(112→65), 이동 속도 600·청취 반경 780·카메라 900/1020·줌 380~1950·안개/하늘/별/구름바다/열기구 확장, 중앙 구름 광장 리모델링(분수대·소원 나무·벤치 6·7방향 이정표·환영 간판), 오픈형 **구름 카페**(데크·펄고라·바 카운터·에스프레소·디저트 진열대·2인/4인 테이블·파라솔)·**구름 운동장**(트랙·잔디 필드·축구 골대 2·축구공·농구 코트/농구대·관중석·조명탑)·**구름 공원**(굽이진 산책로·연못·나무 다리·정자·꽃밭·나무 14)·**구름 식당**(오픈 홀·오픈 주방 카운터/조리대·긴 식탁·4인/2인 테이블·식기·펜던트)·풍차/우체국/별빛 집 섬 확장 리모델링, 넓은 구름 다리 7개, 내부 바닥 높이 리프트(데크 3.2·운동장 3.0·코트 4.4·정자 2.4·식당 3.0), InstancedMesh 재질 병합 배칭·재질별 풀, 그림자·키 라이트 플레이어 추적, 적응형 해상도+그림자 해상도 저하, 셰이더 사전 컴파일, 컨텍스트 손실 자동 복구(restoreContext→대기→재구성 5회→2D 폴백), 미리보기 원래 크기 유지, 스폰 존 8곳 갱신(구조물 회피)
 - 3.8.1 — 로그인 전용 자동 푸시·화면 꺼짐 알림 수정: 로그인 계정(`acct:<username>`) 구독에만 메시지 푸시 발송(게스트 구독 401 거부·레거시 게스트 행 제외), `/api/push/test` 로그인·본인 구독 전용, 앱 시작·로그인/회원가입 직후 자동 알림 권한 요청 + `enablePush({ silent: true })`(사용자가 직접 끈 `sudabang-push-user-disabled` 존중), 권한이 `default`면 상단 1회성 알림 허용 배너(`[알림 허용]`), `visibilitychange`/`pagehide`/`blur`/`focus` → WS `presence { active }` + 서버 `client.active`로 화면 꺼짐/백그라운드에서 즉시 푸시, WS 하트비트 20초, 로그아웃 시 해당 브라우저/계정 푸시 구독 해제
 - 3.8.0 — 구름 마을 3D 모델링 개편: Three.js r169 WebGL(벤더링, CDN 없음) 3D 씬(원근 카메라·3점+반구 조명·그림자·안개·하늘 그라데이션), 중앙 구름 광장 + 카페·전망대 풍차·우체국·별빛 집 섬과 구름 다리·미니 섬, 오두막·풍차·열기구·새·별·랜턴·소원 나무·분수·표지판·울타리, Orbit 드래그·휠/핀치 줌·Raycaster 클릭 이동·WASD 이동·내 위치 리센터, 이동 방향 회전·부유·그림자, 옵션 그대로 실제 3D 지오메트리로 조립되는 아바타 & 3D 회전 미리보기(드래그), 라이트/다크 밤낮 전환, 섬 위 랜덤 스폰, WebGL 불가 환경 2D 폴백
 - 3.7.0 — 업데이트에도 로그인·데이터 유지: 세션 슬라이딩 연장(만료 29일 미만 시 +30일 + 쿠키 갱신), 로그인·회원가입 모달 `로그인 상태 유지` 체크박스(기본 ON, ON=30일 쿠키+localStorage 토큰 / OFF=브라우저 세션 쿠키), 쿠키 유실 시 `Authorization: Bearer`·`X-Session-Token` 헤더 복원 + `Set-Cookie` 재발급 + WebSocket 계정 재연결, 로그아웃 시 저장 토큰·세션 무효화, Render 콜드 스타트 `/api/auth/me` 재시도, `DEPLOY_POLICY.md`(프로덕션 DB 미초기화·격리 스키마 테스트·무손실 스키마 변경)

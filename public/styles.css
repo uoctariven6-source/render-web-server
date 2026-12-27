@@ -1745,8 +1745,8 @@ html.dark .cloud-layer-near .cloud-puff { opacity: 0.24; }
   position: absolute;
   left: 0;
   top: 0;
-  width: 1600px;
-  height: 1000px;
+  width: 3200px;
+  height: 2000px;
   transform-origin: 0 0;
   will-change: transform;
 }

@@ -1,24 +1,28 @@
-// 수다방 v3.8 · 구름 마을 3D (Cloud Village 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v3.9 · 구름 마을 3D (Cloud Village 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
-// - 1600×1000 월드 좌표(서버/기존 프로토콜과 동일) → Three.js XZ 평면
-//     X = wx - 800, Z = wy - 500, Y = 위쪽  (월드 거리 = hypot(dx, dz) 그대로)
-// - 원근 카메라 + 3점 조명 + 반구광 + 부드러운 그림자 + 안개/하늘 그라데이션
-// - 라이트/다크 테마(html.dark)에 맞춰 하늘·별·가로등·창문·구름 색감 전환
-// - 중앙 구름 광장(분수·소원 나무·벤치·표지판) + 다리로 이어진 4개 구름 섬
-//     (카페 섬 · 전망대 풍차 섬 · 우체국 섬 · 별빛 집 섬) + 작은 구름 섬들
-// - 파스텔 지붕 오두막, 도는 풍차, 랜턴, 구름 나무, 우체통, 울타리, 열기구,
-//   날아다니는 새, 반짝이는 별 입자
-// - cloud_avatars 옵션(체형 4·테마 8·눈 6·헤어 5·액세서리 8·받침대 5·오라 4)을
-//   실제 3D 지오메트리(구·원뿔·토러스·별 돌출체 등)로 조립
-// - 아바타 빌더용 3D 회전 미리보기(createAvatarPreview)
+// - 3200×2000 월드 좌표(서버/기존 프로토콜과 동일) → Three.js XZ 평면
+//     X = wx - 1600, Z = wy - 1000, Y = 위쪽  (월드 거리 = hypot(dx, dz) 그대로)
+// - 원근 카메라 + 3점 조명 + 반구광 + 부드러운 그림자(플레이어 추적) + 안개/하늘 그라데이션
+// - 라이트/다크 테마(html.dark)에 맞춰 하늘·별·가로등·창문·실내등·구름 색감 전환
+// - v3.9 확장 구름 마을: 중앙 구름 광장 + 실제로 걸어 들어갈 수 있는 오픈형 장소들
+//     구름 카페(데크·바 카운터·에스프레소·디저트 진열·2인/4인 테이블·파라솔)
+//     구름 운동장(트랙·축구 골대 2·축구공·농구 코트/농구대·관중석·조명탑)
+//     구름 공원(굽이진 산책로·연못과 나무 다리·정자(파고라)·꽃밭·벤치)
+//     구름 식당(오픈 홀·오픈 주방 카운터/조리대·긴 식탁·4인/2인 테이블·펜던트)
+//     + 전망대 풍차 섬 · 우체국 섬 · 별빛 집 섬 + 작은 구름 섬들 + 넓은 구름 다리
+// - 아바타는 0.58배로 줄여(AVATAR_SCALE) 마을·건물·내부가 거대하고 시원하게 느껴짐
+//   (아바타 빌더 미리보기는 원래 크기 그대로)
+// - InstancedMesh 배칭(구름·울타리·가구·식기·꽃잎 등)과 적응형 해상도로 성능 유지
 // - WebGL 미지원 환경에서는 window.SUDACloud3D.available = false → 2D 폴백
 // ---------------------------------------------------------------------------
 import * as THREE from '/vendor/three.module.min.js';
 
-const VERSION = '3.8.1';
-const WORLD_W = 1600;
-const WORLD_H = 1000;
-const AVATAR_HEIGHT = 112; // 대략적인 아바타 키(월드 단위) — 오버레이/클릭 영역 계산용
+const VERSION = '3.9.0';
+const WORLD_W = 3200;
+const WORLD_H = 2000;
+const AVATAR_SCALE = 0.58; // v3.9: 캐릭터를 0.58배로 축소 (마을·건물은 그대로/확대 → 상대적 스케일 업)
+const AVATAR_RAW_HEIGHT = 112; // 아바타 원본 지오메트리 기준 대략적 키
+const AVATAR_HEIGHT = Math.round(AVATAR_RAW_HEIGHT * AVATAR_SCALE); // ≈ 65 월드 단위 — 오버레이/클릭 영역 계산용
 
 // ---------------------------------------------------------------------------
 // Geometry cache (shared unit geometries, scaled per mesh)
@@ -27,7 +31,7 @@ const GEO = {};
 const G = {
   sphere: () => GEO.sphere || (GEO.sphere = new THREE.SphereGeometry(1, 16, 12)),
   sphereHi: () => GEO.sphereHi || (GEO.sphereHi = new THREE.SphereGeometry(1, 28, 20)),
-  sphereLow: () => GEO.sphereLow || (GEO.sphereLow = new THREE.SphereGeometry(1, 10, 8)),
+  sphereLow: () => GEO.sphereLow || (GEO.sphereLow = new THREE.SphereGeometry(1, 8, 6)),
   box: () => GEO.box || (GEO.box = new THREE.BoxGeometry(1, 1, 1)),
   cone: () => GEO.cone || (GEO.cone = new THREE.ConeGeometry(1, 1, 20)),
   coneLow: () => GEO.coneLow || (GEO.coneLow = new THREE.ConeGeometry(1, 1, 8)),
@@ -376,11 +380,12 @@ function crescentShape(outerR, innerR, shiftX, shiftY) {
   return s;
 }
 
-function buildAvatar(cfgIn) {
+function buildAvatar(cfgIn, scale = AVATAR_SCALE) {
   const cfg = normalizeAvatarCfg(cfgIn);
   const th = themeOf(cfg.theme);
   const faceColor = cfg.theme === 'midnight' ? '#f3f5ff' : '#2a2f4a';
-  const group = new THREE.Group();      // yaw + position
+  const group = new THREE.Group();      // yaw + position (+ 전역 스케일)
+  group.scale.setScalar(scale);         // v3.9: 월드에서는 0.58배, 미리보기는 1배
   const tilt = new THREE.Group();       // bob / lean
   group.add(tilt);
 
@@ -719,7 +724,7 @@ const C = (h) => new THREE.Color(h);
 const THEME = {
   day: {
     skyTop: C('#4f9bff'), skyMid: C('#a9d9ff'), skyBot: C('#ffe2cc'),
-    fog: C('#c4e2ff'), fogNear: 1400, fogFar: 3700,
+    fog: C('#c4e2ff'), fogNear: 2300, fogFar: 6800,
     hemiSky: C('#eef6ff'), hemiGround: C('#ffc3a8'), hemiI: 0.55,
     key: C('#ffefd2'), keyI: 1.55, keyPos: [420, 640, 380],
     fill: C('#a9c8ff'), fillI: 0.38, fillPos: [-520, 320, 280],
@@ -728,7 +733,7 @@ const THEME = {
   },
   night: {
     skyTop: C('#070d26'), skyMid: C('#131c46'), skyBot: C('#2c2358'),
-    fog: C('#12183e'), fogNear: 1050, fogFar: 3000,
+    fog: C('#12183e'), fogNear: 1900, fogFar: 6000,
     hemiSky: C('#5a6ac0'), hemiGround: C('#1d1a3c'), hemiI: 0.34,
     key: C('#a9bcff'), keyI: 0.95, keyPos: [-360, 580, -220],
     fill: C('#3c4c9c'), fillI: 0.25, fillPos: [420, 260, 300],
@@ -749,14 +754,14 @@ function makeLightRig(scene, { shadows = true, mobile = false } = {}) {
     key.castShadow = true;
     const size = mobile ? 768 : 1024;
     key.shadow.mapSize.set(size, size);
-    key.shadow.camera.left = -700;
-    key.shadow.camera.right = 700;
-    key.shadow.camera.top = 580;
-    key.shadow.camera.bottom = -580;
+    key.shadow.camera.left = -780;
+    key.shadow.camera.right = 780;
+    key.shadow.camera.top = 700;
+    key.shadow.camera.bottom = -700;
     key.shadow.camera.near = 60;
-    key.shadow.camera.far = 2000;
-    key.shadow.bias = -0.0012;
-    key.shadow.normalBias = 1.1;
+    key.shadow.camera.far = 2600;
+    key.shadow.bias = -0.0009;
+    key.shadow.normalBias = 0.8;
   }
   scene.add(key);
   if (key.target) { key.target.position.set(0, 0, 0); scene.add(key.target); }
@@ -766,8 +771,17 @@ function makeLightRig(scene, { shadows = true, mobile = false } = {}) {
   const rim = new THREE.DirectionalLight(0xffd6ee, 0.65);
   rim.position.set(-60, 280, -700);
   scene.add(rim);
-  return {
+  const api = {
     hemi, key, fill, rim,
+    keyPos: [420, 640, 380],
+    // v3.9: 그림자 카메라(직교 범위)와 키 라이트를 플레이어(카메라 초점) 주변으로 이동
+    follow(tx, tz) {
+      key.position.set(this.keyPos[0] + tx, this.keyPos[1], this.keyPos[2] + tz);
+      if (key.target) {
+        key.target.position.set(tx, 0, tz);
+        key.target.updateMatrixWorld();
+      }
+    },
     apply(mix) {
       const d = THEME.day, n = THEME.night;
       hemi.color.copy(mixCol(_c1, d.hemiSky, n.hemiSky, mix));
@@ -780,6 +794,11 @@ function makeLightRig(scene, { shadows = true, mobile = false } = {}) {
         d.keyPos[1] + (n.keyPos[1] - d.keyPos[1]) * mix,
         d.keyPos[2] + (n.keyPos[2] - d.keyPos[2]) * mix
       );
+      this.keyPos = [
+        d.keyPos[0] + (n.keyPos[0] - d.keyPos[0]) * mix,
+        d.keyPos[1] + (n.keyPos[1] - d.keyPos[1]) * mix,
+        d.keyPos[2] + (n.keyPos[2] - d.keyPos[2]) * mix
+      ];
       fill.color.copy(mixCol(_c1, d.fill, n.fill, mix));
       fill.intensity = d.fillI + (n.fillI - d.fillI) * mix;
       fill.position.set(
@@ -796,28 +815,49 @@ function makeLightRig(scene, { shadows = true, mobile = false } = {}) {
       );
     }
   };
+  return api;
 }
 
 // ---------------------------------------------------------------------------
-// Cloud Village layout — 1600×1000 world coordinates (wx, wy)
+// Cloud Village layout — v3.9: 3200×2000 world coordinates (wx, wy)
+//   중앙 구름 광장 + 실사용 장소 7곳 (구름 카페 · 구름 운동장 · 구름 공원 ·
+//   구름 식당 · 전망대 풍차 섬 · 우체국 섬 · 별빛 집 섬)
+//   모두 오픈/반오픈(들보·기둥·부분 차양) 구조라 Orbit 시점에서도 내부가 시원하게
+//   보이고, 아바타가 실제로 안을 걸어 다닐 수 있는 넓은 공간입니다.
 // ---------------------------------------------------------------------------
 const ISLANDS = [
-  { id: 'plaza', name: '구름 광장', wx: 800, wy: 500, r: 150, top: '#e6d8ff', rim: '#ffffff', puffs: 16, depth: 1.15, labelY: 168 },
-  { id: 'cafe', name: '카페 섬', wx: 470, wy: 300, r: 88, top: '#ffd9b8', rim: '#ffffff', puffs: 11, depth: 1, labelY: 130 },
-  { id: 'windmill', name: '전망대 풍차 섬', wx: 1120, wy: 285, r: 90, top: '#cfe4ff', rim: '#ffffff', puffs: 11, depth: 1, labelY: 156 },
-  { id: 'post', name: '우체국 섬', wx: 480, wy: 705, r: 86, top: '#ffc9dc', rim: '#ffffff', puffs: 11, depth: 1, labelY: 130 },
-  { id: 'star', name: '별빛 집 섬', wx: 1115, wy: 710, r: 88, top: '#c4eedc', rim: '#ffffff', puffs: 11, depth: 1, labelY: 124 }
+  { id: 'plaza', name: '구름 광장', wx: 1600, wy: 1000, r: 320, top: '#d6c4ff', rim: '#ffffff', puffs: 22, depth: 1.6, labelY: 240 },
+  { id: 'cafe', name: '구름 카페', wx: 620, wy: 480, r: 250, top: '#a6e3b6', rim: '#ffffff', puffs: 16, depth: 1.3, labelY: 190 },
+  { id: 'sports', name: '구름 운동장', wx: 2350, wy: 470, r: 300, top: '#9fe0b0', rim: '#ffffff', puffs: 20, depth: 1.4, labelY: 204 },
+  { id: 'park', name: '구름 공원', wx: 620, wy: 1520, r: 300, top: '#a3e2b4', rim: '#ffffff', puffs: 20, depth: 1.4, labelY: 204 },
+  { id: 'restaurant', name: '구름 식당', wx: 2350, wy: 1530, r: 270, top: '#a8e4b8', rim: '#ffffff', puffs: 18, depth: 1.3, labelY: 196 },
+  { id: 'windmill', name: '전망대 풍차 섬', wx: 1600, wy: 300, r: 190, top: '#bcd8ff', rim: '#ffffff', puffs: 13, depth: 1.2, labelY: 252 },
+  { id: 'post', name: '우체국 섬', wx: 1600, wy: 1710, r: 180, top: '#ffbcd5', rim: '#ffffff', puffs: 12, depth: 1.1, labelY: 172 },
+  { id: 'star', name: '별빛 집 섬', wx: 2950, wy: 1000, r: 160, top: '#b4e8cf', rim: '#ffffff', puffs: 11, depth: 1, labelY: 156 }
 ];
+const PLACES = {
+  plaza: { name: '중앙 구름 광장', wx: 1600, wy: 1000, r: 320, kind: 'open' },
+  cafe: { name: '구름 카페', wx: 620, wy: 480, r: 250, kind: 'semi-open' },
+  sports: { name: '구름 운동장', wx: 2350, wy: 470, r: 300, kind: 'open' },
+  park: { name: '구름 공원', wx: 620, wy: 1520, r: 300, kind: 'open' },
+  restaurant: { name: '구름 식당', wx: 2350, wy: 1530, r: 270, kind: 'semi-open' },
+  windmill: { name: '전망대 풍차 섬', wx: 1600, wy: 300, r: 190, kind: 'landmark' },
+  post: { name: '우체국 섬', wx: 1600, wy: 1710, r: 180, kind: 'landmark' },
+  star: { name: '별빛 집 섬', wx: 2950, wy: 1000, r: 160, kind: 'landmark' }
+};
 const MINI_ISLETS = [
-  { wx: 625, wy: 455, r: 17, y: -4 },
-  { wx: 985, wy: 415, r: 15, y: 2 },
-  { wx: 620, wy: 590, r: 16, y: -10 },
-  { wx: 990, wy: 615, r: 16, y: -6 },
-  { wx: 800, wy: 205, r: 19, y: 16 },
-  { wx: 800, wy: 825, r: 18, y: -12 }
+  { wx: 1180, wy: 620, r: 34, y: -4 },
+  { wx: 1960, wy: 600, r: 30, y: 2 },
+  { wx: 1160, wy: 1400, r: 32, y: -10 },
+  { wx: 1960, wy: 1420, r: 30, y: -6 },
+  { wx: 1290, wy: 480, r: 26, y: 14 },
+  { wx: 1900, wy: 1540, r: 26, y: -12 },
+  { wx: 2740, wy: 760, r: 26, y: 8 },
+  { wx: 2740, wy: 1240, r: 26, y: -6 }
 ];
 const BRIDGES = [
-  ['plaza', 'cafe'], ['plaza', 'windmill'], ['plaza', 'post'], ['plaza', 'star']
+  ['plaza', 'cafe'], ['plaza', 'sports'], ['plaza', 'park'], ['plaza', 'restaurant'],
+  ['plaza', 'windmill'], ['plaza', 'post'], ['plaza', 'star']
 ];
 const toX = (wx) => wx - WORLD_W / 2;
 const toZ = (wy) => wy - WORLD_H / 2;
@@ -839,9 +879,48 @@ function buildVillage(scene) {
   const addPuff = (kind, r, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) => {
     (PUFFS[kind] || PUFFS.cloud).push({ r, x, y, z, sx, sy, sz, ry });
   };
-  // ---- Instanced wood boxes (fence posts/rails) ----
-  const WOOD_BOXES = [];
-  const addWoodBox = (w, h, d, x, y, z, ry = 0) => WOOD_BOXES.push({ w, h, d, x, y, z, ry });
+  // ---- Instanced props (같은 지오메트리+재질을 한 번의 드로우로 묶음) ----
+  const POOLS = new Map();
+  function poolAdd(geo, key, material, item) {
+    const merged = `${geo}|${material.uuid}`; // 같은 재질은 의미 키와 무관하게 한 풀로 배칭 (드로우콜 절감)
+    let p = POOLS.get(merged);
+    if (!p) { p = { geo, material, items: [] }; POOLS.set(merged, p); }
+    p.items.push(item);
+  }
+  function ibox(key, material, w, h, d, x, y, z, o = {}) {
+    poolAdd('box', key, material, { w, h, d, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 });
+  }
+  function icyl(key, material, r, h, x, y, z, o = {}) {
+    poolAdd('cyl', key, material, { w: r, h, d: r, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 });
+  }
+  function icone(key, material, r, h, x, y, z, o = {}) {
+    poolAdd('cone', key, material, { w: r, h, d: r, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0 });
+  }
+  function isph(key, material, r, x, y, z, sx = 1, sy = 1, sz = 1) {
+    poolAdd('sph', key, material, { w: r * sx, h: r * sy, d: r * sz, x, y, z, rx: 0, ry: 0, rz: 0 });
+  }
+  // 섬/건물 바닥 높이 (아바타가 데크·식당 홀·운동장 코트 안에서 바닥 위에 서도록)
+  const FLOORS = [];
+  function addFloorRect(cx, cz, hw, hd, y) {
+    FLOORS.push({ x0: cx - hw, x1: cx + hw, z0: cz - hd, z1: cz + hd, y });
+  }
+  function floorAt(wx, wy) {
+    const X = wx - WORLD_W / 2;
+    const Z = wy - WORLD_H / 2;
+    let y = 0;
+    for (const f of FLOORS) {
+      if (X >= f.x0 && X <= f.x1 && Z >= f.z0 && Z <= f.z1 && f.y > y) y = f.y;
+    }
+    return y;
+  }
+  function rotOff(ox, oz, ry) {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    return [ox * c + oz * s, -ox * s + oz * c];
+  }
+  function islandCenter(id) {
+    const d = islandById(id);
+    return [toX(d.wx), toZ(d.wy)];
+  }
 
   // shared materials
   const mCloud = mat('#ffffff', { roughness: 1, emissive: '#dcecff', emissiveDay: 0.16, emissiveNight: 0.03 });
@@ -849,12 +928,16 @@ function buildVillage(scene) {
   const mCloudDeep = mat('#b2cbf4', { roughness: 1, emissive: '#9fc0f7', emissiveDay: 0.1, emissiveNight: 0.05 });
   const mWood = mat('#c08f60', { roughness: 0.85 });
   const mWoodDark = mat('#9c6f45', { roughness: 0.85 });
+  const mWoodLight = mat('#e2bd8f', { roughness: 0.85 });
+  const mDeck = mat('#e6c293', { roughness: 0.88 });
+  const mDeckLine = mat('#cfa574', { roughness: 0.9 });
   const mTrunk = mat('#c39b74', { roughness: 0.9 });
   const mLeaf = mat('#ffffff', { roughness: 0.95 });
   const mLeafPink = mat('#ffd9e6', { roughness: 0.95 });
   const mLeafMint = mat('#d6f5e6', { roughness: 0.95 });
   const mLeafLilac = mat('#e6ddff', { roughness: 0.95 });
   const mLeafBlue = mat('#dcebff', { roughness: 0.95 });
+  const NO_CAST_MATS = new Set(); // 아래에서 재질 정의 후 채움 (바닥·라인 등 그림자 불필요 풀)
   const mWindow = mat('#ffe2a8', { roughness: 0.4, emissive: '#ffc45e', emissiveDay: 0.55, emissiveNight: 2.5 });
   const mWindowFrame = mat('#8a6b55', { roughness: 0.8 });
   const mLamp = mat('#ffe9a8', { roughness: 0.35, emissive: '#ffcf66', emissiveDay: 0.7, emissiveNight: 2.9 });
@@ -865,10 +948,50 @@ function buildVillage(scene) {
   const mStoneShade = mat('#c9bde8', { roughness: 0.95 });
   const mGold = mat('#ffe066', { roughness: 0.35, metalness: 0.2, emissive: '#ffcf4d', emissiveDay: 0.5, emissiveNight: 1.9 });
   const mDark = mat('#3d4363', { roughness: 0.60 });
-  const stats = { houses: 0, trees: 0, lanterns: 0, windows: 0, fences: 0, islands: ISLANDS.length, miniIslets: MINI_ISLETS.length, bridges: BRIDGES.length };
+  // v3.9 실사용 장소 재질
+  const mGrass = mat('#86d99a', { roughness: 0.95 });
+  const mGrassLight = mat('#9be6ab', { roughness: 0.95 });
+  const mTrack = mat('#e8a17c', { roughness: 0.92 });
+  const mLine = mat('#ffffff', { roughness: 0.7, emissive: '#ffffff', emissiveDay: 0.06, emissiveNight: 0.14 });
+  const mCourt = mat('#7fa8e8', { roughness: 0.88 });
+  const mBleacher = mat('#e3ebff', { roughness: 0.9 });
+  const mWallCream = mat('#fff3e2', { roughness: 0.9 });
+  const mFloorWood = mat('#e8c59a', { roughness: 0.86 });
+  const mFloorLine = mat('#c99b6d', { roughness: 0.9 });
+  const mCounter = mat('#fbf1e2', { roughness: 0.6 });
+  const mMetal = mat('#d7dce8', { roughness: 0.35, metalness: 0.45 });
+  const mDarkMetal = mat('#4a5068', { roughness: 0.5, metalness: 0.3 });
+  const mGlass = mat('#eaf6ff', { roughness: 0.15, metalness: 0.05, opacity: 0.26 });
+  const mAwningPink = mat('#ff9fb5', { roughness: 0.85 });
+  const mAwningWhite = mat('#ffffff', { roughness: 0.85 });
+  const mAwningCream = mat('#ffe2b8', { roughness: 0.85 });
+  const mCushionPink = mat('#ffd3e0', { roughness: 0.9 });
+  const mCushionBlue = mat('#d7e6ff', { roughness: 0.9 });
+  const mCushionMint = mat('#d6f5e6', { roughness: 0.9 });
+  const mCushionYellow = mat('#ffe9b8', { roughness: 0.9 });
+  const mPlate = mat('#ffffff', { roughness: 0.5 });
+  const mFoodOrange = mat('#ffb45e', { roughness: 0.7 });
+  const mFoodRed = mat('#ff7d7d', { roughness: 0.7 });
+  const mFoodGreen = mat('#8fdc9f', { roughness: 0.7 });
+  const mPastry = mat('#ffcf8a', { roughness: 0.75 });
+  const mRed = mat('#e5484d', { roughness: 0.5 });
+  const mPath = mat('#e8d8ba', { roughness: 0.95 });
+  const mRoofBlue = mat('#9fc4ff', { roughness: 0.8 });
+  const mPetalPink = mat('#ff9fb5', { roughness: 0.7, emissive: '#ff9fb5', emissiveDay: 0.06, emissiveNight: 0.45 });
+  const mPetalLilac = mat('#c3a6ff', { roughness: 0.7, emissive: '#c3a6ff', emissiveDay: 0.06, emissiveNight: 0.45 });
+  const mPetalYellow = mat('#ffd166', { roughness: 0.7, emissive: '#ffd166', emissiveDay: 0.06, emissiveNight: 0.45 });
+  const mPetalWhite = mat('#ffffff', { roughness: 0.7, emissive: '#ffffff', emissiveDay: 0.05, emissiveNight: 0.35 });
+  for (const m of [mLine, mPath, mFloorLine, mDeckLine, mGrassLight, mDeck, mFloorWood, mCourt, mTrack, mBleacher]) NO_CAST_MATS.add(m);
 
-  // Lantern / window / fountain glow comes from emissive materials + additive glow sprites
-  // (kept light-count small so the scene stays fast on mobile GPUs and software WebGL).
+  const stats = {
+    houses: 0, trees: 0, lanterns: 0, windows: 0, fences: 0,
+    islands: ISLANDS.length, miniIslets: MINI_ISLETS.length, bridges: BRIDGES.length,
+    places: Object.keys(PLACES).length, interiors: 4,
+    cafeTables: 0, cafeChairs: 0, sportsGoals: 0, basketballHoops: 0, bleachers: 0,
+    parkPond: 0, parkBridge: 0, parkPavilion: 0, parkTrees: 0, parkPathStones: 0, parkFlowerBeds: 0,
+    restTables: 0, restChairs: 0, pendants: 0, kitchens: 0, floors: 0
+  };
+
   const pointLights = [];
 
   // ---- helpers --------------------------------------------------------------
@@ -879,7 +1002,7 @@ function buildVillage(scene) {
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
     root.add(g);
-    const topGeo = new THREE.CylinderGeometry(r, r * 0.93, 13, 44);
+    const topGeo = new THREE.CylinderGeometry(r, r * 0.93, 13, 56);
     const top = new THREE.Mesh(topGeo, mat(def.top, { roughness: 0.95 }));
     top.position.y = -6.5;
     top.receiveShadow = true;
@@ -887,54 +1010,49 @@ function buildVillage(scene) {
     pickables.push(top);
     top.userData.islandId = def.id;
     // rim ring (white cloud lip)
-    const rim = torus(g, mat(def.rim, { roughness: 0.95 }), r - 0.5, 4.2, 0, 0.2, 0, { rx: Math.PI / 2, radial: 8, tubular: 48 });
+    const rim = torus(g, mat(def.rim, { roughness: 0.95 }), r - 0.5, 5.5, 0, 0.2, 0, { rx: Math.PI / 2, radial: 6, tubular: 44 });
     rim.receiveShadow = true;
-    // pastel center ring pattern on plaza
+    // pastel concentric paving rings on plaza
     if (def.id === 'plaza') {
-      const ring1 = new THREE.Mesh(new THREE.RingGeometry(52, 66, 48), mat('#e9dcff', { roughness: 0.95 }));
-      ring1.rotation.x = -Math.PI / 2;
-      ring1.position.y = 0.08;
-      ring1.receiveShadow = true;
-      g.add(ring1);
-      const ring2 = new THREE.Mesh(new THREE.RingGeometry(104, 114, 48), mat('#e3e9ff', { roughness: 0.95 }));
-      ring2.rotation.x = -Math.PI / 2;
-      ring2.position.y = 0.08;
-      ring2.receiveShadow = true;
-      g.add(ring2);
+      for (const [ri, ro, col] of [[112, 160, '#efe6ff'], [168, 238, '#e9dcff'], [246, 312, '#e3e9ff']]) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(ri, ro, 72), mat(col, { roughness: 0.95 }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        ring.receiveShadow = true;
+        g.add(ring);
+      }
     }
     // fluffy cloud underside (multiple layers for depth) — instanced puffs
+    // v3.9: 퍼프가 섬 윗면(광장·트랙·운동장 등) 위로 숫아오르지 않도록 아래쪽에 붙이고 납작하게 깔았습니다.
     const n = def.puffs || 12;
     const depth = def.depth || 1;
     for (let layer = 0; layer < 2; layer += 1) {
       const count = layer === 0 ? n : Math.round(n * 0.7);
       for (let i = 0; i < count; i += 1) {
         const a = (i / count) * Math.PI * 2 + layer * 0.35;
-        const rr = r * (layer === 0 ? 0.78 : 0.5) * (0.9 + ((i * 37) % 10) * 0.022);
-        const pr = r * (layer === 0 ? 0.36 : 0.42) * (0.85 + ((i * 17) % 7) * 0.04);
-        addPuff(layer === 0 ? 'cloud' : (i % 3 === 0 ? 'shade' : 'deep'), pr, cx + Math.cos(a) * rr, -18 - layer * 22 * depth - (i % 2) * 5, cz + Math.sin(a) * rr, 1, 0.62, 1);
+        const rr = r * (layer === 0 ? 0.86 : 0.55) * (0.9 + ((i * 37) % 10) * 0.022);
+        const pr = r * (layer === 0 ? 0.32 : 0.36) * (0.85 + ((i * 17) % 7) * 0.04);
+        const py = -(pr * 0.42) - 14 - layer * 26 * depth - (i % 2) * 5;
+        addPuff(layer === 0 ? 'cloud' : (i % 3 === 0 ? 'shade' : 'deep'), pr, cx + Math.cos(a) * rr, py, cz + Math.sin(a) * rr, 1, 0.55, 1);
       }
     }
     for (let i = 0; i < 5; i += 1) {
       const a = (i / 5) * Math.PI * 2 + 0.5;
-      addPuff('deep', r * 0.3, cx + Math.cos(a) * r * 0.3, -54 - (i % 2) * 12, cz + Math.sin(a) * r * 0.3, 1, 0.62, 1);
+      addPuff('deep', r * 0.28, cx + Math.cos(a) * r * 0.3, -62 - (i % 2) * 12, cz + Math.sin(a) * r * 0.3, 1, 0.55, 1);
     }
-    // soft bottom puffs
-    addPuff('shade', r * 0.42, cx, -64 * depth, cz, 1, 0.55, 1);
+    addPuff('shade', r * 0.42, cx, -62 * depth, cz, 1, 0.55, 1);
     return g;
   }
 
   function makeCloudTree(x, z, s = 1, tone = 'white') {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    root.add(g);
-    cyl(g, mTrunk, 5.5 * s, 7 * s, 34 * s, 0, 17 * s, 0, { cast: true });
+    // v3.9: 나무도 Instanced 풀로 배칭 (나무 47그루 × 5메시 → 드로우콜 절감)
+    icyl('treeTrunk', mTrunk, 6.4 * s, 34 * s, x, 17 * s, z);
     const leaf = tone === 'pink' ? mLeafPink : tone === 'mint' ? mLeafMint : tone === 'lilac' ? mLeafLilac : tone === 'blue' ? mLeafBlue : mLeaf;
-    sph(g, leaf, 22 * s, 0, 58 * s, 0, 1, 1, 1, { cast: true });
-    sph(g, leaf, 16 * s, -19 * s, 48 * s, 3 * s, 1, 1, 1, { cast: true });
-    sph(g, leaf, 16 * s, 19 * s, 48 * s, 3 * s, 1, 1, 1, { cast: true });
-    sph(g, leaf, 14 * s, 0, 76 * s, -2 * s, 1, 1, 1, { cast: true });
+    isph('treeLeaf_' + tone, leaf, 22 * s, x, 58 * s, z, 1, 1, 1);
+    isph('treeLeaf_' + tone, leaf, 16 * s, x - 19 * s, 48 * s, z + 3 * s, 1, 1, 1);
+    isph('treeLeaf_' + tone, leaf, 16 * s, x + 19 * s, 48 * s, z + 3 * s, 1, 1, 1);
+    isph('treeLeaf_' + tone, leaf, 14 * s, x, 76 * s, z - 2 * s, 1, 1, 1);
     stats.trees += 1;
-    return g;
   }
 
   function makeHouse(x, z, ry, opts = {}) {
@@ -951,26 +1069,20 @@ function buildVillage(scene) {
     const h = opts.h || 46;
     const d = opts.d || 52;
     box(g, wall, w, h, d, 0, h / 2, 0, { cast: true, receive: true });
-    // pastel 4-sided pyramid roof with overhang
     cone(g, roof, Math.max(w, d) * 0.86, h * 0.74, 0, h + h * 0.37, 0, { four: true, ry: Math.PI / 4, cast: true });
-    // roof trim
     box(g, mat(opts.trim || '#ffffff', { roughness: 0.9 }), w + 8, 4, d + 8, 0, h + 1, 0, {});
-    // chimney
     box(g, mat('#d9b9a6', { roughness: 0.9 }), 10, 24, 10, -w * 0.28, h + h * 0.5, -d * 0.22, { cast: true });
     box(g, mat('#fff2e0', { roughness: 0.9 }), 12, 4, 12, -w * 0.28, h + h * 0.5 + 13, -d * 0.22, {});
-    // door (front = +Z)
     box(g, doorM, w * 0.25, h * 0.52, 3, 0, h * 0.26, d / 2 + 1.6, { cast: false });
     sph(g, mGold, 1.8, w * 0.07, h * 0.27, d / 2 + 3.6, 1, 1, 0.7);
-    // step
     box(g, mStoneShade, w * 0.36, 4, 10, 0, 2, d / 2 + 5, {});
-    // windows (front ±, sides) — warm emissive at night
     const winW = opts.winSize || 14;
     const winH = winW;
     const winY = h * 0.62;
-    const addWindow = (wx, wy, wz, ry) => {
+    const addWindow = (wx, wy, wz, wry) => {
       const wg = new THREE.Group();
       wg.position.set(wx, wy, wz);
-      wg.rotation.y = ry;
+      wg.rotation.y = wry;
       g.add(wg);
       box(wg, mWindowFrame, winW + 4, winH + 4, 2.4, 0, 0, 0, {});
       box(wg, mWindow, winW, winH, 2.8, 0, 0, 0.4, {});
@@ -988,23 +1100,19 @@ function buildVillage(scene) {
   }
 
   function makeLanternPost(x, z, opts = {}) {
-    const s = opts.scale || 1;
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    root.add(g);
+    const s = opts.scale || 1.1;
     const poleM = opts.pole || mPole;
-    cyl(g, poleM, 2.4 * s, 3.2 * s, 62 * s, 0, 31 * s, 0, { cast: true });
-    cyl(g, poleM, 5.5 * s, 6.5 * s, 5 * s, 0, 2.5 * s, 0, {});
-    box(g, poleM, 16 * s, 2.6 * s, 2.6 * s, 6 * s, 60 * s, 0, {});
-    sph(g, mLamp, 7.2 * s, 13 * s, 55 * s, 0, 1, 1, 1, { cast: true });
-    cone(g, poleM, 5.4 * s, 6 * s, 13 * s, 63.5 * s, 0, { low: true });
+    icyl('lanternPole', poleM, 2.8 * s, 62 * s, x, 31 * s, z);
+    icyl('lanternPole', poleM, 6 * s, 5 * s, x, 2.5 * s, z);
+    ibox('lanternPole', poleM, 16 * s, 2.6 * s, 2.6 * s, x + 6 * s, 60 * s, z);
+    isph('lanternLamp', mLamp, 7.2 * s, x + 13 * s, 55 * s, z, 1, 1, 1);
+    icone('lanternPole', poleM, 5.4 * s, 6 * s, x + 13 * s, 63.5 * s, z);
     const glow = new THREE.Sprite(glowMat('#ffbe55', 0.6).clone());
-    glow.position.set(13 * s, 55 * s, 0);
-    glow.scale.set(54 * s, 54 * s, 1);
-    g.add(glow);
-    anim.lanternGlows.push({ sprite: glow, base: 54 * s, phase: Math.random() * 6.28 });
+    glow.position.set(x + 13 * s, 55 * s, z);
+    glow.scale.set(56 * s, 56 * s, 1);
+    root.add(glow);
+    anim.lanternGlows.push({ sprite: glow, base: 56 * s, phase: Math.random() * 6.28 });
     stats.lanterns += 1;
-    return g;
   }
 
   function makeStarLantern(x, z, poleColor) {
@@ -1018,9 +1126,9 @@ function buildVillage(scene) {
     anim.skyStars.push({ mesh: star, baseY: 68, phase: Math.random() * 6.28, spin: 0.8 });
     const glow = new THREE.Sprite(glowMat('#ffd166', 0.6).clone());
     glow.position.set(0, 68, 0);
-    glow.scale.set(50, 50, 1);
+    glow.scale.set(52, 52, 1);
     g.add(glow);
-    anim.lanternGlows.push({ sprite: glow, base: 50, phase: Math.random() * 6.28 });
+    anim.lanternGlows.push({ sprite: glow, base: 52, phase: Math.random() * 6.28 });
     stats.lanterns += 1;
     return g;
   }
@@ -1038,43 +1146,104 @@ function buildVillage(scene) {
     return g;
   }
 
-  function makeFence(cx, cz, r, a0, a1, count) {
-    const posts = [];
+  // 원형 울타리 — gaps(라디안) 방향은 다리 입구로 비워 둡니다.
+  function makeFenceWithGaps(cx, cz, r, gaps = [], opts = {}) {
+    const count = opts.count || Math.max(12, Math.round((Math.PI * 2 * r) / 42));
+    const gapHalf = opts.gapHalf == null ? 0.16 : opts.gapHalf;
+    const norm = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+    const angles = [];
     for (let i = 0; i < count; i += 1) {
-      const a = a0 + ((a1 - a0) * i) / (count - 1);
-      const px = cx + Math.cos(a) * r;
-      const pz = cz + Math.sin(a) * r;
-      addWoodBox(4.5, 20, 4.5, px, 10, pz, 0);
-      addPuff('cloud', 4.2, px, 21, pz, 1, 0.8, 1);
-      posts.push([px, pz]);
+      const a = (i / count) * Math.PI * 2;
+      if (gaps.some((g) => Math.abs(norm(a - g)) < gapHalf)) continue;
+      angles.push(a);
     }
-    for (let i = 0; i < posts.length - 1; i += 1) {
+    const step = (Math.PI * 2) / count;
+    const posts = angles.map((a) => [cx + Math.cos(a) * r, cz + Math.sin(a) * r]);
+    for (const [px, pz] of posts) {
+      ibox('fencePost', mWoodDark, 5, 26, 5, px, 13, pz);
+      addPuff('cloud', 4.8, px, 27, pz, 1, 0.8, 1);
+    }
+    for (let i = 0; i < angles.length; i += 1) {
+      let diff = angles[(i + 1) % angles.length] - angles[i];
+      if (diff <= 0) diff += Math.PI * 2;
+      if (diff > step * 1.8) continue; // 다리 입구(gap) 사이는 잇지 않음
       const [x1, z1] = posts[i];
-      const [x2, z2] = posts[i + 1];
+      const [x2, z2] = posts[(i + 1) % angles.length];
       const len = Math.hypot(x2 - x1, z2 - z1);
       const ang = Math.atan2(x2 - x1, z2 - z1);
-      addWoodBox(2.6, 3.6, len, (x1 + x2) / 2, 14, (z1 + z2) / 2, ang);
-      addWoodBox(2.6, 3.6, len, (x1 + x2) / 2, 6, (z1 + z2) / 2, ang);
+      for (const yy of [17, 8]) ibox('fenceRail', mWood, 2.8, 3.8, len, (x1 + x2) / 2, yy, (z1 + z2) / 2, { ry: ang });
     }
     stats.fences += 1;
-    return null;
   }
 
-  function makeSignboard(text, bg, fg, border) {
+  function makeSignboard(text, bg, fg, border, opts = {}) {
+    const bw = opts.w || 84;
+    const bh = opts.h || 18;
     const g = new THREE.Group();
-    box(g, mat(bg, { roughness: 0.85 }), 84, 17, 3, 0, 0, 0, { cast: true });
+    box(g, mat(bg, { roughness: 0.85 }), bw, bh, 3, 0, 0, 0, { cast: true });
     const sign = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture(text, { bg, fg, border, w: 420, h: 85, font: `700 44px ${KOREAN_FONT}` }), transparent: true }));
-    sign.scale.set(80, 16.2, 1);
+    sign.scale.set(bw - 4, bh - 2, 1);
     sign.position.set(0, 0, 1.8);
     g.add(sign);
     return g;
+  }
+
+  // 두 기둥 + 큰 간판 (장소 입구)
+  function makeBigSign(x, z, ry, text, opts = {}) {
+    const w = opts.w || 150;
+    const h = opts.h || 30;
+    const y = opts.y || 92;
+    const postH = opts.postH || 78;
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = ry;
+    root.add(g);
+    for (const side of [-1, 1]) box(g, mWoodDark, 6, postH, 6, side * (w / 2 - 12), postH / 2, 0, { cast: true });
+    const b = makeSignboard(text, opts.bg || '#ffffff', opts.fg || '#3b4a7a', opts.border || '#a9bbe6', { w, h });
+    b.position.set(0, y, 0);
+    g.add(b);
+    return g;
+  }
+
+  // 의자 · 탁자 · 식기 (Instanced 풀에 쌓아 드로우콜 절약)
+  function addChair(seatKey, seatMat, x, z, baseY, ry = 0, cushionMat = null) {
+    ibox(seatKey, seatMat, 20, 4, 20, x, baseY + 17, z, { ry });
+    const [bx, bz] = rotOff(0, -9, ry);
+    ibox(seatKey, seatMat, 20, 22, 3.6, x + bx, baseY + 29, z + bz, { ry });
+    for (const [lx, lz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) {
+      const [px, pz] = rotOff(lx, lz, ry);
+      ibox(seatKey + '-leg', mWoodDark, 3.6, 15, 3.6, x + px, baseY + 7.5, z + pz, { ry });
+    }
+    if (cushionMat) ibox(seatKey + '-cush', cushionMat, 17, 2.4, 17, x, baseY + 20, z, { ry });
+  }
+  function addTable(key, topMat, x, z, w, d, baseY, h, ry = 0) {
+    ibox(key, topMat, w, 3.6, d, x, baseY + h, z, { ry });
+    for (const [lx, lz] of [[-w / 2 + 5, -d / 2 + 5], [w / 2 - 5, -d / 2 + 5], [-w / 2 + 5, d / 2 - 5], [w / 2 - 5, d / 2 - 5]]) {
+      const [px, pz] = rotOff(lx, lz, ry);
+      ibox(key + '-leg', mWoodDark, 4, h - 2, 4, x + px, baseY + (h - 2) / 2, z + pz, { ry });
+    }
+  }
+  function addSetting(x, y, z, foodMat, foodKey) {
+    icyl('dishPlate', mPlate, 7.5, 1.3, x, y + 0.7, z);
+    isph('dishCup', mPlate, 3.2, x + 10, y + 4, z - 5, 1, 0.9, 1);
+    if (foodMat) isph(foodKey, foodMat, 4.6, x, y + 3.5, z, 1, 0.7, 1);
+  }
+  function makeFlowerPot(x, z, col, s = 1.3) {
+    icyl('pot', mat('#f3e8dc', { roughness: 0.9 }), 9 * s, 12 * s, x, 6 * s, z);
+    isph('potLeaf', mat('#8fd6a8', { roughness: 0.9 }), 9 * s, x, 14 * s, z, 1, 0.7, 1);
+    const fm = mat(col, { roughness: 0.7, emissive: col, emissiveDay: 0.08, emissiveNight: 0.5 });
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * Math.PI * 2;
+      isph('potPetal_' + col, fm, 3.6 * s, x + Math.cos(a) * 5 * s, 19 * s, z + Math.sin(a) * 5 * s, 1, 1, 0.8);
+    }
+    isph('potCenter', mGold, 2.8 * s, x, 20.5 * s, z, 1, 1, 0.8);
   }
 
   // ---- Islands ---------------------------------------------------------------
   const islandGroups = {};
   for (const def of ISLANDS) {
     islandGroups[def.id] = makeIsland(def);
-    const spr = makeLabelSprite(def.name, { scaleH: def.id === 'plaza' ? 26 : 22, font: `700 34px ${KOREAN_FONT}` });
+    const spr = makeLabelSprite(def.name, { scaleH: def.id === 'plaza' ? 30 : 26, font: `700 34px ${KOREAN_FONT}` });
     spr.position.set(toX(def.wx), def.labelY, toZ(def.wy));
     root.add(spr);
   }
@@ -1084,32 +1253,38 @@ function buildVillage(scene) {
     g.position.set(toX(m.wx), m.y, toZ(m.wy));
     root.add(g);
     cyl(g, mCloud, m.r * 0.95, m.r * 0.8, 9, 0, -4.5, 0, { low: true });
-    torus(g, mCloud, m.r * 0.92, 2.4, 0, 0, 0, { rx: Math.PI / 2, radial: 6, tubular: 20 });
+    torus(g, mCloud, m.r * 0.92, 2.8, 0, 0, 0, { rx: Math.PI / 2, radial: 6, tubular: 20 });
     addPuff('cloud', m.r * 0.55, toX(m.wx), m.y - 12, toZ(m.wy), 1, 0.7, 1);
     addPuff('shade', m.r * 0.4, toX(m.wx), m.y - 18, toZ(m.wy), 1, 0.6, 1);
-    if (m.r >= 17) {
-      makeCloudTree(toX(m.wx) + 3, toZ(m.wy) - 2, 0.42, m.wx % 2 ? 'pink' : 'mint');
-    }
+    if (m.r >= 26) makeCloudTree(toX(m.wx) + 3, toZ(m.wy) - 2, 0.46, m.wx % 2 ? 'pink' : 'mint');
   }
-  // bridges — puffy cloud paths
+  // bridges — puffy cloud paths (넓고 포근한 구름 산책로)
   for (const [aId, bId] of BRIDGES) {
     const a = islandById(aId);
     const b = islandById(bId);
     const ax = toX(a.wx), az = toZ(a.wy), bx = toX(b.wx), bz = toZ(b.wy);
     const dist = Math.hypot(bx - ax, bz - az);
     const ux = (bx - ax) / dist, uz = (bz - az) / dist;
-    const start = a.r + 4;
-    const end = dist - b.r - 4;
-    const count = Math.max(4, Math.round((end - start) / 26));
+    const start = a.r + 6;
+    const end = dist - b.r - 6;
+    const count = Math.max(4, Math.round((end - start) / 40));
     const ang = Math.atan2(ux, uz);
     for (let i = 0; i < count; i += 1) {
       const t = (i + 0.5) / count;
       const d = start + (end - start) * t;
       const px = ax + ux * d, pz = az + uz * d;
-      addPuff(i % 2 ? 'cloud' : 'shade', 26, px, -7 + (i % 3 === 0 ? 1.5 : 0), pz, 1.15, 0.4, 0.85, ang);
+      addPuff(i % 2 ? 'cloud' : 'shade', 40, px, -8 + (i % 3 === 0 ? 2 : 0), pz, 1.2, 0.42, 0.92, ang);
       if (i % 2 === 0) {
-        addPuff('cloud', 15, px - uz * 18, -5, pz + ux * 18, 1.1, 0.45, 0.9, ang);
-        addPuff('cloud', 15, px + uz * 18, -5, pz - ux * 18, 1.1, 0.45, 0.9, ang);
+        addPuff('cloud', 22, px - uz * 30, -5, pz + ux * 30, 1.15, 0.45, 0.9, ang);
+        addPuff('cloud', 22, px + uz * 30, -5, pz - ux * 30, 1.15, 0.45, 0.9, ang);
+      }
+    }
+    // 긴 다리(별빛 집)에는 가장자리 가로등
+    if (end - start > 520) {
+      for (const t of [0.22, 0.5, 0.78]) {
+        const d = start + (end - start) * t;
+        const px = ax + ux * d, pz = az + uz * d;
+        makeLanternPost(px - uz * 48, pz + ux * 48, { scale: 0.95 });
       }
     }
   }
@@ -1120,237 +1295,704 @@ function buildVillage(scene) {
   root.add(pickPlane);
   pickables.push(pickPlane);
 
-  // ---- Central plaza: fountain, wishing tree, benches, signpost, lanterns ----
+  // ===========================================================================
+  // 1) 중앙 구름 광장 (plaza) — 분수대 · 소원 나무 · 벤치 · 이정표 · 가로등
+  // ===========================================================================
   const plaza = islandGroups.plaza;
-  // fountain (at plaza center 0,0)
-  const fountain = new THREE.Group();
-  plaza.add(fountain);
-  cyl(fountain, mStone, 46, 50, 14, 0, 7, 0, { cast: true, receive: true });
-  torus(fountain, mCloud, 47, 4.5, 0, 14, 0, { rx: Math.PI / 2, radial: 8, tubular: 40 });
-  cyl(fountain, mWater, 40, 40, 3, 0, 13.6, 0, { roughness: 0.2 });
-  torus(fountain, mStoneShade, 40, 2, 0, 15, 0, { rx: Math.PI / 2, radial: 6, tubular: 40 });
-  cyl(fountain, mStone, 9, 12, 28, 0, 27, 0, { cast: true });
-  cyl(fountain, mStone, 22, 16, 5, 0, 42, 0, { cast: true });
-  cyl(fountain, mWater, 18, 18, 2, 0, 44.6, 0, { roughness: 0.2 });
-  cyl(fountain, mStone, 5, 7, 16, 0, 54, 0, { cast: true });
-  sph(fountain, mGold, 8.5, 0, 68, 0, 1, 1, 1, { cast: true });
-  const fountainStar = octa(fountain, mStarLamp, 6, 0, 83, 0, {});
-  anim.skyStars.push({ mesh: fountainStar, baseY: 83, phase: 0.4, spin: 1.3 });
-  const fGlow = new THREE.Sprite(glowMat('#ffc866', 0.55).clone());
-  fGlow.position.set(0, 68, 0);
-  fGlow.scale.set(78, 78, 1);
-  fountain.add(fGlow);
-  anim.lanternGlows.push({ sprite: fGlow, base: 78, phase: 0.2 });
-  // water droplets (arc jets)
-  const dropMat = mat('#c6ebff', { roughness: 0.2, emissive: '#9fd8ff', emissiveDay: 0.35, emissiveNight: 1.3 });
-  for (let i = 0; i < 16; i += 1) {
-    const d = sph(fountain, dropMat, 2.1, 0, 72, 0, 1, 1, 1, { low: true });
-    anim.droplets.push({ mesh: d, angle: (i / 16) * Math.PI * 2, phase: (i / 16) * 1.0 });
-  }
-
-  // wishing tree (소원 나무) east side of fountain
-  const tree = new THREE.Group();
-  tree.position.set(72, 0, -52);
-  plaza.add(tree);
-  cyl(tree, mTrunk, 7, 10, 58, 0, 29, 0, { cast: true });
-  cyl(tree, mTrunk, 4.2, 5, 26, -12, 62, 0, { rz: 0.7 });
-  cyl(tree, mTrunk, 4.2, 5, 26, 12, 62, 0, { rz: -0.7 });
-  sph(tree, mLeafPink, 25, 0, 86, 0, 1, 1, 1, { cast: true });
-  sph(tree, mLeafLilac, 19, -24, 76, 4, 1, 1, 1, { cast: true });
-  sph(tree, mLeafPink, 19, 24, 76, 4, 1, 1, 1, { cast: true });
-  sph(tree, mLeaf, 17, 0, 104, -2, 1, 1, 1, { cast: true });
-  sph(tree, mLeafLilac, 15, 6, 82, 16, 1, 1, 1, { cast: true });
-  sph(tree, mLeaf, 12, -10, 98, 12, 1, 1, 1, { cast: true });
-  for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2 + 0.3;
-    const rr = 20 + (i % 3) * 7;
-    const st = octa(tree, mStarLamp, 3.4, Math.cos(a) * rr, 64 + (i % 4) * 10, Math.sin(a) * rr * 0.7 + 6, {});
-    anim.skyStars.push({ mesh: st, baseY: 64 + (i % 4) * 10, phase: i * 0.8, spin: 1.1 });
-  }
-  const treeGlow = new THREE.Sprite(glowMat('#ffbcdc', 0.45).clone());
-  treeGlow.position.set(0, 86, 0);
-  treeGlow.scale.set(96, 96, 1);
-  tree.add(treeGlow);
-  anim.lanternGlows.push({ sprite: treeGlow, base: 96, phase: 1.4 });
-
-  // benches around fountain (facing center)
-  const benchR = 98;
-  const benchCushions = ['#ffd3e0', '#d7e6ff', '#d6f5e6', '#ffe9b8'];
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    makeBench(Math.cos(a) * benchR, Math.sin(a) * benchR, Math.atan2(-Math.cos(a), -Math.sin(a)), benchCushions[i]);
-  }
-  // signpost with 4 arrow boards near the south bridge entrance
-  const signpost = new THREE.Group();
-  signpost.position.set(-104, 0, 116);
-  plaza.add(signpost);
-  cyl(signpost, mWoodDark, 4, 5, 100, 0, 50, 0, { cast: true });
-  sph(signpost, mCloud, 6.5, 0, 103, 0);
-  const signDefs = [
-    ['카페 섬', '#ffe3ef', '#b3456b', '#ff9dbf', 82, -0.32, 0.30],
-    ['전망대 풍차 섬', '#dcebff', '#2f5aa8', '#8fb6ff', 62, 0.28, 0.26],
-    ['우체국 섬', '#fff0d2', '#9a6a1c', '#ffc96b', 42, -0.24, 0.26],
-    ['별빛 집 섬', '#e0f7ec', '#1f7a5a', '#7fd6b4', 22, 0.22, 0.26]
-  ];
-  for (const [text, bg, fg, border, y, ry, tilt] of signDefs) {
-    const b = makeSignboard(text, bg, fg, border);
-    b.position.set(text.length > 5 ? 8 : 4, y, 4);
-    b.rotation.y = ry;
-    b.rotation.z = text.length > 5 ? -0.04 : 0.03;
-    signpost.add(b);
-  }
-  // plaza lanterns + flowers
-  makeLanternPost(118, 92);
-  makeLanternPost(-120, -88);
-  makeLanternPost(-112, 96);
-  makeLanternPost(116, -98);
-  for (const [fx, fz, col] of [[-98, -44, '#ff9fb5'], [92, 56, '#c3a6ff'], [-60, 112, '#ffd166'], [104, 8, '#7fe0b0']]) {
-    const pot = new THREE.Group();
-    pot.position.set(fx, 0, fz);
-    plaza.add(pot);
-    cyl(pot, mat('#f3e8dc', { roughness: 0.9 }), 9, 7, 12, 0, 6, 0, { cast: true });
-    sph(pot, mat('#8fd6a8', { roughness: 0.9 }), 9, 0, 14, 0, 1, 0.7, 1);
-    const fm = mat(col, { roughness: 0.7, emissive: col, emissiveDay: 0.08, emissiveNight: 0.5 });
-    for (let i = 0; i < 5; i += 1) {
-      const a = (i / 5) * Math.PI * 2;
-      sph(pot, fm, 3.6, Math.cos(a) * 5, 19, Math.sin(a) * 5, 1, 1, 0.8);
+  {
+    const F = 1.7;
+    const fountain = new THREE.Group();
+    plaza.add(fountain);
+    cyl(fountain, mStone, 46 * F, 50 * F, 14 * F, 0, 7 * F, 0, { cast: true, receive: true });
+    torus(fountain, mCloud, 47 * F, 4.5 * F, 0, 14 * F, 0, { rx: Math.PI / 2, radial: 8, tubular: 48 });
+    cyl(fountain, mWater, 40 * F, 40 * F, 3 * F, 0, 13.6 * F, 0, { roughness: 0.2 });
+    torus(fountain, mStoneShade, 40 * F, 2 * F, 0, 15 * F, 0, { rx: Math.PI / 2, radial: 6, tubular: 48 });
+    cyl(fountain, mStone, 9 * F, 12 * F, 28 * F, 0, 27 * F, 0, { cast: true });
+    cyl(fountain, mStone, 22 * F, 16 * F, 5 * F, 0, 42 * F, 0, { cast: true });
+    cyl(fountain, mWater, 18 * F, 18 * F, 2 * F, 0, 44.6 * F, 0, { roughness: 0.2 });
+    cyl(fountain, mStone, 5 * F, 7 * F, 16 * F, 0, 54 * F, 0, { cast: true });
+    sph(fountain, mGold, 8.5 * F, 0, 68 * F, 0, 1, 1, 1, { cast: true });
+    const fountainStar = octa(fountain, mStarLamp, 6 * F, 0, 83 * F, 0, {});
+    anim.skyStars.push({ mesh: fountainStar, baseY: 83 * F, phase: 0.4, spin: 1.3 });
+    const fGlow = new THREE.Sprite(glowMat('#ffc866', 0.55).clone());
+    fGlow.position.set(0, 68 * F, 0);
+    fGlow.scale.set(78 * F, 78 * F, 1);
+    fountain.add(fGlow);
+    anim.lanternGlows.push({ sprite: fGlow, base: 78 * F, phase: 0.2 });
+    const dropMat = mat('#c6ebff', { roughness: 0.2, emissive: '#9fd8ff', emissiveDay: 0.35, emissiveNight: 1.3 });
+    for (let i = 0; i < 16; i += 1) {
+      const d = sph(fountain, dropMat, 1, 0, 72 * F, 0, 1, 1, 1, { low: true });
+      anim.droplets.push({ mesh: d, angle: (i / 16) * Math.PI * 2, phase: (i / 16) * 1.0, F });
     }
-    sph(pot, mGold, 2.8, 0, 20.5, 0, 1, 1, 0.8);
-  }
-  makeFence(0, 0, 140, Math.PI * 0.68, Math.PI * 1.32, 9);
-  makeFence(0, 0, 140, -Math.PI * 0.32, Math.PI * 0.32, 9);
 
-  // ---- Cafe island (카페 섬) — NW --------------------------------------------
-  const cafe = islandGroups.cafe;
-  makeHouse(-334, -214, 0.32, { wall: '#fff4e6', roof: '#ff9c78', door: '#b0744a', shutter: '#ffd08a', w: 74, h: 50, d: 56, scale: 1.05, winSize: 15 });
-  // cafe awning stripes
-  const awning = new THREE.Group();
-  awning.position.set(toX(470) - 4, 41, toZ(300) + 17);
-  awning.rotation.y = 0.32;
-  root.add(awning);
-  for (let i = 0; i < 6; i += 1) {
-    box(awning, mat(i % 2 ? '#ffffff' : '#ff9fb5', { roughness: 0.85 }), 10, 2.4, 20, -26 + i * 10.5, 0, 6, { rx: 0.28 });
-  }
-  // outdoor cafe tables + cups
-  for (const [tx, tz, col] of [[-262, -142, '#ffd3a8'], [-300, -118, '#d6f5e6']]) {
-    const tb = new THREE.Group();
-    tb.position.set(tx, 0, tz);
-    root.add(tb);
-    cyl(tb, mStoneShade, 11, 11, 3, 0, 20, 0, { cast: true });
-    cyl(tb, mPole, 2.2, 3, 19, 0, 9.5, 0, {});
-    cyl(tb, mat(col, { roughness: 0.8 }), 5.4, 4.4, 6, 2.5, 24.5, 1.5, { low: true });
-    torus(tb, mat(col, { roughness: 0.8 }), 3.2, 1.1, 6.4, 24.5, 0, { rz: Math.PI / 2, radial: 6, tubular: 12 });
-    for (const [sx, sz] of [[-16, 2], [15, -3]]) {
-      cyl(tb, mWood, 5, 5, 3, sx, 15, sz, { cast: true });
-      cyl(tb, mWoodDark, 2.4, 3, 14, sx, 7.5, sz, {});
+    // wishing tree (소원 나무) east side of fountain
+    const K = 1.7;
+    const tree = new THREE.Group();
+    tree.position.set(140, 0, -100);
+    plaza.add(tree);
+    cyl(tree, mTrunk, 7 * K, 10 * K, 58 * K, 0, 29 * K, 0, { cast: true });
+    cyl(tree, mTrunk, 4.2 * K, 5 * K, 26 * K, -12 * K, 62 * K, 0, { rz: 0.7 });
+    cyl(tree, mTrunk, 4.2 * K, 5 * K, 26 * K, 12 * K, 62 * K, 0, { rz: -0.7 });
+    sph(tree, mLeafPink, 25 * K, 0, 86 * K, 0, 1, 1, 1, { cast: true });
+    sph(tree, mLeafLilac, 19 * K, -24 * K, 76 * K, 4 * K, 1, 1, 1, { cast: true });
+    sph(tree, mLeafPink, 19 * K, 24 * K, 76 * K, 4 * K, 1, 1, 1, { cast: true });
+    sph(tree, mLeaf, 17 * K, 0, 104 * K, -2 * K, 1, 1, 1, { cast: true });
+    sph(tree, mLeafLilac, 15 * K, 6 * K, 82 * K, 16 * K, 1, 1, 1, { cast: true });
+    sph(tree, mLeaf, 12 * K, -10 * K, 98 * K, 12 * K, 1, 1, 1, { cast: true });
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2 + 0.3;
+      const rr = (20 + (i % 3) * 7) * K;
+      const yy = (64 + (i % 4) * 10) * K;
+      const st = octa(tree, mStarLamp, 3.4 * K, Math.cos(a) * rr, yy, Math.sin(a) * rr * 0.7 + 6 * K, {});
+      anim.skyStars.push({ mesh: st, baseY: yy, phase: i * 0.8, spin: 1.1 });
     }
+    const treeGlow = new THREE.Sprite(glowMat('#ffbcdc', 0.5).clone());
+    treeGlow.position.set(0, 86 * K, 0);
+    treeGlow.scale.set(96 * K, 96 * K, 1);
+    tree.add(treeGlow);
+    anim.lanternGlows.push({ sprite: treeGlow, base: 96 * K, phase: 1.4 });
+
+    // benches around fountain (facing center)
+    const benchR = 205;
+    const benchCushions = ['#ffd3e0', '#d7e6ff', '#d6f5e6', '#ffe9b8'];
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + 0.35;
+      makeBench(Math.cos(a) * benchR, Math.sin(a) * benchR, Math.atan2(-Math.cos(a), -Math.sin(a)), benchCushions[i % 4]);
+    }
+    // 이정표 (7개 장소 방향 한글 표지판)
+    const signpost = new THREE.Group();
+    signpost.position.set(-100, 0, 250);
+    plaza.add(signpost);
+    cyl(signpost, mWoodDark, 5, 6.5, 190, 0, 95, 0, { cast: true });
+    sph(signpost, mCloud, 8.5, 0, 194, 0);
+    const signDefs = [
+      ['구름 카페', '#ffe3ef', '#b3456b', '#ff9dbf', 168, -0.30, 0.26],
+      ['구름 운동장', '#dcebff', '#2f5aa8', '#8fb6ff', 143, 0.26, 0.22],
+      ['구름 공원', '#e0f7ec', '#1f7a5a', '#7fd6b4', 118, -0.26, 0.24],
+      ['구름 식당', '#fff0d2', '#9a6a1c', '#ffc96b', 93, 0.24, 0.24],
+      ['전망대 풍차', '#ece4ff', '#5b3fb0', '#b9a6ff', 68, -0.28, 0.22],
+      ['우체국', '#ffe6e6', '#b23a48', '#ffa8a8', 43, 0.28, 0.22],
+      ['별빛 집', '#e0f7ec', '#1f7a5a', '#7fd6b4', 20, -0.22, 0.2]
+    ];
+    for (const [text, bg, fg, border, y, ry, tilt] of signDefs) {
+      const b = makeSignboard(text, bg, fg, border, { w: 92, h: 19 });
+      b.position.set(text.length > 5 ? 10 : 5, y, 4);
+      b.rotation.y = ry;
+      b.rotation.z = tilt;
+      signpost.add(b);
+    }
+    // 환영 간판 (남쪽 다리 입구 옆)
+    const welcome = new THREE.Group();
+    welcome.position.set(95, 0, 258);
+    plaza.add(welcome);
+    box(welcome, mWoodDark, 7, 100, 7, -66, 50, 0, { cast: true });
+    box(welcome, mWoodDark, 7, 100, 7, 66, 50, 0, { cast: true });
+    const wb = makeSignboard('구름 마을', '#ffffff', '#3b4a7a', '#a9bbe6', { w: 160, h: 32 });
+    wb.position.set(0, 112, 0);
+    welcome.add(wb);
+
+    // plaza lanterns + flower pots + trees
+    for (const [lx, lz] of [[252, 62], [62, 262], [-62, 262], [-252, 62], [252, -62], [62, -262], [-62, -262], [-252, -62]]) makeLanternPost(lx, lz);
+    const potCols = ['#ff9fb5', '#c3a6ff', '#ffd166', '#7fe0b0'];
+    for (let i = 0; i < 8; i += 1) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      makeFlowerPot(Math.cos(a) * 218, Math.sin(a) * 218, potCols[i % 4], 1.35);
+    }
+    makeCloudTree(190, 160, 1.2, 'pink');
+    makeCloudTree(-190, 160, 1.2, 'lilac');
+    makeCloudTree(190, -165, 1.2, 'mint');
+    makeCloudTree(-190, -165, 1.2, 'white');
+    makeFenceWithGaps(0, 0, 310, [0, 0.615, -0.615, 1.571, -1.571, 2.653, -2.653], { count: 40 });
   }
-  makeCloudTree(toX(470) + 56, toZ(300) - 46, 1.0, 'pink');
-  makeCloudTree(toX(470) - 30, toZ(300) + 58, 0.82, 'white');
-  makeLanternPost(toX(470) + 62, toZ(300) + 40);
-  makeStarLantern(toX(470) - 64, toZ(300) - 6, '#ffa8c0');
-  makeFence(toX(470), toZ(300), 78, Math.PI * 0.55, Math.PI * 1.15, 7);
 
-  // ---- Observatory windmill island (전망대 풍차 섬) — NE ------------------------
-  const wmBase = islandGroups.windmill;
-  const wm = new THREE.Group();
-  wm.position.set(toX(1120), 0, toZ(285));
-  wm.rotation.y = Math.atan2(toX(800) - toX(1120), toZ(500) - toZ(285));
-  root.add(wm);
-  cyl(wm, mat('#f5eeff', { roughness: 0.9 }), 17, 25, 92, 0, 46, 0, { cast: true, receive: true });
-  torus(wm, mat('#ffd3e0', { roughness: 0.85 }), 24, 3, 0, 6, 0, { rx: Math.PI / 2, radial: 6, tubular: 28 });
-  torus(wm, mat('#ffd3e0', { roughness: 0.85 }), 18.5, 2.6, 0, 52, 0, { rx: Math.PI / 2, radial: 6, tubular: 28 });
-  cone(wm, mat('#ff9fb5', { roughness: 0.8 }), 21, 30, 0, 92 + 15, 0, { cast: true });
-  sph(wm, mGold, 4.2, 0, 124, 0, 1, 1, 1);
-  box(wm, mat('#b0744a', { roughness: 0.8 }), 15, 25, 3, 0, 12.5, 23.6, {});
-  // small balcony
-  torus(wm, mWood, 21, 2.2, 0, 58, 0, { rx: Math.PI / 2, radial: 6, tubular: 26 });
-  // rotor
-  const rotor = new THREE.Group();
-  rotor.position.set(0, 86, 24);
-  wm.add(rotor);
-  cyl(rotor, mat('#ffffff', { roughness: 0.7 }), 5, 5, 10, 0, 0, 0, { rx: Math.PI / 2, cast: true });
-  sph(rotor, mGold, 3.6, 0, 0, 6, 1, 1, 1);
-  const bladeM = mat('#fff8ee', { roughness: 0.8 });
-  const bladeEdge = mat('#ffc2d4', { roughness: 0.8 });
-  for (let i = 0; i < 4; i += 1) {
-    const arm = new THREE.Group();
-    arm.rotation.z = (i / 4) * Math.PI * 2;
-    rotor.add(arm);
-    box(arm, mWood, 4, 62, 3.4, 0, 31, 0, { cast: true });
-    box(arm, bladeM, 16, 46, 2, 0, 44, 0.8, { cast: true });
-    box(arm, bladeEdge, 16, 7, 2.4, 0, 68, 0.8, {});
+  // ===========================================================================
+  // 2) 구름 카페 (cafe · NW) — 오픈 데크 · 바 카운터 · 에스프레소 · 디저트 진열
+  //    · 2인/4인 테이블 · 야외 파라솔 좌석 (기둥+들보+뒤쪽 차양만 있는 반오픈)
+  // ===========================================================================
+  {
+    const [cx, cz] = islandCenter('cafe');
+    const floorY = 3.2;
+    const deckZ = cz + 30;
+    addFloorRect(cx, deckZ, 170, 150, floorY);
+    const deckMesh = box(root, mDeck, 340, 5, 300, cx, floorY - 2.5, deckZ, { receive: true });
+    pickables.push(deckMesh);
+    for (let i = 0; i < 20; i += 1) ibox('cafeDeckLine', mDeckLine, 334, 0.4, 1.2, cx, floorY + 0.12, cz - 116 + i * 15.6);
+    ibox('cafeTrim', mWoodDark, 348, 5.5, 5, cx, floorY - 2.3, cz - 120);
+    ibox('cafeTrim', mWood, 348, 5.5, 5, cx, floorY - 2.3, cz + 180);
+    ibox('cafeTrim', mWood, 5, 5.5, 300, cx - 170, floorY - 2.3, deckZ);
+    ibox('cafeTrim', mWood, 5, 5.5, 300, cx + 170, floorY - 2.3, deckZ);
+    const postH = 112;
+    for (const [lx, lz] of [[-160, -112], [160, -112], [-160, 44], [160, 44], [0, -112], [0, 44]]) {
+      icyl('cafePost', mWoodDark, 5.5, postH, cx + lx, floorY + postH / 2, cz + lz);
+    }
+    ibox('cafeBeam', mWoodDark, 340, 7.5, 7.5, cx, floorY + postH + 2, cz - 112);
+    ibox('cafeBeam', mWoodDark, 340, 7.5, 7.5, cx, floorY + postH + 2, cz + 44);
+    for (const lx of [-160, 0, 160]) ibox('cafeBeam', mWoodDark, 7, 7, 164, cx + lx, floorY + postH + 2, cz - 34);
+    // 뒷줄만 덮는 줄무늬 차양 (앞쪽은 들보만 → 위에서도 내부가 다 보임)
+    for (let i = 0; i < 14; i += 1) {
+      ibox(i % 2 ? 'cafeAwnW' : 'cafeAwnP', i % 2 ? mAwningWhite : mAwningPink, 24.4, 2.6, 110, cx - 157.2 + i * 24.2, floorY + postH + 7, cz - 60);
+    }
+    // 앞쪽 펄고라 전구 줄
+    for (let i = 0; i < 7; i += 1) {
+      const lx = -135 + i * 45;
+      icyl('cafeCord', mDark, 0.9, 14, cx + lx, floorY + postH - 7, cz + 44);
+      isph('cafeBulb', mStarLamp, 5.5, cx + lx, floorY + postH - 16, cz + 44);
+    }
+    for (const lx of [-90, 0, 90]) {
+      const gl = new THREE.Sprite(glowMat('#ffe08a', 0.5).clone());
+      gl.position.set(cx + lx, floorY + postH - 16, cz + 44);
+      gl.scale.set(52, 52, 1);
+      root.add(gl);
+      anim.lanternGlows.push({ sprite: gl, base: 52, phase: Math.random() * 6.28 });
+    }
+    // 바 뒤 선반 + 병 + 간판
+    ibox('cafeShelfUnit', mWood, 200, 96, 14, cx, floorY + 50, cz - 104);
+    for (const sy of [44, 68, 92]) ibox('cafeShelfLine', mWoodDark, 196, 3, 16, cx, floorY + sy, cz - 104);
+    const bottles = [[mFoodRed, 'R'], [mFoodOrange, 'O'], [mFoodGreen, 'G']];
+    for (let i = 0; i < 12; i += 1) {
+      const [bm, bk] = bottles[i % 3];
+      const baseY = [44, 68, 92][i % 3];
+      icyl('cafeBottle' + bk, bm, 3.2, 13, cx - 84 + i * 15.2, floorY + baseY + 8, cz - 104);
+    }
+    const cafeSign = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture('구름 카페', { bg: '#fff1ec', fg: '#b3456b', border: '#ff9dbf', w: 520, h: 130, font: `700 66px ${KOREAN_FONT}` }), transparent: true }));
+    cafeSign.scale.set(118, 29.5, 1);
+    cafeSign.position.set(cx, floorY + 120, cz - 102.5);
+    root.add(cafeSign);
+    // 바 카운터
+    ibox('cafeCounter', mCounter, 210, 44, 26, cx, floorY + 22, cz - 66);
+    ibox('cafeCounterFront', mWood, 210, 44, 4, cx, floorY + 22, cz - 54);
+    ibox('cafeCounterTop', mStone, 216, 4, 30, cx, floorY + 46, cz - 66);
+    // 에스프레소 머신
+    ibox('cafeMachine', mMetal, 38, 24, 24, cx - 58, floorY + 60, cz - 66);
+    ibox('cafeMachineDark', mDarkMetal, 30, 4, 20, cx - 58, floorY + 74, cz - 66);
+    for (const ox of [-8, 8]) {
+      icyl('cafeMachineDark', mDarkMetal, 4, 8, cx - 58 + ox, floorY + 55, cz - 52, { rx: Math.PI / 2 });
+      icyl('cafeCup', mPlate, 3.2, 6, cx - 58 + ox, floorY + 79, cz - 66);
+    }
+    icyl('cafeMachineDark', mDarkMetal, 1.4, 14, cx - 40, floorY + 57, cz - 53, { rz: 0.4 });
+    ibox('cafeMachineDark', mDarkMetal, 34, 2, 8, cx - 58, floorY + 50, cz - 52);
+    // 디저트 진열대
+    ibox('cafeCaseBase', mWoodDark, 74, 4, 24, cx + 42, floorY + 50, cz - 66);
+    ibox('cafeCaseGlass', mGlass, 72, 26, 22, cx + 42, floorY + 64, cz - 66);
+    ibox('cafeCaseShelf', mMetal, 68, 1.4, 18, cx + 42, floorY + 63, cz - 66);
+    for (let i = 0; i < 6; i += 1) {
+      const px = cx + 14 + i * 11.2;
+      isph(i % 2 ? 'cafePastry' : 'cafePastry2', i % 2 ? mPastry : mFoodOrange, 4.8, px, floorY + 69, cz - 66, 1, 0.8, 1);
+      isph('cafePastry', mPastry, 4.4, px, floorY + 55, cz - 66, 1, 0.8, 1);
+    }
+    // 계산대
+    ibox('cafeRegister', mDarkMetal, 16, 14, 14, cx + 96, floorY + 55, cz - 66);
+    ibox('cafeRegisterScreen', mGlass, 14, 11, 2, cx + 96, floorY + 68, cz - 64);
+    for (const ox of [-4, 6, 16]) icyl('cafeCup', mPlate, 3.2, 6, cx + ox, floorY + 51, cz - 65);
+    // 2인 테이블 4개 (실내)
+    for (const lx of [-95, 95]) {
+      for (const lz of [-22, 18]) {
+        const tx = cx + lx, tz = cz + lz;
+        addTable('cafeTableTop', mWoodLight, tx, tz, 34, 34, floorY, 30);
+        addChair('cafeChair', mWood, tx - 29, tz, floorY, Math.PI / 2, mCushionPink);
+        addChair('cafeChair', mWood, tx + 29, tz, floorY, -Math.PI / 2, mCushionPink);
+        addSetting(tx - 6, floorY + 33, tz, mPastry, 'cafePastry');
+        addSetting(tx + 6, floorY + 33, tz, null);
+        stats.cafeTables += 1;
+        stats.cafeChairs += 2;
+      }
+    }
+    // 4인 테이블 2개 (펄고라·테라스 앞)
+    for (const lx of [-92, 92]) {
+      const tx = cx + lx, tz = cz + 92;
+      addTable('cafeTableTop4', mWoodLight, tx, tz, 62, 46, floorY, 31);
+      addChair('cafeChair', mWood, tx - 15, tz - 36, floorY, 0, mCushionMint);
+      addChair('cafeChair', mWood, tx + 15, tz - 36, floorY, 0, mCushionMint);
+      addChair('cafeChair', mWood, tx - 15, tz + 36, floorY, Math.PI, mCushionMint);
+      addChair('cafeChair', mWood, tx + 15, tz + 36, floorY, Math.PI, mCushionMint);
+      for (const [ox, oz] of [[-15, -12], [15, -12], [-15, 12], [15, 12]]) addSetting(tx + ox, floorY + 34, tz + oz, null);
+      stats.cafeTables += 1;
+      stats.cafeChairs += 4;
+    }
+    // 야외 파라솔 좌석 2세트
+    for (const lx of [-135, 135]) {
+      const tx = cx + lx, tz = cz + 150;
+      icyl('cafeParaPole', mPole, 2.6, 94, tx, floorY + 47, tz);
+      cone(root, mAwningPink, 50, 22, tx, floorY + 100, tz, { low: true, cast: true });
+      torus(root, mAwningWhite, 49, 2.2, tx, floorY + 89.5, tz, { rx: Math.PI / 2, radial: 6, tubular: 28 });
+      cyl(root, mWoodLight, 20, 20, 3.6, tx, floorY + 31, tz, { cast: true });
+      addChair('cafeChair', mWood, tx - 28, tz, floorY, Math.PI / 2, mCushionYellow);
+      addChair('cafeChair', mWood, tx + 28, tz, floorY, -Math.PI / 2, mCushionYellow);
+      addSetting(tx - 6, floorY + 33, tz, mFoodOrange, 'cafePastry2');
+      addSetting(tx + 6, floorY + 33, tz, null);
+      stats.cafeTables += 1;
+      stats.cafeChairs += 2;
+    }
+    // 화분 · 간판 · 나무 · 가로등 · 울타리
+    makeFlowerPot(cx - 156, cz - 100, '#ff9fb5', 1.1);
+    makeFlowerPot(cx + 156, cz - 100, '#ffd166', 1.1);
+    makeFlowerPot(cx - 156, cz + 166, '#c3a6ff', 1.1);
+    makeFlowerPot(cx + 156, cz + 166, '#7fe0b0', 1.1);
+    makeBigSign(cx, cz + 224, 0, '구름 카페', { bg: '#fff1ec', fg: '#b3456b', border: '#ff9dbf', w: 140, h: 28, y: 88 });
+    makeCloudTree(cx + 185, cz - 55, 1.5, 'pink');
+    makeCloudTree(cx - 190, cz - 40, 1.4, 'white');
+    makeCloudTree(cx + 140, cz + 196, 1.3, 'mint');
+    makeCloudTree(cx - 140, cz + 196, 1.3, 'lilac');
+    makeCloudTree(cx, cz - 215, 1.5, 'pink');
+    makeLanternPost(cx + 210, cz + 95);
+    makeLanternPost(cx - 210, cz + 95);
+    makeLanternPost(cx + 100, cz + 225);
+    makeLanternPost(cx - 100, cz + 225);
+    makeFenceWithGaps(cx, cz, 242, [Math.atan2(1000 - 480, 1600 - 620)], { count: 26 });
   }
-  anim.windmill = rotor;
-  // lookout telescope
-  const scope = new THREE.Group();
-  scope.position.set(toX(1120) - 54, 0, toZ(285) + 40);
-  scope.rotation.y = -0.6;
-  root.add(scope);
-  const legM = mat('#9aa3c7', { roughness: 0.6 });
-  cyl(scope, legM, 1.8, 1.8, 46, -8, 22, 0, { rz: 0.28 });
-  cyl(scope, legM, 1.8, 1.8, 46, 8, 22, 0, { rz: -0.28 });
-  cyl(scope, legM, 1.8, 1.8, 46, 0, 22, 8, { rx: -0.28 });
-  const tube = cyl(scope, mGold, 5.2, 6.6, 44, 0, 52, 0, { rx: Math.PI / 2 - 0.5, cast: true });
-  cyl(scope, mDark, 4.2, 4.2, 4, 0, 63, 18, { rx: Math.PI / 2 - 0.5 });
-  makeCloudTree(toX(1120) + 52, toZ(285) + 44, 0.9, 'blue');
-  makeLanternPost(toX(1120) + 48, toZ(285) - 44);
-  makeFence(toX(1120), toZ(285), 80, -Math.PI * 0.42, Math.PI * 0.18, 7);
 
-  // ---- Post office island (우체국 섬) — SW ------------------------------------
-  const post = islandGroups.post;
-  makeHouse(toX(480) - 8, toZ(705) - 14, -0.3, { wall: '#fff3f6', roof: '#a487ff', door: '#7c5ccc', shutter: '#ffc4d6', w: 66, h: 46, d: 52, scale: 1.0, winSize: 14, trim: '#ffffff' });
-  // 우체국 sign
-  const postSign = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture('우체국', { bg: '#ece4ff', fg: '#5b3fb0', border: '#b9a6ff', w: 260, h: 82, font: `700 40px ${KOREAN_FONT}` }), transparent: true }));
-  postSign.scale.set(34, 11, 1);
-  postSign.position.set(toX(480) + 8, 37, toZ(705) + 15);
-  postSign.rotation.y = -0.3;
-  root.add(postSign);
-  // red mailbox
-  const mailbox = new THREE.Group();
-  mailbox.position.set(toX(480) + 52, 0, toZ(705) + 34);
-  mailbox.rotation.y = -0.55;
-  root.add(mailbox);
-  const red = mat('#ff6b7a', { roughness: 0.55, emissive: '#ff6b7a', emissiveDay: 0.06, emissiveNight: 0.35 });
-  cyl(mailbox, mWoodDark, 3, 4, 26, 0, 13, 0, { cast: true });
-  box(mailbox, red, 18, 15, 24, 0, 33, 0, { cast: true });
-  cyl(mailbox, red, 9, 9, 24, 0, 40.5, 0, { rx: Math.PI / 2, cast: true });
-  box(mailbox, mDark, 12, 2, 1.5, 0, 36, 12.3, {});
-  box(mailbox, mat('#ffe066', { roughness: 0.5 }), 2, 10, 2, 10.5, 42, -2, {});
-  box(mailbox, mat('#ffe066', { roughness: 0.5 }), 6, 4, 1.6, 12.6, 46.5, -2, {});
-  makeCloudTree(toX(480) - 52, toZ(705) - 44, 0.92, 'lilac');
-  makeCloudTree(toX(480) + 36, toZ(705) - 52, 0.74, 'mint');
-  makeLanternPost(toX(480) - 52, toZ(705) + 44);
-  makeStarLantern(toX(480) + 58, toZ(705) - 16, '#ffb5a8');
-  makeFence(toX(480), toZ(705), 77, Math.PI * 0.12, Math.PI * 0.72, 7);
+  // ===========================================================================
+  // 3) 구름 운동장 (sports · NE) — 트랙·잔디 필드 · 축구 골대 2 · 축구공
+  //    · 농구 코트/농구대 · 관중석 스탠드 · 코트 라인 · 조명탑
+  // ===========================================================================
+  {
+    const [sx, sz] = islandCenter('sports');
+    const trackY = 3.0;
+    const trackMesh = box(root, mTrack, 474, 3, 304, sx, trackY - 1.5, sz, { receive: true });
+    pickables.push(trackMesh);
+    addFloorRect(sx, sz, 237, 152, trackY);
+    box(root, mGrass, 418, 0.8, 248, sx, trackY + 0.2, sz, { receive: true });
+    for (let i = 0; i < 8; i += 1) ibox('sportsStripe', mGrassLight, 416, 0.2, 13, sx, trackY + 0.66, sz - 108 + i * 31);
+    // 트랙 라인 3겹
+    for (const [hw, hd] of [[236, 150], [223, 137], [210, 124]]) {
+      ibox('sportsLine', mLine, hw * 2, 0.2, 2.2, sx, trackY + 0.12, sz - hd);
+      ibox('sportsLine', mLine, hw * 2, 0.2, 2.2, sx, trackY + 0.12, sz + hd);
+      ibox('sportsLine', mLine, 2.2, 0.2, hd * 2, sx - hw, trackY + 0.12, sz);
+      ibox('sportsLine', mLine, 2.2, 0.2, hd * 2, sx + hw, trackY + 0.12, sz);
+    }
+    // 축구 필드 라인
+    const grassY = trackY + 0.72;
+    ibox('sportsLine', mLine, 2.2, 0.2, 246, sx, grassY, sz); // 하프라인
+    torus(root, mLine, 34, 1.1, sx, grassY + 0.05, sz, { rx: Math.PI / 2, radial: 6, tubular: 40 });
+    icyl('sportsSpot', mLine, 2.4, 0.2, sx, grassY, sz);
+    for (const side of [-1, 1]) {
+      ibox('sportsLine', mLine, 2.2, 0.2, 118, sx + side * 162, grassY, sz);
+      for (const zz of [-58, 58]) ibox('sportsLine', mLine, 44, 0.2, 2.2, sx + side * 184, grassY, sz + zz);
+      ibox('sportsLine', mLine, 2.2, 0.2, 56, sx + side * 193, grassY, sz);
+      for (const zz of [-28, 28]) ibox('sportsLine', mLine, 14, 0.2, 2.2, sx + side * 200, grassY, sz + zz);
+    }
+    // 축구 골대 2개 + 골망
+    for (const side of [-1, 1]) {
+      const gx = sx + side * 209;
+      icyl('goalPost', mPlate, 2.8, 46, gx, grassY + 23, sz - 28);
+      icyl('goalPost', mPlate, 2.8, 46, gx, grassY + 23, sz + 28);
+      ibox('goalPost', mPlate, 2.8, 2.8, 59, gx, grassY + 46, sz);
+      ibox('goalNet', mGlass, 2, 46, 56, sx + side * 219, grassY + 23, sz);
+      ibox('goalNet', mGlass, 20, 0.6, 56, gx + side * 5, grassY + 46.3, sz);
+      stats.sportsGoals += 1;
+    }
+    // 축구공
+    const ballY = grassY + 14;
+    sph(root, mPlate, 14, sx, ballY, sz, 1, 1, 1, { hi: true, cast: true });
+    const patchMat = mat('#2f3550', { roughness: 0.6 });
+    for (const [px, py, pz] of [[0, 1, 0], [0.85, 0.35, 0.4], [-0.85, 0.35, -0.4], [0.2, -0.9, 0.4], [-0.3, 0.1, 0.95], [0.3, 0.1, -0.95]]) {
+      sph(root, patchMat, 4.8, sx + px * 11.4, ballY + py * 11.4, sz + pz * 11.4, 1, 1, 1, { low: true });
+    }
+    // 코너 깃발
+    for (const [fx, fz, col, key] of [[-207, -122, mRed, 'flagR'], [207, -122, mCushionBlue, 'flagB'], [-207, 122, mCushionYellow, 'flagY'], [207, 122, mCushionMint, 'flagM']]) {
+      icyl('flagPole', mPlate, 1.2, 30, sx + fx, grassY + 15, sz + fz);
+      ibox(key, col, 12, 8, 0.8, sx + fx + 6, grassY + 26, sz + fz);
+    }
+    // 관중석 스탠드 3단 (북쪽)
+    for (let t = 0; t < 3; t += 1) {
+      const bz = sz - 176 - t * 24;
+      const bh = 12 + t * 12;
+      ibox('bleacher', mBleacher, 340, bh, 24, sx, 3 + bh / 2, bz);
+      for (let i = 0; i < 8; i += 1) {
+        const px = sx - 147 + i * 42;
+        ibox(i % 2 ? 'bleacherPadB' : 'bleacherPadP', i % 2 ? mCushionBlue : mCushionPink, 32, 3, 16, px, 3 + bh + 1.5, bz);
+      }
+      stats.bleachers += 1;
+    }
+    // 농구 하프코트 (남쪽)
+    const bx0 = sx, bz0 = sz + 178;
+    const courtY = 4.4;
+    const courtMesh = box(root, mCourt, 150, 1.4, 74, bx0, courtY - 0.7, bz0, { receive: true });
+    pickables.push(courtMesh);
+    addFloorRect(bx0, bz0, 75, 37, courtY);
+    ibox('sportsLine', mLine, 150, 0.2, 2.2, bx0, courtY + 0.1, bz0 - 36);
+    ibox('sportsLine', mLine, 150, 0.2, 2.2, bx0, courtY + 0.1, bz0 + 36);
+    ibox('sportsLine', mLine, 2.2, 0.2, 74, bx0 - 74, courtY + 0.1, bz0);
+    ibox('sportsLine', mLine, 2.2, 0.2, 74, bx0 + 74, courtY + 0.1, bz0);
+    torus(root, mLine, 18, 1.0, bx0, courtY + 0.1, bz0 + 14, { rx: Math.PI / 2, radial: 6, tubular: 32 });
+    const hx = bx0, hz = bz0 + 37;
+    icyl('hoopPole', mPole, 3, 80, hx, courtY + 40, hz + 6);
+    ibox('hoopPole', mPole, 6, 4, 28, hx, courtY + 78, hz - 4);
+    ibox('hoopBoard', mPlate, 48, 32, 3.5, hx, courtY + 75, hz - 18);
+    ibox('hoopSquare', mRed, 17, 12, 1.2, hx, courtY + 71, hz - 19.8);
+    torus(root, mRed, 9.5, 1.4, hx, courtY + 62, hz - 24, { rx: Math.PI / 2, radial: 8, tubular: 24 });
+    cone(root, mGlass, 8.5, 16, hx, courtY + 54, hz - 24, { low: true, rx: Math.PI });
+    stats.basketballHoops += 1;
+    // 조명탑 4개
+    for (const [lx, lz] of [[-236, 168], [236, 168], [-236, -160], [236, -160]]) {
+      const fx = sx + lx, fz = sz + lz;
+      icyl('floodPole', mPole, 4.5, 150, fx, 75, fz);
+      ibox('floodHead', mLamp, 38, 10, 16, fx, 152, fz);
+      const gl = new THREE.Sprite(glowMat('#ffe08a', 0.55).clone());
+      gl.position.set(fx, 152, fz);
+      gl.scale.set(90, 90, 1);
+      root.add(gl);
+      anim.lanternGlows.push({ sprite: gl, base: 90, phase: Math.random() * 6.28 });
+      stats.lanterns += 1;
+    }
+    makeBigSign(sx - 232, sz + 150, -0.956, '구름 운동장', { bg: '#e3f0ff', fg: '#2f5aa8', border: '#8fb6ff', w: 150, h: 30, y: 92 });
+    makeCloudTree(sx, sz - 266, 1.5, 'mint');
+    makeCloudTree(sx + 264, sz, 1.4, 'pink');
+    makeCloudTree(sx - 264, sz, 1.4, 'white');
+    makeCloudTree(sx, sz + 268, 1.4, 'lilac');
+    makeLanternPost(sx + 262, sz + 60);
+    makeLanternPost(sx - 262, sz - 60);
+    makeLanternPost(sx + 110, sz + 256);
+    makeLanternPost(sx - 110, sz + 256);
+    makeFenceWithGaps(sx, sz, 288, [Math.atan2(1000 - 470, 1600 - 2350)], { count: 30 });
+  }
 
-  // ---- Starlight house island (별빛 집 섬) — SE --------------------------------
-  const star = islandGroups.star;
-  makeHouse(toX(1115) + 10, toZ(710) - 14, Math.PI - 0.35, { wall: '#f2fbf6', roof: '#5fc99a', door: '#3f8f6f', shutter: '#ffe08a', w: 60, h: 44, d: 50, scale: 0.86, winSize: 13 });
-  // little pond
-  const pond = new THREE.Group();
-  pond.position.set(toX(1115) - 40, 0, toZ(710) + 34);
-  root.add(pond);
-  torus(pond, mStone, 22, 3.2, 0, 2, 0, { rx: Math.PI / 2, radial: 8, tubular: 28 });
-  cyl(pond, mWater, 20, 20, 2, 0, 1.4, 0, { roughness: 0.2 });
-  sph(pond, mLeafMint, 7, -6, 2.2, 4, 1, 0.25, 1);
-  sph(pond, mLeafPink, 4.4, 6, 2.2, -4, 1, 0.3, 1);
-  // telescope on a little hillock
-  const sc2 = new THREE.Group();
-  sc2.position.set(toX(1115) + 50, 0, toZ(710) + 40);
-  sc2.rotation.y = 0.7;
-  root.add(sc2);
-  cyl(sc2, legM, 1.6, 1.6, 40, -7, 19, 0, { rz: 0.28 });
-  cyl(sc2, legM, 1.6, 1.6, 40, 7, 19, 0, { rz: -0.28 });
-  cyl(sc2, legM, 1.6, 1.6, 40, 0, 19, 7, { rx: -0.28 });
-  cyl(sc2, mat('#c3a6ff', { roughness: 0.5 }), 4.4, 5.6, 38, 0, 46, 0, { rx: Math.PI / 2 - 0.35, cast: true });
-  makeCloudTree(toX(1115) + 54, toZ(710) - 42, 0.88, 'mint');
-  makeCloudTree(toX(1115) - 56, toZ(710) - 34, 0.78, 'lilac');
-  makeStarLantern(toX(1115) - 6, toZ(710) + 56, '#9b8fe0');
-  makeStarLantern(toX(1115) + 2, toZ(710) - 56, '#9b8fe0');
-  makeStarLantern(toX(1115) - 58, toZ(710) + 14, '#9b8fe0');
-  makeBench(toX(1115) + 26, toZ(710) + 44, Math.PI - 0.5, '#d9ecff');
-  makeFence(toX(1115), toZ(710), 79, -Math.PI * 0.72, -Math.PI * 0.18, 6);
+  // ===========================================================================
+  // 4) 구름 공원 (park · SW) — 잔디밭 · 굽이진 산책로 · 연못과 나무 다리
+  //    · 쉼터 정자(파고라) · 풍성한 구름 나무 · 꽃밭 · 벤치 · 랜턴
+  // ===========================================================================
+  {
+    const [px, pz] = islandCenter('park');
+    // 굽이진 산책로 (Catmull-Rom 곡선을 따라 돌 디딤돌)
+    const pathControls = [
+      [238, -132], [165, -75], [90, -30], [30, 0], [-24, 0], [-90, 0], [-156, 0],
+      [-205, 40], [-185, 118], [-105, 150], [-10, 125], [85, 140], [150, 200],
+      [45, 238], [-70, 226], [-185, 226]
+    ];
+    const curve = new THREE.CatmullRomCurve3(pathControls.map(([lx, lz]) => new THREE.Vector3(lx, 0, lz)), false, 'catmullrom', 0.5);
+    const totalLen = curve.getLength();
+    const nStones = Math.round(totalLen / 14);
+    const pts = curve.getSpacedPoints(nStones);
+    for (const p of pts) icyl('parkPath', mPath, 17, 1.4, px + p.x, 0.7, pz + p.z);
+    for (const [lx, lz] of [[92, -42], [98, -62], [103, -82]]) icyl('parkPath', mPath, 15, 1.4, px + lx, 0.7, pz + lz);
+    stats.parkPathStones = nStones + 4;
+    // 연못 (local -90, 0) + 수련잎 + 돌
+    const pdx = px - 90, pdz = pz;
+    cyl(root, mWater, 56, 56, 2.4, pdx, 0.8, pdz, { roughness: 0.2 });
+    torus(root, mStone, 58, 5.5, pdx, 1.4, pdz, { rx: Math.PI / 2, radial: 8, tubular: 48 });
+    torus(root, mStoneShade, 54, 1.6, pdx, 1.9, pdz, { rx: Math.PI / 2, radial: 6, tubular: 40 });
+    for (const [lx, lz, r, col] of [[-22, 14, 8, mLeafMint], [18, -16, 7, mLeafPink], [-6, -24, 6, mLeafMint], [26, 20, 6, mLeafPink], [-34, -10, 6, mLeaf]]) {
+      sph(root, col, r, pdx + lx, 2.2, pdz + lz, 1, 0.22, 1, {});
+    }
+    for (const [lx, lz, r] of [[64, 18, 7], [-62, 26, 6], [44, -46, 6], [-30, 52, 5]]) sph(root, mStoneShade, r, pdx + lx, 3, pdz + lz, 1, 0.75, 1, { cast: true });
+    stats.parkPond += 1;
+    // 연못 위 아치형 나무 다리 (동→서)
+    const spans = 10;
+    for (let i = 0; i < spans; i += 1) {
+      const lx = -158 + 6 + i * 13.6;
+      const u = (i + 0.5) / spans;
+      const py = 5.5 + Math.sin(u * Math.PI) * 8;
+      ibox('parkBridgePlank', mWoodLight, 13, 3, 30, px + lx, py, pz);
+      for (const zz of [-15, 15]) {
+        ibox('parkBridgePost', mWoodDark, 2.8, 20, 2.8, px + lx, py + 11, pz + zz);
+        ibox('parkBridgeRail', mWood, 13.4, 3, 3, px + lx, py + 20, pz + zz);
+      }
+    }
+    addFloorRect(px - 90, pz, 68, 16, 11.5);
+    stats.parkBridge += 1;
+    // 쉼터 정자 (파고라) at local (95, -80)
+    const vx = px + 95, vz = pz - 80;
+    const pavBase = cyl(root, mStone, 46, 48, 2.4, vx, 1.2, vz, { receive: true });
+    pickables.push(pavBase);
+    addFloorRect(vx, vz, 46, 46, 2.4);
+    for (const [lx, lz] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) icyl('pavPost', mWoodDark, 4.5, 84, vx + lx, 2.4 + 42, vz + lz);
+    for (const [lx, lz, w, d] of [[0, -32, 74, 5], [0, 32, 74, 5], [-32, 0, 5, 74], [32, 0, 5, 74]]) ibox('pavBeam', mWood, w, 5, d, vx + lx, 2.4 + 86, vz + lz);
+    cone(root, mRoofBlue, 62, 28, vx, 2.4 + 86 + 16, vz, { low: true, cast: true });
+    sph(root, mGold, 5, vx, 2.4 + 86 + 32, vz, 1, 1, 1, {});
+    icyl('pavCord', mDark, 0.8, 12, vx, 2.4 + 80, vz);
+    isph('pavLamp', mLamp, 7.5, vx, 2.4 + 70, vz);
+    const pvGlow = new THREE.Sprite(glowMat('#ffd07a', 0.55).clone());
+    pvGlow.position.set(vx, 2.4 + 70, vz);
+    pvGlow.scale.set(56, 56, 1);
+    root.add(pvGlow);
+    anim.lanternGlows.push({ sprite: pvGlow, base: 56, phase: 1.1 });
+    ibox('pavBench', mWood, 56, 4, 12, vx, 2.4 + 24, vz - 24);
+    ibox('pavBenchCush', mCushionPink, 52, 3, 10, vx, 2.4 + 27, vz - 24);
+    ibox('pavBench', mWood, 12, 4, 56, vx - 24, 2.4 + 24, vz);
+    ibox('pavBenchCush', mCushionMint, 10, 3, 52, vx - 24, 2.4 + 27, vz);
+    ibox('pavBench', mWood, 12, 4, 56, vx + 24, 2.4 + 24, vz);
+    ibox('pavBenchCush', mCushionBlue, 10, 3, 52, vx + 24, 2.4 + 27, vz);
+    for (const [lx, lz] of [[-24, -24], [24, -24], [-24, 24], [24, 24]]) icyl('pavLeg', mWoodDark, 3.4, 22, vx + lx, 2.4 + 11, vz + lz);
+    stats.parkPavilion += 1;
+    // 풍성한 구름 나무
+    const parkTrees = [
+      [30, -270, 1.6, 'pink'], [-120, -250, 1.3, 'white'], [190, -200, 1.5, 'mint'], [270, -20, 1.4, 'white'],
+      [255, 90, 1.6, 'lilac'], [180, 235, 1.3, 'pink'], [-20, 272, 1.5, 'white'], [-195, 220, 1.4, 'mint'],
+      [-270, 120, 1.5, 'white'], [-265, -100, 1.4, 'pink'], [-170, -235, 1.3, 'lilac'], [60, -270, 1.2, 'mint'],
+      [-30, -112, 1.2, 'pink'], [150, 30, 1.2, 'white']
+    ];
+    for (const [lx, lz, s, tone] of parkTrees) {
+      makeCloudTree(px + lx, pz + lz, s, tone);
+      stats.parkTrees += 1;
+    }
+    // 꽃밭
+    for (const [lx, lz, tone] of [[-175, -25, 'pink'], [25, -185, 'lilac'], [205, 140, 'yellow'], [-55, 110, 'pink'], [125, 215, 'white']]) {
+      const fx = px + lx, fz = pz + lz;
+      isph('parkMound', mGrass, 17, fx, 2.2, fz, 1, 0.45, 1);
+      const petal = tone === 'lilac' ? mPetalLilac : tone === 'yellow' ? mPetalYellow : tone === 'white' ? mPetalWhite : mPetalPink;
+      for (let i = 0; i < 7; i += 1) {
+        const a = (i / 7) * Math.PI * 2 + lx;
+        isph('parkPetal_' + tone, petal, 4.2, fx + Math.cos(a) * 10, 6.5, fz + Math.sin(a) * 10, 1, 0.8, 1);
+      }
+      isph('parkPetalCenter', mGold, 2.6, fx, 7, fz, 1, 0.8, 1);
+      stats.parkFlowerBeds += 1;
+    }
+    makeBench(px - 200, pz + 85, 0.8, '#ffd3e0');
+    makeBench(px + 10, pz + 112, 3.0, '#d7e6ff');
+    makeBench(px + 140, pz + 180, -0.9, '#d6f5e6');
+    makeBench(px - 110, pz + 205, 0.2, '#ffe9b8');
+    for (const [lx, lz] of [[-230, -30], [60, -220], [235, 35], [-80, 255], [185, -160], [-250, 150]]) makeLanternPost(px + lx, pz + lz);
+    makeBigSign(px + 212, pz - 182, 2.06, '구름 공원', { bg: '#e0f7ec', fg: '#1f7a5a', border: '#7fd6b4', w: 130, h: 27, y: 88 });
+    makeFenceWithGaps(px, pz, 292, [Math.atan2(1000 - 1520, 1600 - 620)], { count: 30 });
+  }
+
+  // ===========================================================================
+  // 5) 구름 식당 (restaurant · SE) — 넓은 오픈 홀 · 오픈 주방 카운터/조리대
+  //    · 긴 식탁 · 4인/2인 테이블 · 식기/음식 · 따뜻한 펜던트 조명 · 간판
+  // ===========================================================================
+  {
+    const [rx, rz] = islandCenter('restaurant');
+    const floorY = 3.0;
+    const HW = 190, HD = 125;
+    const floorMesh = box(root, mFloorWood, HW * 2, 5, HD * 2, rx, floorY - 2.5, rz, { receive: true });
+    pickables.push(floorMesh);
+    addFloorRect(rx, rz, HW, HD, floorY);
+    for (let i = 0; i < 8; i += 1) ibox('restTileLine', mFloorLine, 1.4, 0.2, HD * 2 - 4, rx - 168 + i * 48, floorY + 0.12, rz);
+    for (let i = 0; i < 5; i += 1) ibox('restTileLine', mFloorLine, HW * 2 - 4, 0.2, 1.4, rx, floorY + 0.12, rz - 96 + i * 48);
+    // 낮은 벽 (남쪽 가운데 출입구 92 폭)
+    const wallH = 26, wallT = 7;
+    for (const side of [-1, 1]) {
+      ibox('restWall', mWallCream, 144, wallH, wallT, rx + side * 118, floorY + wallH / 2, rz + HD - 4);
+      ibox('restWall', mWallCream, wallT, wallH, HD * 2, rx + side * (HW - 4), floorY + wallH / 2, rz);
+      ibox('restWallTrim', mWood, 144, 3, wallT + 3, rx + side * 118, floorY + wallH + 1.5, rz + HD - 4);
+      ibox('restWallTrim', mWood, wallT + 3, 3, HD * 2, rx + side * (HW - 4), floorY + wallH + 1.5, rz);
+    }
+    ibox('restWall', mWallCream, HW * 2, wallH, wallT, rx, floorY + wallH / 2, rz - HD + 4);
+    ibox('restWallTrim', mWood, HW * 2, 3, wallT + 3, rx, floorY + wallH + 1.5, rz - HD + 4);
+    // 기둥 8개 + 오픈 지붕 들보
+    for (const [lx, lz] of [[-182, -117], [182, -117], [-182, 117], [182, 117], [-52, 117], [52, 117], [-52, -117], [52, -117]]) {
+      icyl('restPillar', mWoodDark, 5.5, 116, rx + lx, floorY + 58, rz + lz);
+    }
+    const beamY = floorY + 116;
+    ibox('restBeam', mWoodDark, HW * 2 + 6, 7.5, 7.5, rx, beamY, rz - 117);
+    ibox('restBeam', mWoodDark, HW * 2 + 6, 7.5, 7.5, rx, beamY, rz + 117);
+    for (const side of [-1, 1]) ibox('restBeam', mWoodDark, 7.5, 7.5, 240, rx + side * 182, beamY, rz);
+    for (let i = 0; i < 9; i += 1) ibox('restBeam', mWood, 6, 6, 236, rx - 168 + i * 42, beamY + 2, rz);
+    for (const lz of [-58, 0, 58]) ibox('restBeam', mWood, HW * 2, 5.5, 5.5, rx, beamY + 5, rz + lz);
+    // 주방 쪽만 덮는 줄무늬 차양
+    for (let i = 0; i < 13; i += 1) {
+      ibox(i % 2 ? 'restAwnW' : 'restAwnC', i % 2 ? mAwningWhite : mAwningCream, 28.6, 2.6, 56, rx - 178 + i * 29.6, beamY + 9, rz - 90);
+    }
+    // 오픈 주방 카운터
+    const kz = rz - 96;
+    ibox('restCounter', mCounter, 250, 46, 30, rx, floorY + 23, kz);
+    ibox('restCounterFront', mWood, 250, 44, 4, rx, floorY + 22, kz + 17);
+    ibox('restCounterTop', mStone, 256, 4.5, 34, rx, floorY + 47.5, kz);
+    icyl('restCounterFoot', mWoodDark, 4, 46, rx - 120, floorY + 23, kz + 13);
+    icyl('restCounterFoot', mWoodDark, 4, 46, rx + 120, floorY + 23, kz + 13);
+    // 조리대 (스토브) 서쪽
+    ibox('restStove', mDarkMetal, 96, 36, 20, rx - 72, floorY + 18, rz - 108);
+    for (let i = 0; i < 4; i += 1) torus(root, mRed, 8, 1.3, rx - 105 + (i % 2) * 34, floorY + 36.2, rz - 108 + (i < 2 ? -4 : 4), { rx: Math.PI / 2, radial: 6, tubular: 18 });
+    icyl('restPot', mMetal, 12, 15, rx - 72, floorY + 44, rz - 108);
+    icyl('restPot', mMetal, 10, 13, rx - 105, floorY + 43, rz - 108);
+    // 싱크/조리 준비대 동쪽
+    ibox('restSink', mMetal, 96, 40, 18, rx + 72, floorY + 20, rz - 108);
+    icyl('restFaucet', mMetal, 1.6, 16, rx + 72, floorY + 48, rz - 104);
+    // 뒤쪽 선반 + 접시/병
+    ibox('restShelf', mWood, 230, 72, 10, rx, floorY + 62, rz - 118.5);
+    for (const sy of [60, 84, 108]) ibox('restShelfLine', mWoodDark, 226, 3, 12, rx, floorY + sy, rz - 118.5);
+    for (let i = 0; i < 6; i += 1) icyl('restPlateStack', mPlate, 8.5, 6, rx - 90 + i * 36, floorY + 66, rz - 118.5);
+    for (let i = 0; i < 7; i += 1) {
+      icyl(i % 2 ? 'restJarR' : 'restJarG', i % 2 ? mFoodRed : mFoodGreen, 4.2, 12, rx - 96 + i * 32, floorY + 115, rz - 118.5);
+    }
+    stats.kitchens += 1;
+    // 긴 식탁 (세로 배치, local x=-105)
+    const ltx = rx - 105, ltz = rz + 20;
+    addTable('restLongTable', mWoodLight, ltx, ltz, 46, 150, floorY, 36);
+    ibox('restRunner', mCushionYellow, 16, 0.8, 140, ltx, floorY + 39.4, ltz);
+    for (const dz of [-50, 0, 50]) {
+      addSetting(ltx - 10, floorY + 39, ltz + dz, mFoodOrange, 'restFoodO');
+      addSetting(ltx + 10, floorY + 39, ltz + dz, mFoodRed, 'restFoodR');
+      addChair('restChair', mWood, ltx - 37, ltz + dz, floorY, Math.PI / 2, mCushionPink);
+      addChair('restChair', mWood, ltx + 37, ltz + dz, floorY, -Math.PI / 2, mCushionPink);
+    }
+    stats.restTables += 1;
+    stats.restChairs += 6;
+    // 4인 테이블 2개
+    for (const [lx, lz, cush] of [[55, -40, mCushionMint], [55, 62, mCushionBlue]]) {
+      const tx = rx + lx, tz = rz + lz;
+      addTable('restTable4', mWoodLight, tx, tz, 64, 54, floorY, 34);
+      for (const ox of [-15, 15]) {
+        addChair('restChair', mWood, tx + ox, tz - 38, floorY, 0, cush);
+        addChair('restChair', mWood, tx + ox, tz + 38, floorY, Math.PI, cush);
+        addSetting(tx + ox, floorY + 37, tz - 12, mFoodGreen, 'restFoodG');
+        addSetting(tx + ox, floorY + 37, tz + 12, mFoodOrange, 'restFoodO');
+      }
+      stats.restTables += 1;
+      stats.restChairs += 4;
+    }
+    // 2인 테이블 2개 (창가 쪽)
+    for (const lz of [-55, 72]) {
+      const tx = rx + 140, tz = rz + lz;
+      addTable('restTable2', mWoodLight, tx, tz, 36, 36, floorY, 32);
+      addChair('restChair', mWood, tx, tz - 27, floorY, 0, mCushionYellow);
+      addChair('restChair', mWood, tx, tz + 27, floorY, Math.PI, mCushionYellow);
+      addSetting(tx - 6, floorY + 35, tz, mFoodOrange, 'restFoodO');
+      addSetting(tx + 6, floorY + 35, tz, null);
+      stats.restTables += 1;
+      stats.restChairs += 2;
+    }
+    // 따뜻한 펜던트 조명
+    for (const [lx, lz] of [[-105, -30], [-105, 20], [-105, 70], [55, -40], [55, 62], [140, -55], [140, 72]]) {
+      const lampY = floorY + 86;
+      const topY = beamY + 5;
+      icyl('pendCord', mDark, 1.1, topY - lampY - 7, rx + lx, (topY + lampY + 7) / 2, rz + lz);
+      isph('pendLamp', mLamp, 7.5, rx + lx, lampY, rz + lz);
+      const gl = new THREE.Sprite(glowMat('#ffcf70', 0.5).clone());
+      gl.position.set(rx + lx, lampY, rz + lz);
+      gl.scale.set(52, 52, 1);
+      root.add(gl);
+      anim.lanternGlows.push({ sprite: gl, base: 52, phase: Math.random() * 6.28 });
+      stats.pendants += 1;
+    }
+    // 간판 (정면 빔 위) + 메뉴판
+    ibox('restSignBack', mWoodDark, 180, 42, 3.5, rx, beamY + 22, rz + 121);
+    const rSign = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture('구름 식당', { bg: '#fff1df', fg: '#9a5a1c', border: '#ffc27a', w: 520, h: 120, font: `700 66px ${KOREAN_FONT}` }), transparent: true }));
+    rSign.scale.set(174, 40, 1);
+    rSign.position.set(rx, beamY + 22, rz + 123);
+    root.add(rSign);
+    const menu = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture('오늘의 메뉴 · 수프 · 파스타 · 스테이크', { bg: '#fffaf0', fg: '#6b4a2a', border: '#e0b98a', w: 720, h: 96, font: `700 40px ${KOREAN_FONT}` }), transparent: true }));
+    menu.scale.set(110, 14.6, 1);
+    menu.position.set(rx, beamY - 6, rz - 60);
+    root.add(menu);
+    makeCloudTree(rx, rz - 250, 1.5, 'pink');
+    makeCloudTree(rx + 250, rz, 1.4, 'mint');
+    makeCloudTree(rx - 250, rz, 1.4, 'white');
+    makeCloudTree(rx, rz + 252, 1.4, 'lilac');
+    makeLanternPost(rx + 170, rz + 232);
+    makeLanternPost(rx - 170, rz + 232);
+    makeLanternPost(rx + 232, rz - 155);
+    makeLanternPost(rx - 232, rz - 155);
+    makeFenceWithGaps(rx, rz, 262, [Math.atan2(1000 - 1530, 1600 - 2350)], { count: 28 });
+  }
+
+  // ===========================================================================
+  // 6) 전망대 풍차 섬 (windmill · N) — 확장 스케일 풍차 · 망원경 · 나무 · 가로등
+  // ===========================================================================
+  {
+    const [wmx, wmz] = islandCenter('windmill');
+    const K = 1.55;
+    const wm = new THREE.Group();
+    wm.position.set(wmx, 0, wmz);
+    wm.rotation.y = 0; // 남쪽(광장)을 향해 문이 보이도록
+    root.add(wm);
+    cyl(wm, mat('#f5eeff', { roughness: 0.9 }), 17 * K, 25 * K, 92 * K, 0, 46 * K, 0, { cast: true, receive: true });
+    torus(wm, mat('#ffd3e0', { roughness: 0.85 }), 24 * K, 3 * K, 0, 6 * K, 0, { rx: Math.PI / 2, radial: 6, tubular: 32 });
+    torus(wm, mat('#ffd3e0', { roughness: 0.85 }), 18.5 * K, 2.6 * K, 0, 52 * K, 0, { rx: Math.PI / 2, radial: 6, tubular: 32 });
+    cone(wm, mat('#ff9fb5', { roughness: 0.8 }), 21 * K, 30 * K, 0, 92 * K + 15 * K, 0, { cast: true });
+    sph(wm, mGold, 4.2 * K, 0, 124 * K, 0, 1, 1, 1);
+    box(wm, mat('#b0744a', { roughness: 0.8 }), 15 * K, 25 * K, 3 * K, 0, 12.5 * K, 23.6 * K, {});
+    torus(wm, mWood, 21 * K, 2.2 * K, 0, 58 * K, 0, { rx: Math.PI / 2, radial: 6, tubular: 28 });
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 86 * K, 24 * K + 1.5);
+    wm.add(rotor);
+    cyl(rotor, mat('#ffffff', { roughness: 0.7 }), 5 * K, 5 * K, 10 * K, 0, 0, 0, { rx: Math.PI / 2, cast: true });
+    sph(rotor, mGold, 3.6 * K, 0, 0, 6 * K, 1, 1, 1);
+    const bladeM = mat('#fff8ee', { roughness: 0.8 });
+    const bladeEdge = mat('#ffc2d4', { roughness: 0.8 });
+    for (let i = 0; i < 4; i += 1) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (i / 4) * Math.PI * 2;
+      rotor.add(arm);
+      box(arm, mWood, 4 * K, 62 * K, 3.4 * K, 0, 31 * K, 0, { cast: true });
+      box(arm, bladeM, 16 * K, 46 * K, 2 * K, 0, 44 * K, 0.8, { cast: true });
+      box(arm, bladeEdge, 16 * K, 7 * K, 2.4 * K, 0, 68 * K, 0.8, {});
+    }
+    anim.windmill = rotor;
+    // 망원경 (lookout telescope)
+    const sk = 1.4;
+    const scope = new THREE.Group();
+    scope.position.set(wmx - 96, 0, wmz + 74);
+    scope.rotation.y = -0.6;
+    root.add(scope);
+    const legM = mat('#9aa3c7', { roughness: 0.6 });
+    cyl(scope, legM, 1.8 * sk, 1.8 * sk, 46 * sk, -8 * sk, 22 * sk, 0, { rz: 0.28 });
+    cyl(scope, legM, 1.8 * sk, 1.8 * sk, 46 * sk, 8 * sk, 22 * sk, 0, { rz: -0.28 });
+    cyl(scope, legM, 1.8 * sk, 1.8 * sk, 46 * sk, 0, 22 * sk, 8 * sk, { rx: -0.28 });
+    cyl(scope, mGold, 5.2 * sk, 6.6 * sk, 44 * sk, 0, 52 * sk, 0, { rx: Math.PI / 2 - 0.5, cast: true });
+    cyl(scope, mDark, 4.2 * sk, 4.2 * sk, 4 * sk, 0, 63 * sk, 18 * sk, { rx: Math.PI / 2 - 0.5 });
+    makeCloudTree(wmx + 104, wmz + 84, 1.3, 'blue');
+    makeCloudTree(wmx - 88, wmz - 92, 1.2, 'white');
+    makeCloudTree(wmx + 98, wmz - 88, 1.15, 'lilac');
+    makeLanternPost(wmx + 118, wmz - 36);
+    makeLanternPost(wmx - 108, wmz - 58);
+    makeStarLantern(wmx + 30, wmz - 118, '#c3a6ff');
+    makeFenceWithGaps(wmx, wmz, 180, [Math.PI / 2], { count: 22 });
+  }
+
+  // ===========================================================================
+  // 7) 우체국 섬 (post · S) — 우체국 오두막 · 빨간 우체통 · 나무 · 가로등
+  // ===========================================================================
+  {
+    const [pox, poz] = islandCenter('post');
+    makeHouse(pox - 8, poz - 12, -0.3, { wall: '#fff3f6', roof: '#a487ff', door: '#7c5ccc', shutter: '#ffc4d6', w: 84, h: 60, d: 66, scale: 1.25, winSize: 15, trim: '#ffffff' });
+    const postSign = new THREE.Mesh(G.plane(), new THREE.MeshBasicMaterial({ map: labelTexture('우체국', { bg: '#ece4ff', fg: '#5b3fb0', border: '#b9a6ff', w: 260, h: 82, font: `700 40px ${KOREAN_FONT}` }), transparent: true }));
+    postSign.scale.set(48, 15, 1);
+    postSign.position.set(pox + 8, 56, poz + 34);
+    postSign.rotation.y = -0.3;
+    root.add(postSign);
+    const red = mat('#ff6b7a', { roughness: 0.55, emissive: '#ff6b7a', emissiveDay: 0.06, emissiveNight: 0.35 });
+    const mailbox = new THREE.Group();
+    mailbox.position.set(pox + 78, 0, poz + 45);
+    mailbox.rotation.y = -0.55;
+    mailbox.scale.setScalar(1.6);
+    root.add(mailbox);
+    cyl(mailbox, mWoodDark, 3, 4, 26, 0, 13, 0, { cast: true });
+    box(mailbox, red, 18, 15, 24, 0, 33, 0, { cast: true });
+    cyl(mailbox, red, 9, 9, 24, 0, 40.5, 0, { rx: Math.PI / 2, cast: true });
+    box(mailbox, mDark, 12, 2, 1.5, 0, 36, 12.3, {});
+    box(mailbox, mat('#ffe066', { roughness: 0.5 }), 2, 10, 2, 10.5, 42, -2, {});
+    box(mailbox, mat('#ffe066', { roughness: 0.5 }), 6, 4, 1.6, 12.6, 46.5, -2, {});
+    makeCloudTree(pox - 92, poz - 78, 1.3, 'lilac');
+    makeCloudTree(pox + 70, poz - 96, 1.2, 'mint');
+    makeCloudTree(pox - 110, poz + 58, 1.1, 'white');
+    makeLanternPost(pox - 96, poz + 72);
+    makeLanternPost(pox + 102, poz - 46);
+    makeStarLantern(pox + 100, poz - 30, '#ffb5a8');
+    makeFenceWithGaps(pox, poz, 172, [-Math.PI / 2], { count: 22 });
+  }
+
+  // ===========================================================================
+  // 8) 별빛 집 섬 (star · E) — 별빛 오두막 · 연못 · 망원경 · 별빛 랜턴
+  // ===========================================================================
+  {
+    const [stx, stz] = islandCenter('star');
+    makeHouse(stx + 14, stz - 24, Math.PI - 0.35, { wall: '#f2fbf6', roof: '#5fc99a', door: '#3f8f6f', shutter: '#ffe08a', w: 68, h: 50, d: 56, scale: 1.15, winSize: 14 });
+    const pond = new THREE.Group();
+    pond.position.set(stx - 72, 0, stz + 56);
+    root.add(pond);
+    torus(pond, mStone, 36, 5, 0, 2, 0, { rx: Math.PI / 2, radial: 8, tubular: 32 });
+    cyl(pond, mWater, 33, 33, 2, 0, 1.4, 0, { roughness: 0.2 });
+    sph(pond, mLeafMint, 9, -10, 2.4, 6, 1, 0.25, 1);
+    sph(pond, mLeafPink, 6, 10, 2.4, -6, 1, 0.3, 1);
+    const sk = 1.3;
+    const sc2 = new THREE.Group();
+    sc2.position.set(stx + 82, 0, stz + 64);
+    sc2.rotation.y = 0.7;
+    root.add(sc2);
+    const legM = mat('#9aa3c7', { roughness: 0.6 });
+    cyl(sc2, legM, 1.6 * sk, 1.6 * sk, 40 * sk, -7 * sk, 19 * sk, 0, { rz: 0.28 });
+    cyl(sc2, legM, 1.6 * sk, 1.6 * sk, 40 * sk, 7 * sk, 19 * sk, 0, { rz: -0.28 });
+    cyl(sc2, legM, 1.6 * sk, 1.6 * sk, 40 * sk, 0, 19 * sk, 7 * sk, { rx: -0.28 });
+    cyl(sc2, mat('#c3a6ff', { roughness: 0.5 }), 4.4 * sk, 5.6 * sk, 38 * sk, 0, 46 * sk, 0, { rx: Math.PI / 2 - 0.35, cast: true });
+    makeCloudTree(stx + 92, stz - 66, 1.2, 'mint');
+    makeCloudTree(stx - 96, stz - 52, 1.1, 'lilac');
+    makeStarLantern(stx - 10, stz + 112, '#9b8fe0');
+    makeStarLantern(stx + 8, stz - 112, '#9b8fe0');
+    makeStarLantern(stx - 116, stz + 8, '#9b8fe0');
+    makeBench(stx + 52, stz + 82, Math.PI - 0.5, '#d9ecff');
+    makeFenceWithGaps(stx, stz, 152, [Math.PI], { count: 20 });
+  }
 
   // ---- Hot air balloons --------------------------------------------------------
   function makeBalloon(x, y, z, colors, s = 1) {
@@ -1374,13 +2016,13 @@ function buildVillage(scene) {
     glow.scale.set(34, 34, 1);
     g.add(glow);
     anim.lanternGlows.push({ sprite: glow, base: 34 * s, phase: Math.random() * 6.28 });
-    return { group: g, baseX: x, baseY: y, baseZ: z, phase: Math.random() * 6.28, drift: 16 + Math.random() * 14, speed: 0.22 + Math.random() * 0.16 };
+    return { group: g, baseX: x, baseY: y, baseZ: z, phase: Math.random() * 6.28, drift: 28 + Math.random() * 26, speed: 0.22 + Math.random() * 0.16 };
   }
-  anim.balloons.push(makeBalloon(-360, 165, -120, ['#ffb3c7', '#ffe0e8', '#fff4d6'], 1.0));
-  anim.balloons.push(makeBalloon(350, 190, 60, ['#a9d4ff', '#dcebff', '#fff1c9'], 0.86));
-  anim.balloons.push(makeBalloon(60, 250, -420, ['#c9b6ff', '#efe6ff', '#ffe9a8'], 0.8));
+  anim.balloons.push(makeBalloon(1100, 430, -960, ['#ffb3c7', '#ffe0e8', '#fff4d6'], 1.9));
+  anim.balloons.push(makeBalloon(-1180, 470, 960, ['#a9d4ff', '#dcebff', '#fff1c9'], 1.7));
+  anim.balloons.push(makeBalloon(-320, 520, -1060, ['#c9b6ff', '#efe6ff', '#ffe9a8'], 1.6));
 
-  // ---- Birds (slow circling flock) ---------------------------------------------
+  // ---- Birds (slow circling flock) ------------------------------------------------
   const birdMat = mat('#5b6592', { roughness: 0.8 });
   const birdMat2 = mat('#ffffff', { roughness: 0.8, emissive: '#ffffff', emissiveDay: 0.1, emissiveNight: 0.3 });
   for (let i = 0; i < 7; i += 1) {
@@ -1388,22 +2030,23 @@ function buildVillage(scene) {
     const wingL = box(g, i % 2 ? birdMat : birdMat2, 18, 1.4, 5.5, -9, 0, 0, {});
     const wingR = box(g, i % 2 ? birdMat : birdMat2, 18, 1.4, 5.5, 9, 0, 0, {});
     const body = sph(g, birdMat, 3.2, 0, 0, 0, 1.3, 0.8, 0.9, { low: true });
+    g.scale.setScalar(1.5);
     root.add(g);
     anim.birds.push({
       group: g, wingL, wingR, body,
-      radius: 150 + i * 42, height: 150 + (i % 4) * 32, speed: 0.16 + (i % 3) * 0.05,
+      radius: 340 + i * 84, height: 300 + (i % 4) * 64, speed: 0.16 + (i % 3) * 0.05,
       phase: i * 1.25, flap: 5 + (i % 3)
     });
   }
 
-  // ---- Night sky: stars, sun, moon ---------------------------------------------
-  const starCount = 900;
+  // ---- Night sky: stars, sun, moon -------------------------------------------------
+  const starCount = 1100;
   const sPos = new Float32Array(starCount * 3);
   const sCol = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i += 1) {
     const a = Math.random() * Math.PI * 2;
-    const el = Math.asin(Math.random() * 0.94 + 0.04); // above horizon
-    const R = 2100;
+    const el = Math.asin(Math.random() * 0.94 + 0.04);
+    const R = 4200;
     sPos[i * 3] = Math.cos(a) * Math.cos(el) * R;
     sPos[i * 3 + 1] = Math.sin(el) * R;
     sPos[i * 3 + 2] = Math.sin(a) * Math.cos(el) * R;
@@ -1415,39 +2058,37 @@ function buildVillage(scene) {
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
   starGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
-  const starMat = new THREE.PointsMaterial({ size: 2.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const starMat = new THREE.PointsMaterial({ size: 2.8, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const starPoints = new THREE.Points(starGeo, starMat);
   scene.add(starPoints);
   anim.starPoints = starPoints;
   anim.starMat = starMat;
 
-  // sun + moon sprites (additive glow)
   const sunSprite = new THREE.Sprite(glowMat('#fff0b8', 0.95).clone());
-  sunSprite.position.set(-900, 1050, -1900);
-  sunSprite.scale.set(420, 420, 1);
+  sunSprite.position.set(-1800, 2100, -3800);
+  sunSprite.scale.set(840, 840, 1);
   scene.add(sunSprite);
   anim.sunSprite = sunSprite;
   const moonSprite = new THREE.Sprite(glowMat('#dfe8ff', 0.9).clone());
-  moonSprite.position.set(950, 900, -1850);
-  moonSprite.scale.set(300, 300, 1);
+  moonSprite.position.set(1900, 1800, -3700);
+  moonSprite.scale.set(600, 600, 1);
   scene.add(moonSprite);
   anim.moonSprite = moonSprite;
-  // small moon disc (occludes the glow centre a bit)
   const moonDiscMat = new THREE.MeshBasicMaterial({ color: 0xf4f7ff, transparent: true, opacity: 0, fog: false });
   const moonDisc = new THREE.Mesh(G.circle(), moonDiscMat);
-  moonDisc.position.set(925, 878, -1840);
-  moonDisc.scale.setScalar(52);
+  moonDisc.position.set(1850, 1756, -3680);
+  moonDisc.scale.setScalar(104);
   scene.add(moonDisc);
   anim.moonDiscMat = moonDiscMat;
 
-  // ---- Background cloud banks (multi-layer depth) — instanced puffs -------------
-  for (let i = 0; i < 26; i += 1) {
-    const a = (i / 26) * Math.PI * 2 + (i % 3) * 0.22;
-    const R = 1040 + (i % 5) * 150 + Math.random() * 120;
+  // ---- Background cloud banks (multi-layer depth) — instanced puffs -----------------
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i / 24) * Math.PI * 2 + (i % 3) * 0.22;
+    const R = 2150 + (i % 5) * 300 + Math.random() * 220;
     const x = Math.cos(a) * R;
     const z = Math.sin(a) * R;
-    const y = -150 + (i % 6) * 58 + Math.random() * 30;
-    const s = 52 + (i % 4) * 28 + Math.random() * 30;
+    const y = -260 + (i % 6) * 112 + Math.random() * 50;
+    const s = 104 + (i % 4) * 56 + Math.random() * 52;
     const kind = i % 3 === 0 ? 'cloud' : i % 3 === 1 ? 'shade' : 'deep';
     addPuff(kind, s, x, y, z, 1.5, 0.62, 1.1);
     addPuff(kind, s * 0.72, x - s * 0.95, y - s * 0.1, z + s * 0.15, 1.2, 0.6, 1);
@@ -1455,25 +2096,25 @@ function buildVillage(scene) {
     addPuff('cloud', s * 0.55, x + s * 0.2, y + s * 0.3, z + s * 0.2, 1.1, 0.66, 1);
   }
 
-  // ---- Cloud sea below (fills the world, gives depth + landing feel) ------------
-  const seaDisc = new THREE.Mesh(new THREE.CircleGeometry(2600, 48), mat('#d3e6ff', { roughness: 1, emissive: '#b9d8ff', emissiveDay: 0.2, emissiveNight: 0.05 }));
+  // ---- Cloud sea below (fills the world, gives depth + landing feel) -----------------
+  const seaDisc = new THREE.Mesh(new THREE.CircleGeometry(4600, 56), mat('#d3e6ff', { roughness: 1, emissive: '#b9d8ff', emissiveDay: 0.2, emissiveNight: 0.05 }));
   seaDisc.rotation.x = -Math.PI / 2;
-  seaDisc.position.set(0, -88, 0);
+  seaDisc.position.set(0, -170, 0);
   root.add(seaDisc);
-  for (let i = 0; i < 34; i += 1) {
-    const a = (i / 34) * Math.PI * 2;
-    const R = 260 + (i % 5) * 160 + ((i * 53) % 90);
-    const s = 46 + ((i * 29) % 50);
-    const px = Math.cos(a) * R, pz = Math.sin(a) * R, py = -100 - (i % 3) * 10;
+  for (let i = 0; i < 36; i += 1) {
+    const a = (i / 36) * Math.PI * 2;
+    const R = 540 + (i % 5) * 320 + ((i * 53) % 180);
+    const s = 92 + ((i * 29) % 100);
+    const px = Math.cos(a) * R, pz = Math.sin(a) * R, py = -186 - (i % 3) * 18;
     addPuff(i % 2 ? 'cloud' : 'shade', s, px, py, pz, 1.7, 0.42, 1.3);
     addPuff('cloud', s * 0.7, px + s * 0.9, py + 2, pz, 1.4, 0.45, 1.2);
   }
 
-  // ---- Finalize instanced meshes ------------------------------------------------
+  // ---- Finalize instanced meshes -----------------------------------------------------
   {
     const dummy = new THREE.Object3D();
     const puffKinds = [['cloud', mCloud], ['shade', mCloudShade], ['deep', mCloudDeep]];
-    const puffGeo = new THREE.SphereGeometry(1, 12, 8);
+    const puffGeo = new THREE.SphereGeometry(1, 8, 6);
     for (const [kind, material] of puffKinds) {
       const list = PUFFS[kind];
       if (!list.length) continue;
@@ -1489,23 +2130,27 @@ function buildVillage(scene) {
       inst.frustumCulled = false;
       root.add(inst);
     }
-    if (WOOD_BOXES.length) {
-      const inst = new THREE.InstancedMesh(G.box(), mWood, WOOD_BOXES.length);
-      WOOD_BOXES.forEach((b, i) => {
-        dummy.position.set(b.x, b.y, b.z);
-        dummy.rotation.set(0, b.ry || 0, 0);
-        dummy.scale.set(b.w, b.h, b.d);
+    for (const [key, p] of POOLS) {
+      if (!p.items.length) continue;
+      const geo = p.geo === 'box' ? G.box() : p.geo === 'cyl' ? G.cylLow() : p.geo === 'cone' ? G.coneLow() : G.sphereLow();
+      const inst = new THREE.InstancedMesh(geo, p.material, p.items.length);
+      p.items.forEach((it, i) => {
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
+        dummy.scale.set(it.w, it.h, it.d);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
       });
       inst.instanceMatrix.needsUpdate = true;
-      inst.castShadow = true;
+      inst.castShadow = p.geo !== 'sph' && !NO_CAST_MATS.has(p.material);
+      inst.receiveShadow = false;
       inst.frustumCulled = false;
       root.add(inst);
     }
   }
+  stats.floors = FLOORS.length;
 
-  // ---- Village tick ------------------------------------------------------------
+  // ---- Village tick ---------------------------------------------------------------------
   function tick(dt, t) {
     const time = t / 1000;
     if (anim.windmill) anim.windmill.rotation.z -= dt * 0.85;
@@ -1513,14 +2158,14 @@ function buildVillage(scene) {
       const a = time * b.speed + b.phase;
       b.group.position.x = b.baseX + Math.sin(a) * b.drift;
       b.group.position.z = b.baseZ + Math.cos(a * 0.8) * b.drift * 0.7;
-      b.group.position.y = b.baseY + Math.sin(time * 0.7 + b.phase) * 12;
+      b.group.position.y = b.baseY + Math.sin(time * 0.7 + b.phase) * 16;
       b.group.rotation.y = Math.sin(a * 0.5) * 0.3;
     }
     for (const bd of anim.birds) {
       const a = time * bd.speed + bd.phase;
       const x = Math.cos(a) * bd.radius;
       const z = Math.sin(a) * bd.radius * 0.72;
-      const y = bd.height + Math.sin(time * 0.9 + bd.phase) * 14;
+      const y = bd.height + Math.sin(time * 0.9 + bd.phase) * 20;
       bd.group.position.set(x, y, z);
       bd.group.rotation.y = -a + Math.PI / 2;
       const flap = Math.sin(time * bd.flap + bd.phase) * 0.55;
@@ -1529,9 +2174,10 @@ function buildVillage(scene) {
     }
     for (const d of anim.droplets) {
       const u = ((time * 0.62 + d.phase) % 1 + 1) % 1;
-      const rr = 6 + u * 34;
-      d.mesh.position.set(Math.cos(d.angle) * rr, 76 + u * 22 - 62 * u * u, Math.sin(d.angle) * rr);
-      d.mesh.scale.setScalar(u > 0.9 ? 1.6 - u * 6 : 2.1);
+      const f = d.F || 1;
+      const rr = (6 + u * 34) * f;
+      d.mesh.position.set(Math.cos(d.angle) * rr, (76 + u * 22 - 62 * u * u) * f, Math.sin(d.angle) * rr);
+      d.mesh.scale.setScalar((u > 0.9 ? 1.6 - u * 6 : 2.1) * f * 1.6);
     }
     for (const s of anim.skyStars) {
       s.mesh.position.y = s.baseY + Math.sin(time * 1.8 + s.phase) * 2;
@@ -1545,13 +2191,13 @@ function buildVillage(scene) {
     }
   }
 
-  return { root, pickables, anim, stats, tick, pointLights, starMat, moonDiscMat, sunSprite, moonSprite };
+  return { root, pickables, anim, stats, tick, pointLights, starMat, moonDiscMat, sunSprite, moonSprite, floorAt, places: PLACES };
 }
 
 // ---------------------------------------------------------------------------
 // World (main cloud village scene)
 // ---------------------------------------------------------------------------
-const DEFAULT_CAM = { theta: 0, phi: 1.02, radiusDesktop: 590, radiusMobile: 660 };
+const DEFAULT_CAM = { theta: 0, phi: 1.02, radiusDesktop: 900, radiusMobile: 1020, minRadius: 380, maxRadius: 1950 };
 
 function createWorld(container) {
   if (!container) return null;
@@ -1583,8 +2229,19 @@ function createWorld(container) {
   canvas.setAttribute('aria-hidden', 'true');
   canvas.addEventListener('webglcontextlost', (event) => {
     if (disposed) return; // 해제 중에는 복구를 요청하지 않고 브라우저가 컨텍스트를 회수하게 둡니다.
-    // 모바일 백그라운드 전환 등으로 컨텍스트가 잃어도 자동 복구되도록 기본 동작을 취소합니다.
+    // 모바일 배경 전환 등으로 컨텍스트가 잃어도 자동 복구되도록 기본 동작을 취소합니다.
     event.preventDefault();
+    // v3.9: 브라우저 자동 복구가 늦은 환경도 있어 WEBGL_lose_context.restoreContext()로 복구를 요청합니다.
+    try {
+      const gl = renderer.getContext();
+      const ext = gl && typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_lose_context') : null;
+      if (ext && typeof ext.restoreContext === 'function') {
+        window.setTimeout(() => {
+          if (disposed) return;
+          try { if (gl.isContextLost()) ext.restoreContext(); } catch (_) { /* ignore */ }
+        }, 350);
+      }
+    } catch (_) { /* ignore */ }
   }, false);
   canvas.addEventListener('webglcontextrestored', () => {
     try {
@@ -1597,8 +2254,8 @@ function createWorld(container) {
   let width = 0, height = 0;
   let camTouched = false;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xc4e2ff, 1400, 3700);
-  const camera = new THREE.PerspectiveCamera(45, 1, 2, 6000);
+  scene.fog = new THREE.Fog(0xc4e2ff, 2300, 6800);
+  const camera = new THREE.PerspectiveCamera(45, 1, 2, 9500);
   camera.position.set(0, 340, 560);
   camera.lookAt(0, 40, 0);
 
@@ -1621,12 +2278,15 @@ function createWorld(container) {
         gl_FragColor = vec4(col, 1.0);
       }`
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2900, 32, 20), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(5200, 32, 20), skyMat);
   scene.add(skyDome);
 
   const rig = makeLightRig(scene, { shadows: true, mobile: Math.min(width || 1440, height || 900) <= 720 });
   const village = buildVillage(scene);
   rig.apply(0);
+  // v3.9: 이동 중 새 재질이 화면에 들어오며 셰이더를 다시 컴파일하는 긴 프레임을 막기 위해
+  // 시작할 때 모든 셰이더 프로그램을 미리 컴파일해 둡니다.
+  try { renderer.compile(scene, camera); } catch (_) { /* compile is best-effort */ }
 
   // blob shadow texture plane per avatar (pooled)
   const shadowGeo = G.plane();
@@ -1639,7 +2299,7 @@ function createWorld(container) {
   const cam = {
     theta: 0, phi: DEFAULT_CAM.phi, radius: DEFAULT_CAM.radiusDesktop,
     tTheta: 0, tPhi: DEFAULT_CAM.phi, tRadius: DEFAULT_CAM.radiusDesktop,
-    tx: 0, ty: 42, tz: 0, ttx: 0, tty: 42, ttz: 0,
+    tx: 0, ty: 48, tz: 0, ttx: 0, tty: 48, ttz: 0,
     recentering: false
   };
   let themeMix = (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) ? 1 : 0;
@@ -1686,14 +2346,14 @@ function createWorld(container) {
         avatarRoot.add(av.group);
         const sh = new THREE.Mesh(shadowGeo, shadowMat.clone());
         sh.rotation.x = -Math.PI / 2;
-        sh.scale.set(58, 40, 1);
+        sh.scale.set(58 * AVATAR_SCALE, 40 * AVATAR_SCALE, 1);
         sh.renderOrder = 1;
         scene.add(sh);
         rec = {
           id: p.id, avatar: av, shadow: sh, cfg, cfgKey,
-          wx: Number(p.x) || 800, wy: Number(p.y) || 500,
-          lastX: Number(p.x) || 800, lastY: Number(p.y) || 500,
-          yaw: 0, targetYaw: 0, speed: 0, isMe: Boolean(p.isMe), phase: Math.random() * 6.28,
+          wx: Number(p.x) || 1600, wy: Number(p.y) || 1000,
+          lastX: Number(p.x) || 1600, lastY: Number(p.y) || 1000,
+          lift: 0, yaw: 0, targetYaw: 0, speed: 0, isMe: Boolean(p.isMe), phase: Math.random() * 6.28,
           lastMoveAt: 0
         };
         // initially face the default camera (+Z) so the face is visible on arrival
@@ -1749,13 +2409,13 @@ function createWorld(container) {
 
   function orbitBy(dxPx, dyPx) {
     cam.tTheta -= dxPx * 0.0052;
-    cam.tPhi = Math.max(0.40, Math.min(1.30, cam.tPhi - dyPx * 0.0042));
+    cam.tPhi = Math.max(0.40, Math.min(1.30, cam.tPhi - dyPx * 0.0042));   // (범위는 그대로)
     cam.recentering = false;
     camTouched = true;
   }
 
   function zoomBy(factor) {
-    cam.tRadius = Math.max(260, Math.min(1150, cam.tRadius * factor));
+    cam.tRadius = Math.max(DEFAULT_CAM.minRadius, Math.min(DEFAULT_CAM.maxRadius, cam.tRadius * factor));
     camTouched = true;
   }
 
@@ -1786,10 +2446,23 @@ function createWorld(container) {
     const wx = pt.x + WORLD_W / 2;
     const wy = pt.z + WORLD_H / 2;
     if (wx < 40 || wx > WORLD_W - 40 || wy < 40 || wy > WORLD_H - 40) return null;
-    return { x: Math.max(70, Math.min(WORLD_W - 70, wx)), y: Math.max(120, Math.min(WORLD_H - 60, wy)) };
+    return { x: Math.max(70, Math.min(WORLD_W - 70, wx)), y: Math.max(110, Math.min(WORLD_H - 70, wy)) };
   }
 
   const _v = (typeof THREE.Vector3 !== 'undefined') ? new THREE.Vector3() : null;
+  function pickSceneDebug(clientX, clientY) {
+    const rect = container.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    if (!raycaster) { raycaster = new THREE.Raycaster(); pointerNdc = new THREE.Vector2(); }
+    pointerNdc.set(nx, ny);
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.intersectObjects(scene.children, true).slice(0, 6).map((h) => {
+      const o = h.object; const g = o.geometry;
+      return { d: Math.round(h.distance), type: o.type, inst: o.isInstancedMesh ? o.count : 0, instId: h.instanceId, geo: g ? g.type : '', color: o.material && o.material.color ? o.material.color.getHexString() : '', op: o.material ? o.material.opacity : 1, tr: o.material ? o.material.transparent : false, pt: [Math.round(h.point.x + 1600), Math.round(h.point.y), Math.round(h.point.z + 1000)], scale: o.scale ? [Math.round(o.scale.x), Math.round(o.scale.y), Math.round(o.scale.z)] : null };
+    });
+  }
   function project(wx, wy, h) {
     if (!_v || !width || !height) return { x: 0, y: 0, visible: false, scale: 1 };
     _v.set(wx - WORLD_W / 2, h || 0, wy - WORLD_H / 2);
@@ -1833,13 +2506,21 @@ function createWorld(container) {
     if (ts && frameCount > 8 && !(typeof window !== 'undefined' && window.__cloud3dNoAdapt) && !(typeof document !== 'undefined' && document.hidden)) {
       if (adaptLastTs) {
         const gap = ts - adaptLastTs;
-        if (gap > 95) slowFrames += 1; else slowFrames = Math.max(0, slowFrames - 1);
-        if (slowFrames >= 8 && adaptLevel < 2) {
+        const gapLimit = adaptLevel >= 2 ? 55 : 95; // 고단계에서는 조금 느려도 바로 한 단계 더 낮춤
+        if (gap > gapLimit) slowFrames += 1; else slowFrames = Math.max(0, slowFrames - 1);
+        if (slowFrames >= 8 && adaptLevel < 3) {
           adaptLevel += 1;
           slowFrames = 0;
-          const next = basePixelRatio * (adaptLevel === 1 ? 0.8 : 0.6);
-          renderer.setPixelRatio(Math.max(0.55, next));
+          const next = basePixelRatio * (adaptLevel === 1 ? 0.8 : adaptLevel === 2 ? 0.6 : 0.5);
+          renderer.setPixelRatio(Math.max(0.5, next));
           if (width && height) { renderer.setSize(width, height, false); }
+          // v3.9: 저사양 GPU에서는 그림자 맵 해상도도 낮추고(3단계에서는 그림자 맵 갱신을 멈춤) 프레임을 부드럽게 유지
+          const shadowSize = adaptLevel === 1 ? 768 : 512;
+          if (rig.key.castShadow && rig.key.shadow.mapSize.x > shadowSize) {
+            rig.key.shadow.mapSize.set(shadowSize, shadowSize);
+            if (rig.key.shadow.map) { try { rig.key.shadow.map.dispose(); } catch (_) {} rig.key.shadow.map = null; }
+            renderer.shadowMap.needsUpdate = true;
+          }
         }
       }
       adaptLastTs = ts;
@@ -1874,7 +2555,7 @@ function createWorld(container) {
       const moved = Math.hypot(dx, dy);
       if (moved > 0.08) {
         rec.targetYaw = Math.atan2(dx, dy);
-        rec.speed += (Math.min(1, moved / Math.max(0.5, 330 * dt)) - rec.speed) * Math.min(1, dt * 10);
+        rec.speed += (Math.min(1, moved / Math.max(0.5, 600 * dt)) - rec.speed) * Math.min(1, dt * 10);
         rec.lastMoveAt = nowMs;
       } else {
         rec.speed += (0 - rec.speed) * Math.min(1, dt * 7);
@@ -1889,16 +2570,19 @@ function createWorld(container) {
       const av = rec.avatar;
       const bobT = time * 1.55 + rec.phase;
       const bob = Math.sin(bobT) * (4.2 + rec.speed * 3.2);
-      av.group.position.set(X, 0, Z);
+      // v3.9: 데크·식당 홀·운동장 코트 등 바닥이 있는 곳에서는 바닥 높이만큼 부드럽게 올라서게 함
+      const floorY = typeof village.floorAt === 'function' ? village.floorAt(rec.wx, rec.wy) : 0;
+      rec.lift = (rec.lift || 0) + (floorY - (rec.lift || 0)) * Math.min(1, dt * 9);
+      av.group.position.set(X, rec.lift, Z);
       av.group.rotation.y = rec.yaw;
       av.tilt.position.y = 2 + bob;
       av.tilt.rotation.x = rec.speed * 0.10;
       av.tilt.rotation.z = Math.sin(time * 0.9 + rec.phase) * 0.035;
       av.tick(time, rec.speed);
-      rec.bob = bob;
-      rec.shadow.position.set(X, 0.45, Z);
-      const shK = 1 - bob * 0.014;
-      rec.shadow.scale.set(58 * shK, 40 * shK, 1);
+      rec.bob = bob * AVATAR_SCALE;
+      rec.shadow.position.set(X, rec.lift + 0.45, Z);
+      const shK = 1 - bob * AVATAR_SCALE * 0.014;
+      rec.shadow.scale.set(58 * AVATAR_SCALE * shK, 40 * AVATAR_SCALE * shK, 1);
       rec.shadow.rotation.z = rec.yaw;
     }
 
@@ -1910,7 +2594,7 @@ function createWorld(container) {
     const k = 1 - Math.exp(-dt * 7.5);
     cam.tx += (cam.ttx - cam.tx) * k;
     cam.tz += (cam.ttz - cam.tz) * k;
-    cam.ty += (42 - cam.ty) * k;
+    cam.ty += (48 - cam.ty) * k;
     const ko = 1 - Math.exp(-dt * 9);
     cam.theta += (cam.tTheta - cam.theta) * ko;
     cam.phi += (cam.tPhi - cam.phi) * ko;
@@ -1919,11 +2603,14 @@ function createWorld(container) {
     camera.position.set(cam.tx + Math.sin(cam.theta) * sp * cam.radius, cam.ty + cp * cam.radius, cam.tz + Math.cos(cam.theta) * sp * cam.radius);
     camera.lookAt(cam.tx, cam.ty, cam.tz);
     skyDome.position.copy(camera.position);
+    // v3.9: 그림자 맵과 키 라이트가 카메라 초점(플레이어)을 따라가 넓은 월드 어디서나 그림자가 생기도록
+    if (typeof rig.follow === 'function') rig.follow(cam.tx, cam.tz);
 
     village.tick(dt, ts || 0);
     if (village.starMat) village.starMat.opacity *= 0.86 + 0.14 * Math.sin(time * 2.2);
     // shadow map refresh (every other frame keeps moving shadows smooth and halves the shadow pass)
-    if (frameCount <= 4 || frameCount % 2 === 0) renderer.shadowMap.needsUpdate = true;
+    // v3.9: 적응형 최저 단계(adaptLevel 3)에서는 그림자 맵 갱신을 멈춰 소프트웨어/저사양 GPU 부하를 크게 줄입니다.
+    if (frameCount <= 4 || (frameCount % 2 === 0 && adaptLevel < 3)) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     lastTime = ts || 0;
     lastRenderMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0;
@@ -1936,6 +2623,7 @@ function createWorld(container) {
         if (rec.isMe) {
           me = {
             id: rec.id, x: Math.round(rec.wx), y: Math.round(rec.wy), bob: rec.bob || 0,
+            lift: Math.round((rec.lift || 0) * 100) / 100, floorY: village.floorAt ? village.floorAt(rec.wx, rec.wy) : 0,
             yaw: rec.yaw, speed: rec.speed, meshes: rec.avatar.meshCount, cfg: rec.cfg
           };
           break;
@@ -1956,6 +2644,11 @@ function createWorld(container) {
       cameraChanged: Math.abs(cam.theta - cam.tTheta) + Math.abs(cam.phi - cam.tPhi) + Math.abs(cam.radius - cam.tRadius),
       stats: {
         ...village.stats,
+        avatarScale: AVATAR_SCALE,
+        avatarHeight: AVATAR_HEIGHT,
+        world: { width: WORLD_W, height: WORLD_H },
+        places: Object.keys(village.places || {}).length,
+        floors: village.stats.floors,
         balloons: village.anim.balloons.length,
         birds: village.anim.birds.length,
         stars: village.anim.starPoints.geometry.attributes.position.count,
@@ -1977,6 +2670,7 @@ function createWorld(container) {
         frames: frameCount,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
+        mem: { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0 },
         renderMs: Math.round(lastRenderMs * 10) / 10,
         shadowMap: renderer.shadowMap.enabled,
         contextLost: Boolean(renderer.getContext() && renderer.getContext().isContextLost && renderer.getContext().isContextLost()),
@@ -2002,6 +2696,11 @@ function createWorld(container) {
   return {
     resize, setFocus, syncParticipants, updateAvatar, removeAvatar, clearAvatars,
     orbitBy, zoomBy, recenter, pick, project, frame, debug, dispose,
+    floorAt: (wx, wy) => (village.floorAt ? village.floorAt(wx, wy) : 0),
+    places: village.places,
+    _scene: scene,
+    _camera: camera,
+    _pickScene: pickSceneDebug,
     isContextLost() {
       try { const gl = renderer.getContext(); return Boolean(gl && gl.isContextLost && gl.isContextLost()); } catch (_) { return false; }
     },
@@ -2125,7 +2824,7 @@ function createAvatarPreview(container) {
       avatar.dispose();
       avatar = null;
     }
-    avatar = buildAvatar(cfg);
+    avatar = buildAvatar(cfg, 1); // 미리보기는 축소 전 원래 크기(카메라 거리 유지)
     holder.add(avatar.group);
     blob.scale.set(96, 74, 1);
   }
@@ -2224,7 +2923,9 @@ window.SUDACloud3D = {
   createAvatarPreview,
   buildAvatar,
   ISLANDS: ISLANDS.map((i) => ({ id: i.id, name: i.name, wx: i.wx, wy: i.wy, r: i.r })),
+  PLACES,
   WORLD: { width: WORLD_W, height: WORLD_H },
+  AVATAR_SCALE,
   AVATAR_HEIGHT,
   world: null,
   preview: null

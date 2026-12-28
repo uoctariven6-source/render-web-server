@@ -1,5 +1,8 @@
-// 수다방 v4.2.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.3.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
+// - v4.3.0: 2층 이상 무기 매장(19번째 장소) · 무기 3D 모델(손 장착/전투기 탑승) · 총알 궤적/폭발/미사일 이펙트
+//   2층 이상 어디서나 자유 전투 · 1층은 결투장 무대 안에서만 맨손 전투
+//   내 아바타 클릭으로 아바타 꾸미기 모달을 열지 않음(전용 버튼만) · pick() 의자/시설 우선순위 정리
 // - v4.2.0: 구름 결투장(18번째 장소) 전투 — 주먹 공격 모션 · 피격/타격 이펙트 · KO 쓰러짐 포즈
 //   참가자 hp/ko/attackAt/hitAt 동기화 · debug 에 arena/fight 상태 노출
 // - v4.1.0: 구름 도박장(돌림판 라운지) 17번째 장소 — 중앙 돌림판 테이블 · 6석 · 회전 휠
@@ -16,10 +19,10 @@
 //   nearestSeat / nearestInteract 로 노출 → app.js HUD 가 사용
 // - WebGL 미지원 환경에서는 window.SUDACloud3D.available = false → 2D 폴백
 import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSprite, sph, box, Batcher, EMISSIVE } from '/cloud-kit.js';
-import { buildAvatar, buildVehicle, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
-import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H, ARENA } from '/cloud-city.js';
+import { buildAvatar, buildVehicle, buildWeapon, WEAPON_SPECS, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
+import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H, ARENA, WEAPON_SHOP } from '/cloud-city.js';
 
-const VERSION = '4.2.0';
+const VERSION = '4.3.0';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -281,6 +284,10 @@ function createWorld(container) {
   const shadowGeo = G.plane();
   const shadowMat = new THREE.MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, depthWrite: false, opacity: 0.82 });
   const avatars = new Map(); // id -> record
+  // v4.3.0: 무기 전투 이펙트(총알 궤적 · 폭발 · 미사일) — 잠시 보였다 사라지는 목록
+  const fxList = [];
+  let fxCount = 0;
+  let lastFx = null;
   const avatarRoot = new THREE.Group();
   scene.add(avatarRoot);
 
@@ -395,10 +402,15 @@ function createWorld(container) {
   }
 
   // ---- avatar management ------------------------------------------------------
+  function normWeaponId(id) {
+    return (typeof id === 'string' && WEAPON_SPECS[id]) ? id : null;
+  }
+
   function makeRec(p, isMe) {
     const cfg = normalizeAvatarCfg(p.cloudAvatar || null);
     const accessories = Array.isArray(p.accessories) ? p.accessories.slice() : [];
-    const av = buildAvatar(cfg, AVATAR_SCALE, accessories);
+    const weapon = normWeaponId(p.weapon);
+    const av = buildAvatar(cfg, AVATAR_SCALE, accessories, weapon && weapon !== 'cloud_jet' ? weapon : null);
     avatarRoot.add(av.group);
     const sh = new THREE.Mesh(shadowGeo, shadowMat.clone());
     sh.rotation.x = -Math.PI / 2;
@@ -406,18 +418,19 @@ function createWorld(container) {
     sh.renderOrder = 1;
     scene.add(sh);
     const rec = {
-      id: p.id, avatar: av, shadow: sh, cfg, accessories, cfgKey: JSON.stringify([cfg, accessories]),
+      id: p.id, avatar: av, shadow: sh, cfg, accessories, weapon, cfgKey: JSON.stringify([cfg, accessories, weapon]),
       wx: Number(p.x) || CITY_CENTER.x, wy: Number(p.y) || CITY_CENTER.y,
       lastX: Number(p.x) || CITY_CENTER.x, lastY: Number(p.y) || CITY_CENTER.y,
       lift: 0, yaw: p.sitting && Number.isFinite(p.sitting.yaw) ? p.sitting.yaw : 0, targetYaw: 0,
       speed: 0, isMe, phase: Math.random() * 6.28, lastMoveAt: 0,
       sitting: p.sitting || null, vehicle: p.vehicle || null,
-      work: p.work || null,
+      work: p.work || null, weaponActive: false,
       hp: p.hp == null ? 100 : Number(p.hp), ko: Boolean(p.ko), attackAt: Number(p.attackAt) || 0, hitAt: Number(p.hitAt) || 0, pose: 'idle', hitFx: null,
-      vehicleId: null, vehicleMesh: null
+      vehicleId: null, vehicleMesh: null, jetMesh: null
     };
     rec.targetYaw = rec.yaw;
     if (p.vehicle) ensureVehicle(rec, p.vehicle);
+    if (weapon === 'cloud_jet') ensureJet(rec, weapon);
     avatars.set(p.id, rec);
     return rec;
   }
@@ -437,6 +450,19 @@ function createWorld(container) {
     rec.vehicleMesh = vm;
   }
 
+  // v4.3.0: 구름 전투기(2층 이상 무기) — 아바타가 탑승해 날아다니는 3D 전투기 모델
+  function ensureJet(rec, weaponId) {
+    if (weaponId !== 'cloud_jet') {
+      if (rec.jetMesh) { avatarRoot.remove(rec.jetMesh.group); rec.jetMesh = null; }
+      return;
+    }
+    if (rec.jetMesh) return;
+    const jet = buildWeapon('cloud_jet', 1);
+    avatarRoot.add(jet.group);
+    jet.group.visible = false;
+    rec.jetMesh = jet;
+  }
+
   function syncParticipants(list) {
     const seen = new Set();
     for (const p of list || []) {
@@ -449,13 +475,15 @@ function createWorld(container) {
         rec.isMe = Boolean(p.isMe);
         const cfg = normalizeAvatarCfg(p.cloudAvatar || null);
         const accessories = Array.isArray(p.accessories) ? p.accessories.slice() : [];
-        const key = JSON.stringify([cfg, accessories]);
+        const weapon = p.weapon !== undefined ? normWeaponId(p.weapon) : rec.weapon;
+        const key = JSON.stringify([cfg, accessories, weapon]);
         if (key !== rec.cfgKey) {
           avatarRoot.remove(rec.avatar.group);
           rec.avatar.dispose();
-          rec.avatar = buildAvatar(cfg, AVATAR_SCALE, accessories);
+          rec.avatar = buildAvatar(cfg, AVATAR_SCALE, accessories, weapon && weapon !== 'cloud_jet' ? weapon : null);
           avatarRoot.add(rec.avatar.group);
-          rec.cfg = cfg; rec.accessories = accessories; rec.cfgKey = key;
+          rec.cfg = cfg; rec.accessories = accessories; rec.weapon = weapon; rec.cfgKey = key;
+          ensureJet(rec, weapon);
         }
       }
       if (p.floor != null) rec.floor = p.floor;
@@ -467,6 +495,7 @@ function createWorld(container) {
       if (p.attackAt !== undefined) rec.attackAt = Number(p.attackAt) || 0;
       if (p.hitAt !== undefined) rec.hitAt = Number(p.hitAt) || 0;
       if (rec.vehicle !== rec.vehicleId) ensureVehicle(rec, rec.vehicle);
+      if (rec.weapon === 'cloud_jet' && !rec.jetMesh) ensureJet(rec, rec.weapon);
     }
     for (const [id, rec] of Array.from(avatars.entries())) {
       if (!seen.has(id)) removeAvatar(id);
@@ -480,6 +509,7 @@ function createWorld(container) {
     rec.avatar.dispose();
     if (rec.hitFx) { scene.remove(rec.hitFx); try { rec.hitFx.material.dispose(); } catch (_) {} rec.hitFx = null; }
     if (rec.vehicleMesh) { avatarRoot.remove(rec.vehicleMesh.group); rec.vehicleMesh = null; }
+    if (rec.jetMesh) { avatarRoot.remove(rec.jetMesh.group); rec.jetMesh = null; }
     if (rec.shadow) {
       scene.remove(rec.shadow);
       if (rec.shadow.material && rec.shadow.material !== shadowMat) rec.shadow.material.dispose();
@@ -491,18 +521,20 @@ function createWorld(container) {
     for (const id of Array.from(avatars.keys())) removeAvatar(id);
   }
 
-  function updateAvatar(id, cfgIn, accessories) {
+  function updateAvatar(id, cfgIn, accessories, weaponIn) {
     const rec = avatars.get(id);
     if (!rec) return;
     const cfg = normalizeAvatarCfg(cfgIn);
     const acc = Array.isArray(accessories) ? accessories.slice() : rec.accessories;
-    const key = JSON.stringify([cfg, acc]);
+    const weapon = weaponIn !== undefined ? normWeaponId(weaponIn) : rec.weapon;
+    const key = JSON.stringify([cfg, acc, weapon]);
     if (key === rec.cfgKey) return;
     avatarRoot.remove(rec.avatar.group);
     rec.avatar.dispose();
-    rec.avatar = buildAvatar(cfg, AVATAR_SCALE, acc);
+    rec.avatar = buildAvatar(cfg, AVATAR_SCALE, acc, weapon && weapon !== 'cloud_jet' ? weapon : null);
     avatarRoot.add(rec.avatar.group);
-    rec.cfg = cfg; rec.accessories = acc; rec.cfgKey = key;
+    rec.cfg = cfg; rec.accessories = acc; rec.weapon = weapon; rec.cfgKey = key;
+    ensureJet(rec, weapon);
   }
 
   function orbitBy(dxPx, dyPx) {
@@ -541,6 +573,8 @@ function createWorld(container) {
   }
 
   // ---- picking (ground / seat / interactive) -----------------------------------
+  // v4.3.0: 의자·시설 상호작용을 바닥보다 우선합니다. 아바타는 pickables 에 포함되지 않으므로
+  // 내 아바타(또는 다른 아바타)가 의자·벤치·시설 클릭을 가리지 않습니다.
   function pick(clientX, clientY) {
     const rect = container.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -550,19 +584,26 @@ function createWorld(container) {
     pointerNdc.set(nx, ny);
     raycaster.setFromCamera(pointerNdc, camera);
     const hits = raycaster.intersectObjects(village.pickables, false);
+    if (!hits.length) return null;
+    const firstDist = hits[0].distance;
+    let groundCand = null;
     for (const h of hits) {
       const o = h.object;
+      // 1순위: 직접 등록된 좌석·상호작용 오브젝트
       if (o.userData && o.userData.seat) return { type: 'seat', seat: o.userData.seat };
       if (o.userData && o.userData.interact) return { type: 'interact', interact: o.userData.interact };
       const wx = h.point.x + WORLD_W / 2;
       const wy = h.point.z + WORLD_H / 2;
       if (wx < 50 || wx > WORLD_W - 50 || wy < 50 || wy > WORLD_H - 50) continue;
-      // v4.0: 쿠션은 인스턴싱으로 배칭되므로, 바닥 클릭 지점 바로 위/주변의 가장 가까운 좌석을 찾아 앉기로 응답
-      const seated = nearestSeat(wx, wy, 36);
+      // 2순위: 바닥·실내 슬래브 클릭 지점 주변의 가장 가까운 좌석
+      const seated = nearestSeat(wx, wy, 42);
       if (seated && Math.abs((seated.y - 4.4) - h.point.y) < 40) return { type: 'seat', seat: seated };
-      return { type: 'ground', x: Math.max(70, Math.min(WORLD_W - 70, wx)), y: Math.max(90, Math.min(WORLD_H - 70, wy)) };
+      // 3순위: 바닥 이동
+      if (!groundCand) groundCand = { type: 'ground', x: Math.max(70, Math.min(WORLD_W - 70, wx)), y: Math.max(90, Math.min(WORLD_H - 70, wy)) };
+      // 첫 바닥 히트 뒤 조금 더 멀리(<=90) 있는 좌석·상호작용 오브젝트를 한 번 더 살펴봅니다.
+      if (h.distance > firstDist + 90) break;
     }
-    return null;
+    return groundCand;
   }
 
   function nearestSeat(wx, wy, maxDist = 70) {
@@ -634,6 +675,109 @@ function createWorld(container) {
     moonSprite.material.opacity = moon;
   }
 
+  // v4.3.0: 무기 전투 이펙트 — 총알 궤적(권총·소총) · 폭발 구체(수류탄) · 미사일 궤적/폭발(전투기) · 근접 베기 섬광
+  function addTracer3D(x0, y0, z0, x1, y1, z1, color, ts, ttl = 220) {
+    const from = new THREE.Vector3(x0, y0, z0);
+    const to = new THREE.Vector3(x1, y1, z1);
+    const dir = to.clone().sub(from);
+    const len = Math.max(1, dir.length());
+    const mid = from.clone().add(to).multiplyScalar(0.5);
+    const mat2 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92, depthWrite: false, fog: false });
+    const mesh = new THREE.Mesh(G.cyl(), mat2);
+    mesh.position.copy(mid);
+    mesh.scale.set(1.7, len, 1.7);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    mesh.renderOrder = 22;
+    scene.add(mesh);
+    fxList.push({ mesh, start: ts, ttl, mode: 'tracer' });
+    // 총구 섬광
+    const sp = new THREE.Sprite(glowMat('#fff3c4', 0.95).clone());
+    sp.position.set(x0, y0, z0);
+    sp.scale.set(38, 38, 1);
+    sp.renderOrder = 22;
+    scene.add(sp);
+    fxList.push({ mesh: sp, start: ts, ttl: 140, mode: 'slash' });
+  }
+
+  function addExplosion3D(x, y, z, radius, ts, color = 0xffa63d) {
+    const mat2 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
+    const mesh = new THREE.Mesh(G.sphere(), mat2);
+    mesh.position.set(x, 28, z);
+    mesh.renderOrder = 22;
+    scene.add(mesh);
+    fxList.push({ mesh, start: ts, ttl: 460, mode: 'explode', r0: 8, r1: Math.max(40, radius * 0.8) });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.8, depthWrite: false, fog: false });
+    const ring = new THREE.Mesh(G.torus(1, 0.06, 6, 30), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 8, z);
+    ring.renderOrder = 22;
+    scene.add(ring);
+    fxList.push({ mesh: ring, start: ts, ttl: 460, mode: 'ring', r0: 0.25, r1: Math.max(1, radius / 22) });
+  }
+
+  function playAttackFx(msg) {
+    if (!msg || msg.type !== 'cloud-attack') return false;
+    const ts = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const attacker = avatars.get(msg.attackerId);
+    const hits = Array.isArray(msg.hits) && msg.hits.length ? msg.hits : [{ id: msg.targetId, x: msg.x, y: msg.y }];
+    const first = hits[0] || {};
+    const tX = (Number(first.x) || 0) - WORLD_W / 2;
+    const tZ = (Number(first.y) || 0) - WORLD_H / 2;
+    const kind = msg.weaponKind || (msg.weapon ? (WEAPON_SPECS[msg.weapon] || {}).kind : 'melee') || 'melee';
+    const aX = attacker ? attacker.wx - WORLD_W / 2 : tX;
+    const aZ = attacker ? attacker.wy - WORLD_H / 2 : tZ;
+    const aY = attacker ? 46 : 46;
+    const tY = 42;
+    fxCount += 1;
+    lastFx = {
+      weapon: msg.weapon || null, weaponName: msg.weaponName || '맨손', kind, aoe: Boolean(msg.aoe),
+      aoeRadius: Number(msg.aoeRadius) || 0, hits: hits.length, ts
+    };
+    if (kind === 'aoe' || msg.aoe) {
+      addExplosion3D(tX, 0, tZ, Number(msg.aoeRadius) || 150, ts, 0xffa63d);
+    } else if (kind === 'ranged' || kind === 'jet') {
+      const color = (kind === 'jet' || msg.weapon === 'cloud_jet') ? 0x8fd3ff : 0xffe08a;
+      addTracer3D(aX, aY, aZ, tX, tY, tZ, color, ts, kind === 'jet' ? 280 : 220);
+      if (kind === 'jet') addExplosion3D(tX, 0, tZ, 70, ts, 0x8fd3ff);
+    } else {
+      // 근접(단검·맨손): 대상 위 섬광 슬래시
+      const sp = new THREE.Sprite(glowMat('#ffffff', 0.9).clone());
+      sp.position.set(tX, 44, tZ);
+      sp.renderOrder = 22;
+      scene.add(sp);
+      fxList.push({ mesh: sp, start: ts, ttl: 260, mode: 'slash' });
+    }
+    return true;
+  }
+
+  function updateWeaponFx(nowMs) {
+    for (let i = fxList.length - 1; i >= 0; i -= 1) {
+      const fx = fxList[i];
+      const age = nowMs - fx.start;
+      if (age < 0 || age >= fx.ttl) {
+        scene.remove(fx.mesh);
+        if (fx.mesh.material && typeof fx.mesh.material.dispose === 'function') { try { fx.mesh.material.dispose(); } catch (_) {} }
+        fxList.splice(i, 1);
+        continue;
+      }
+      const k = Math.max(0, Math.min(1, age / fx.ttl));
+      if (fx.mode === 'tracer') {
+        fx.mesh.material.opacity = 0.92 * (1 - k);
+      } else if (fx.mode === 'explode') {
+        const sc = fx.r0 + (fx.r1 - fx.r0) * (1 - Math.pow(1 - k, 2));
+        fx.mesh.scale.setScalar(sc);
+        fx.mesh.material.opacity = 0.85 * (1 - k);
+      } else if (fx.mode === 'ring') {
+        fx.mesh.scale.setScalar(fx.r0 + (fx.r1 - fx.r0) * (1 - Math.pow(1 - k, 2)));
+        fx.mesh.material.opacity = 0.8 * (1 - k);
+      } else {
+        const sc = 16 + 44 * k;
+        fx.mesh.scale.set(sc, sc, 1);
+        fx.mesh.material.opacity = 0.9 * (1 - k);
+      }
+    }
+  }
+
   function frame(dt, ts, snapshot) {
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const time = (ts || 0) / 1000;
@@ -695,8 +839,13 @@ function createWorld(container) {
       const dy = rec.wy - rec.lastY;
       const moved = Math.hypot(dx, dy);
       const sitting = rec.sitting && rec.sitting.seatId ? rec.sitting : null;
-      const riding = !sitting && rec.vehicle ? rec.vehicle : null;
-      const maxSpd = riding ? 440 : 190;
+      // v4.3.0: 무기는 2층 이상에서만 활성화 (1층에서는 자동 비활성화/미표시)
+      const weaponActive = floor >= WEAPON_SHOP.minFloor && Boolean(rec.weapon);
+      rec.weaponActive = weaponActive;
+      const usingJet = weaponActive && rec.weapon === 'cloud_jet';
+      const ridingVeh = !sitting && !usingJet && rec.vehicle ? rec.vehicle : null;
+      const riding = ridingVeh || (usingJet && !sitting ? 'cloud_jet' : null);
+      const maxSpd = usingJet ? 620 : (ridingVeh ? 440 : 190);
       if (moved > 0.08 && !sitting) {
         rec.targetYaw = Math.atan2(dx, dy);
         rec.speed += (Math.min(1.15, moved / Math.max(0.5, maxSpd * dt)) - rec.speed) * Math.min(1, dt * 10);
@@ -719,12 +868,16 @@ function createWorld(container) {
         const seat = seatMap.get(sitting.seatId);
         const seatTop = seat ? seat.y : (rec.lift + 18);
         baseY = seatTop - AVATAR_HIP_WORLD;
-      } else if (riding) {
+      } else if (riding === 'cloud_jet') {
+        baseY = rec.lift - AVATAR_HIP_WORLD + VEHICLE_SEAT_HEIGHT + 14;
+      } else if (ridingVeh) {
         baseY = rec.lift - AVATAR_HIP_WORLD + VEHICLE_SEAT_HEIGHT + 1;
       }
       const av = rec.avatar;
       av.group.position.set(X, baseY, Z);
       av.group.rotation.y = rec.yaw;
+      // v4.3.0: 손에 든 무기는 2층 이상에서만 보입니다.
+      if (av.weaponMesh && av.weaponMesh.group) av.weaponMesh.group.visible = weaponActive;
       // v4.1.0: 업무 의자에 앉아 근무 중이면 타이핑 모션
       rec.working = Boolean(sitting && rec.work && rec.work.seatId === sitting.seatId);
       // v4.2.0: 결투 모션 — 공격(0..1) · 피격(0..1) · KO
@@ -753,12 +906,21 @@ function createWorld(container) {
         sp.position.set(X, baseY + 46 + fk * 6, Z);
       }
       if (rec.vehicleMesh) {
-        if (riding) {
+        if (ridingVeh) {
           rec.vehicleMesh.group.visible = true;
           rec.vehicleMesh.group.position.set(X, rec.lift + 0.4, Z);
           rec.vehicleMesh.group.rotation.y = rec.yaw;
         } else {
           rec.vehicleMesh.group.visible = false;
+        }
+      }
+      if (rec.jetMesh) {
+        if (riding === 'cloud_jet') {
+          rec.jetMesh.group.visible = true;
+          rec.jetMesh.group.position.set(X, rec.lift + 4, Z);
+          rec.jetMesh.group.rotation.y = rec.yaw;
+        } else {
+          rec.jetMesh.group.visible = false;
         }
       }
       rec.shadow.visible = !sitting;
@@ -770,6 +932,8 @@ function createWorld(container) {
       rec.bob = Math.sin(time * 9.2 + rec.phase) * 3.4 * rec.speed * AVATAR_SCALE;
     }
 
+    // v4.3.0: 무기 전투 이펙트(궤적·폭발·섬광) 감쇠·정리
+    updateWeaponFx(nowMs);
     // camera follow + orbit damping
     if (meRec && meRec.floor != null && meRec.floor !== floor) {
       // the player moved to another floor — nothing to show until app calls setFloor
@@ -845,6 +1009,12 @@ function createWorld(container) {
           avatarY: Math.round(rec.avatar.group.position.y * 100) / 100,
           working: Boolean(rec.working),
           work: rec.work || null,
+          weapon: rec.weapon || null,
+          weaponActive: Boolean(rec.weaponActive),
+          weaponHeld: Boolean(rec.avatar.weaponMesh),
+          weaponMeshes: rec.avatar.weaponMesh ? rec.avatar.weaponMesh.meshCount : 0,
+          jetRiding: Boolean(rec.jetMesh && rec.jetMesh.group.visible),
+          jetMeshes: rec.jetMesh ? rec.jetMesh.meshCount : 0,
           hp: rec.hp, ko: Boolean(rec.ko), attackAt: rec.attackAt || 0, hitAt: rec.hitAt || 0,
           pose: rec.pose || (rec.sitting ? (rec.working ? 'working' : 'sitting') : (rec.vehicle ? 'driving' : (rec.speed > 0.05 ? 'walking' : 'idle')))
         };
@@ -889,10 +1059,17 @@ function createWorld(container) {
           benches: village.seats.filter((s) => /^arena-bench-/.test(s.id)).length,
           sign: (() => { const l = (village.labels || []).find((x) => x.id === 'sign-arena'); return l ? l.text : ''; })()
         },
+        // v4.3.0: 2층 이상 무기 매장 — 19번째 블록 · 진열대 5개 · 1층 잠금 · 공중 장소명
+        weaponShop: {
+          present: Boolean(st.weaponShop), displays: st.weaponDisplays || 0, locked: Boolean(st.weaponLocked), minFloor: WEAPON_SHOP.minFloor,
+          sign: (() => { const l = (village.labels || []).find((x) => x.id === 'sign-weapon'); return l ? l.text : ''; })()
+        },
+        weaponFx: { count: fxCount, active: fxList.length, last: lastFx ? { ...lastFx } : null },
         avatars: Array.from(avatars.values()).map((rec) => ({
           id: rec.id, isMe: rec.isMe, x: Math.round(rec.wx), y: Math.round(rec.wy),
           body: rec.cfg.body, theme: rec.cfg.theme, eyes: rec.cfg.eyes, hair: rec.cfg.hair,
           accessory: rec.cfg.accessory, accessories: rec.accessories, sitting: rec.sitting, vehicle: rec.vehicle, work: rec.work || null, working: Boolean(rec.working),
+          weapon: rec.weapon || null, weaponActive: Boolean(rec.weaponActive), jetRiding: Boolean(rec.jetMesh && rec.jetMesh.group.visible),
           hp: rec.hp, ko: Boolean(rec.ko), pose: rec.pose || '',
           meshes: rec.avatar.meshCount, yaw: Math.round(rec.yaw * 1000) / 1000, speed: Math.round(rec.speed * 1000) / 1000
         })),
@@ -962,6 +1139,9 @@ function createWorld(container) {
     resize, setFocus, syncParticipants, updateAvatar, removeAvatar, clearAvatars,
     orbitBy, zoomBy, recenter, pick, project, frame, debug, dispose, snapCamera,
     setFloor,
+    // v4.3.0: 무기 공격 이펙트 재생 (궤적·폭발·섬광) + 무기/전투기 디버그
+    playAttackFx,
+    WEAPON_SHOP,
     // v4.1.0: 돌림판 휠 각도(시계 방향, 꼭대기 기준 라디안)를 3D 휠에 반영
     setRoulette(angle) { if (village && typeof village.setRoulette === 'function') village.setRoulette(angle); },
     getRouletteAngle() { return village && typeof village.getRouletteAngle === 'function' ? village.getRouletteAngle() : 0; },
@@ -1217,6 +1397,7 @@ window.SUDACloud3D = {
   BLOCKS: CITY_BLOCKS,
   SPOTS: CITY_SPOTS,
   HOUSE_KINDS,
+  WEAPON_SHOP,
   AVATAR_SCALE,
   AVATAR_HEIGHT,
   AVATAR_HIP_WORLD,

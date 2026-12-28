@@ -2906,3 +2906,32 @@ html.dark .cloud-ko-banner { background: rgba(40, 22, 30, 0.96); border-color: #
   .cloud-avatar-hp { width: 36px; height: 6px; }
   .cloud-avatar-dmg { font-size: 11px; padding: 0 4px; }
 }
+
+/* =========================================================================
+   v4.3.0 · 2층 이상 무기 매장 —— 칼·총·폭탄·전투기 · 자유 전투 HUD · 내 아바타 클릭 분리
+   ========================================================================= */
+/* 내 아바타는 3D 클릭·터치를 가로막지 않습니다 (의자·시설 클릭 우선 · 꾸미기는 상단 전용 버튼만) */
+.cloud-viewport.cloud-3d .cloud-avatar.me { pointer-events: none; }
+.cloud-viewport.cloud-3d .cloud-avatar.me .cloud-avatar-art { pointer-events: none; cursor: default; }
+.cloud-viewport.cloud-3d .cloud-avatar.me .cloud-avatar-inner:hover .cloud-avatar-art { transform: none; }
+.cloud-avatar.me .cloud-avatar-art { cursor: default; }
+
+.cloud-minimap-block.kind-weapon, .cloud-fm-place.kind-weapon, .cloud-place-block.kind-weapon { background: #f2e2c9; }
+html.dark .cloud-minimap-block.kind-weapon, html.dark .cloud-fm-place.kind-weapon { background: #5e4a34; }
+
+.cloud-fight-weapon {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.15;
+  padding-right: 8px; border-right: 1px solid var(--line, #dfe5f5); white-space: nowrap;
+}
+#cloud-weapon-name { font-size: 12px; font-weight: 800; color: var(--ink-2, #4a5478); }
+#cloud-weapon-stats { font-size: 10px; font-weight: 700; color: var(--ink-3, #7a85a8); }
+.cloud-weapon-locked { border-color: #9aa4c4; }
+html.dark #cloud-weapon-name { color: #e6ebff; }
+html.dark #cloud-weapon-stats { color: #aeb8dc; }
+html.dark .cloud-fight-weapon { border-color: rgba(120, 140, 220, 0.24); }
+
+@media (max-width: 720px) {
+  .cloud-fight-weapon { padding-right: 6px; max-width: 112px; }
+  #cloud-weapon-name { font-size: 11px; }
+  #cloud-weapon-stats { font-size: 9px; overflow: hidden; text-overflow: ellipsis; max-width: 112px; }
+}

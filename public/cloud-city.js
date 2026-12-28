@@ -1,10 +1,11 @@
 // 수다방 v4.0 · 5층 구름 도시 빌더 (6000×3800) — 한 층의 도시를 통째로 만듭니다.
+// v4.3.0: 19번째 장소 「무기 매장 (2F+)」 — 공원 블록을 나눠 배치 · 3D 진열대(칼·총·폭탄·전투기) · 1층 잠금 안내
 // 대로·사거리·횡단보도·가로수·가로등·신호등, 높은 천장의 오픈형 건물,
 // 실제로 앉을 수 있는 좌석(seat), 클릭/근접 상호작용 지점(interact)을 모두 등록합니다.
 import {
   THREE, G, mat, sph, box, cyl, cone, torus, octa, makeLabelSprite, Batcher
 } from '/cloud-kit.js';
-import { buildAvatar, buildVehicle, AVATAR_SCALE, normalizeAvatarCfg } from '/cloud-avatar.js';
+import { buildAvatar, buildVehicle, buildWeapon, AVATAR_SCALE, normalizeAvatarCfg } from '/cloud-avatar.js';
 
 export const WORLD_W = 6000;
 export const WORLD_H = 3800;
@@ -78,7 +79,9 @@ export const CITY_BLOCKS = [
   { id: 'accessory', name: '악세서리 상점', wx: 3750, wy: 440, w: 1160, d: 640, h: 214, kind: 'accessory' },
   { id: 'cafe', name: '구름 카페', wx: 5265, wy: 420, w: 1080, d: 600, h: 206, kind: 'cafe' },
   { id: 'workA', name: '일터 A', wx: 735, wy: 1425, w: 1160, d: 640, h: 262, kind: 'work', jobSlot: 0 },
-  { id: 'park', name: '구름 공원', wx: 2250, wy: 1425, w: 1300, d: 740, kind: 'park' },
+  // v4.3.0: 공원 블록을 나눠 서쪽에 구름 공원(740), 동쪽에 19번째 장소 무기 매장(520)을 배치
+  { id: 'park', name: '구름 공원', wx: 1970, wy: 1425, w: 740, d: 740, kind: 'park' },
+  { id: 'weapon', name: '무기 매장', wx: 2630, wy: 1425, w: 520, d: 640, h: 218, kind: 'weapon' },
   { id: 'dealer', name: '자동차 전시장', wx: 3750, wy: 1425, w: 1160, d: 640, h: 200, kind: 'dealer' },
   { id: 'workB', name: '일터 B', wx: 5265, wy: 1425, w: 1160, d: 640, h: 244, kind: 'work', jobSlot: 1 },
   { id: 'sports', name: '구름 운동장', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'sports' },
@@ -98,6 +101,8 @@ export const ARENA = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190
 export function inArena(wx, wy) {
   return Math.abs(Number(wx) - ARENA.x) <= ARENA.halfW && Math.abs(Number(wy) - ARENA.y) <= ARENA.halfD;
 }
+// v4.3.0: 2층 이상 전용 무기 매장 — 1층에서는 잠금 안내만 표시됩니다.
+export const WEAPON_SHOP = { id: 'weapon', minFloor: 2, name: '무기 매장' };
 
 export const CITY_ROADS = {
   horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
@@ -176,7 +181,7 @@ export function buildFloorCity(floor = 1) {
     floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
-    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false, weaponShop: false, weaponLocked: false, weaponDisplays: 0
   };
 
   const M = {
@@ -828,60 +833,116 @@ export function buildFloorCity(floor = 1) {
     addAirSign('sign-housing', '주거 단지', wx, wy - 185, 425, { scaleH: 72, baseY: 155 });
   }
 
-  // ---- 9) 구름 공원 ---------------------------------------------------------------
+  // ---- 9) 구름 공원 (v4.3.0: 동쪽을 무기 매장에 내어 주고 740 폭으로 다듬음) --------------------------------
   {
     const b = CITY_BLOCKS.find((x) => x.kind === 'park');
     const { wx, wy } = b;
+    const pondX = wx - 170;
     // pond
-    cyl(root, M.grass, 190, 190, 1.4, wx - 240, 1.1, wy - 60, { receive: true });
-    const water = cyl(root, M.water, 150, 150, 2.6, wx - 240, 1.5, wy - 60, {});
-    torus(root, M.wood, 156, 8, wx - 240, 2.4, wy - 60, { rx: Math.PI / 2, radial: 8, tubular: 36 });
+    cyl(root, M.grass, 190, 190, 1.4, pondX, 1.1, wy - 60, { receive: true });
+    const water = cyl(root, M.water, 150, 150, 2.6, pondX, 1.5, wy - 60, {});
+    torus(root, M.wood, 156, 8, pondX, 2.4, wy - 60, { rx: Math.PI / 2, radial: 8, tubular: 36 });
     // little wooden bridge
-    box(root, M.wood, 64, 6, 210, wx - 240, 9, wy - 60, {});
-    for (const sx of [-26, 26]) box(root, M.wood, 5, 16, 210, wx - 240 + sx, 21, wy - 60, {});
+    box(root, M.wood, 64, 6, 210, pondX, 9, wy - 60, {});
+    for (const sx of [-26, 26]) box(root, M.wood, 5, 16, 210, pondX + sx, 21, wy - 60, {});
     // pavilion (정자) with 4 benches
-    const px = wx + 260, py = wy - 110;
+    const px = wx + 170, py = wy - 110;
     for (const [dx, dz] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) cyl(root, M.wood, 8, 9, 110, px + dx, 55, py + dz, { cast: true });
-    cone(root, M.roof, 150, 70, px, 145, py, { four: false, ry: Math.PI / 8 });
-    cyl(root, M.trim, 130, 140, 8, px, 112, py, {});
+    cone(root, M.roof, 120, 70, px, 145, py, { four: false, ry: Math.PI / 8 });
+    cyl(root, M.trim, 104, 112, 8, px, 112, py, {});
     // path stones
     for (let i = 0; i < 64; i += 1) {
       const a = i * 0.42;
       const r = 40 + i * 4.2;
-      const sx = wx + Math.cos(a) * r * 0.9;
+      const sx = wx + Math.cos(a) * r * 0.62;
       const sy = wy + Math.sin(a * 1.3) * 250;
-      if (Math.abs(sx - wx) > 600 || Math.abs(sy - wy) > 330) continue;
+      if (Math.abs(sx - wx) > 320 || Math.abs(sy - wy) > 330) continue;
       batch.cyl(M.trim, 13, 1.6, sx, 1.2, sy);
       stats.pathStones += 1;
     }
     // flower beds
     for (let i = 0; i < 6; i += 1) {
-      const fx = wx - 480 + (i % 3) * 480, fy = wy + 260 - Math.floor(i / 3) * 110;
-      batch.cyl(M.wood, 46, 8, fx, 4, fy);
+      const fx = wx - 220 + (i % 3) * 220, fy = wy + 260 - Math.floor(i / 3) * 110;
+      batch.cyl(M.wood, 40, 8, fx, 4, fy);
       for (let k = 0; k < 6; k += 1) {
         const a = (k / 6) * Math.PI * 2;
-        batch.sph(mat(['#ff8fa3', '#ffe066', '#c3a6ff', '#8fd3ff'][(i + k) % 4], { roughness: 0.6 }), 7, fx + Math.cos(a) * 26, 12, fy + Math.sin(a) * 20);
+        batch.sph(mat(['#ff8fa3', '#ffe066', '#c3a6ff', '#8fd3ff'][(i + k) % 4], { roughness: 0.6 }), 7, fx + Math.cos(a) * 22, 12, fy + Math.sin(a) * 18);
       }
       stats.flowerBeds += 1;
     }
     // trees
     for (let i = 0; i < 16; i += 1) {
-      const tx = wx - 560 + ((i * 173) % 1120);
+      const tx = wx - 320 + ((i * 173) % 640);
       const ty = wy - 310 + ((i * 97) % 620);
-      if (Math.hypot(tx - (wx - 240), ty - (wy - 60)) < 185) continue;
-      if (Math.abs(tx - px) < 160 && Math.abs(ty - py) < 160) continue;
+      if (Math.hypot(tx - pondX, ty - (wy - 60)) < 185) continue;
+      if (Math.abs(tx - px) < 150 && Math.abs(ty - py) < 150) continue;
       addTree(tx, ty, 0.85 + (i % 3) * 0.14);
     }
     // benches around the pond + pavilion
     const benchAngles = [0.2, 1.1, 2.0, 2.9, 3.8, 4.7, 5.6];
     benchAngles.forEach((a, i) => {
-      const bx = wx - 240 + Math.cos(a) * 196;
+      const bx = pondX + Math.cos(a) * 196;
       const by = wy - 60 + Math.sin(a) * 196;
-      addBench(`park-bench-${i}`, bx, by, Math.atan2(wx - 240 - bx, wy - 60 - by));
+      addBench(`park-bench-${i}`, bx, by, Math.atan2(pondX - bx, wy - 60 - by));
     });
     addBench('park-pavilion-bench-0', px - 60, py + 40, Math.PI);
     addBench('park-pavilion-bench-1', px + 60, py + 40, Math.PI);
     addAirSign('sign-park', '구름 공원', wx, wy + 40, 285, { scaleH: 70, baseY: 0 });
+  }
+
+  // ---- 9-2) 무기 매장 (v4.3.0 · 19번째 장소 — 2층 이상에서만 이용 · 1층은 잠금 안내) --------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'weapon');
+    if (b) {
+      buildHall(b, { label: '무기 매장 (2F+)', wallMat: M.wall, wallMat2: M.wall3, roofMat: M.roof, signScaleH: 62 });
+      const { wx, wy, w, d } = b;
+      const locked = f < WEAPON_SHOP.minFloor; // 1층에서는 잠금 안내
+      const steelMat = mat('#cfd7ee', { roughness: 0.35, metalness: 0.4 });
+      const redMat = mat('#c0392b', { roughness: 0.5, emissive: '#c0392b', emissiveDay: 0.12, emissiveNight: 0.5 });
+      const woodMat = M.wood;
+      // 벽쪽 진열대 배경판
+      box(root, steelMat, w - 130, 118, 14, wx, FLOOR_Y + 74, wy - d / 2 + 36, { cast: true });
+      const banner = makeLabelSprite('전술 단검 · 권총 · 돌격 소총 · 수류탄 · 구름 전투기', { scaleH: 20, w: 470, h: 54, bg: 'rgba(255,255,255,0.95)', fg: '#2a3152', border: P.accent });
+      banner.position.set(wx, FLOOR_Y + 146, wy - d / 2 + 46);
+      root.add(banner);
+      // 3D 진열대 5개: 칼 · 총 · 소총 · 폭탄 · 전투기 축소 모형
+      const displays = [
+        { id: 'combat_knife', label: '전술 단검', scale: 1.5 },
+        { id: 'pistol', label: '권총', scale: 1.7 },
+        { id: 'rifle', label: '돌격 소총', scale: 1.25 },
+        { id: 'grenade', label: '수류탄', scale: 1.5 },
+        { id: 'cloud_jet', label: '구름 전투기', scale: 0.42 }
+      ];
+      displays.forEach((disp, i) => {
+        const dx = wx - 196 + i * 98;
+        const dy = wy - 62;
+        // 받침대 (pedestal)
+        box(root, woodMat, 78, 40, 74, dx, FLOOR_Y + 20, dy, { cast: true });
+        box(root, M.glassSolid, 84, 8, 80, dx, FLOOR_Y + 44, dy, {});
+        box(root, redMat, 84, 3, 20, dx, FLOOR_Y + 49, dy + 24, {});
+        const model = buildWeapon(disp.id, disp.scale);
+        model.group.position.set(dx, FLOOR_Y + 48 + (disp.id === 'cloud_jet' ? 20 : 8), dy);
+        model.group.rotation.y = -0.35;
+        root.add(model.group);
+        stats.weaponDisplays += 1;
+        const tag = makeLabelSprite(disp.label, { scaleH: 14, w: 118, h: 36, bg: 'rgba(255,255,255,0.94)', fg: '#2a3152', border: P.accent });
+        tag.position.set(dx, FLOOR_Y + 108, dy - 28);
+        root.add(tag);
+      });
+      // 카운터 + 상점 상호작용
+      box(root, M.counter, 260, 54, 50, wx, FLOOR_Y + 27, wy + d / 2 - 96, { cast: true });
+      const desk = box(root, M.accent, 90, 10, 30, wx, FLOOR_Y + 60, wy + d / 2 - 96, {});
+      const interactLabel = locked ? '무기 매장 · 2층 이상에서만 이용할 수 있어요' : '무기 매장 · 무기 구매';
+      addInteract(null, desk, { type: 'shop', shop: 'weapon', label: interactLabel, x: wx, y: wy + d / 2 - 96, marker: false });
+      addSpotRing(wx, wy + d / 2 - 44, locked ? '#8a94b5' : P.accent, 24, FLOOR_Y);
+      // 안내판: 1층은 잠금 안내, 2층 이상은 이용 안내
+      const infoText = locked ? '무기 매장 · 2층 이상에서만 이용할 수 있어요 (1층 무효)' : '칼 · 총 · 폭탄 · 전투기 판매 · 2층 이상에서는 어디서나 자유 전투';
+      const howto = makeLabelSprite(infoText, { scaleH: 18, w: 470, h: 48, bg: locked ? 'rgba(244,246,252,0.96)' : 'rgba(255,255,255,0.95)', fg: locked ? '#5a6487' : '#2a3152', border: locked ? '#8a94b5' : P.accent });
+      howto.position.set(wx, FLOOR_Y + 112, wy + d / 2 - 26);
+      root.add(howto);
+      stats.weaponShop = true;
+      stats.weaponLocked = locked;
+    }
   }
 
   // ---- 10) 구름 운동장 ----------------------------------------------------------------
@@ -1220,8 +1281,8 @@ export function buildFloorCity(floor = 1) {
         sph(root, cornerMat, 10, ax + sx * 78, 138, archZ);
       }
       box(root, postMat, 176, 14, 14, ax, 130, archZ, { cast: true });
-      const archLabel = makeLabelSprite('결투장 입구', { scaleH: 22, w: 240, h: 56, bg: 'rgba(255,255,255,0.95)', fg: '#17224d', border: P.accent });
-      archLabel.position.set(ax, 156, archZ);
+      const archLabel = makeLabelSprite('결투장 입구', { scaleH: 14, w: 168, h: 40, bg: 'rgba(255,255,255,0.95)', fg: '#17224d', border: P.accent });
+      archLabel.position.set(ax, 152, archZ);
       root.add(archLabel);
       // 관람석 벤치 6개 (서 2 · 동 2 · 북 2)
       for (let i = 0; i < 2; i += 1) {

@@ -1,10 +1,10 @@
-/* 수다방 서비스 워커 (PWA + Web Push) v4.2.0
+/* 수다방 서비스 워커 (PWA + Web Push) v4.3.0
  * - install/activate: 새 버전을 바로 활성화하고 열린 탭을 즉시 제어 (clients.claim)
  * - push: 서버가 보낸 JSON 페이로드로 상단(heads-up) 알림 표시
  * - notificationclick: 열린 탭이 있으면 포커스 + 해당 방으로 이동 메시지, 없으면 /?room=... 열기
  * - message: 페이지에서 { type: 'skip-waiting' } 요청 시 대기 없이 활성화
  */
-const SW_VERSION = '4.2.0';
+const SW_VERSION = '4.3.0';
 const DEFAULT_ICON = '/icons/icon-192.png';
 const DEFAULT_BADGE = '/icons/badge-72.png';
 

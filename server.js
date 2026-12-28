@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.2.0';
+const APP_VERSION = '4.3.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -53,36 +53,45 @@ const MAX_CLOUD_BUBBLE_LOG = 60;
 const CLOUD_BUBBLE_TTL_MS = 10 * 60 * 1000;
 const CLOUD_ENERGY_MAX = 100;
 const CLOUD_REST_COOLDOWN_MS = 30000;
-// v4.1.0: 한국 돈(원) · 시간 기준 — 실제 10초 = 게임 1시간, 1층 일터 게임 1시간당 1,000원
+// v4.3.0: 한국 돈(원) · 시간 기준 — 실제 10초 = 게임 1시간, 1층 일터 게임 1시간당 10,000원 · 현실 한국 물가
 const CLOUD_GAME_HOUR_MS = 10000;
 const CLOUD_WORK_HOUR_OPTIONS = [1, 2, 3]; // 1시간(10초) / 2시간(20초) / 3시간(30초)
 const CLOUD_WORK_CLAIM_GRACE_MS = 5 * 60 * 1000; // 근무 종료 후 급여를 받을 수 있는 시간
 const CLOUD_WORK_SEAT_PATTERN = /^work(\d)-chair-(\d)(\d)$/;
+// v4.3.0: 천천히 자연 기운 회복 — 근무 중이 아닐 때 5초마다 +1 (최대 100)
+const CLOUD_ENERGY_REGEN_INTERVAL_MS = 5000;
+const CLOUD_ENERGY_REGEN_AMOUNT = 1;
+// v4.3.0: 2층 이상 전용 무기 매장 — 1층에서는 구매·장착·사용 모두 무효
+const CLOUD_WEAPON_MIN_FLOOR = 2;
+const CLOUD_FIGHT_FREE_FLOOR = 2; // v4.3.0: 2층 이상은 도시 어디서나 자유 전투
 // v4.1.0: 2인 이상 돌림판 도박장
 const CLOUD_CASINO_SEATS = ['casino-seat-0', 'casino-seat-1', 'casino-seat-2', 'casino-seat-3', 'casino-seat-4', 'casino-seat-5'];
 const CLOUD_CASINO_MIN_PLAYERS = 2;
 const CLOUD_CASINO_SPIN_MS = 4200;
-const CLOUD_CASINO_BET_PRESETS = [100, 500, 1000, 5000];
+const CLOUD_CASINO_BET_PRESETS = [1000, 5000, 10000, 50000];
 const CLOUD_CASINO_MAX_BET = 10000000;
 const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
 // v4.2.0: 구름 결투장 (18번째 장소) — 이 무대 안에서만 대결할 수 있습니다.
+// v4.3.0: 2층 이상에서는 도시 어디서나 자유 전투, 1층은 결투장 무대 안에서만 맨손 전투(무기 무효).
 // 무대 사각 링(380×380)이 전투 경계이며, 블록 좌표·크기는 cloud-city.js CITY_BLOCKS 의 arena 와 같습니다.
 const CLOUD_ARENA = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
 const CLOUD_FIGHT_HP_MAX = 100;
-const CLOUD_FIGHT_DAMAGE = 15;
+const CLOUD_FIGHT_DAMAGE = 15; // 맨손 공격력 (1층 결투장 · 2층 이상 무기 미장착 시)
 const CLOUD_FIGHT_RANGE = 140;
 const CLOUD_FIGHT_COOLDOWN_MS = 650;
 const CLOUD_FIGHT_KO_MS = 3000;
 const CLOUD_FIGHT_KNOCKBACK = 14;
+const CLOUD_FIGHT_AOE_RADIUS = 150; // v4.3.0: 수류탄 범위 폭발 반경
 // Total earned (누적 수익, 원) needed to reach each tier — index = target tier.
-const CLOUD_TIER_THRESHOLDS = [0, 0, 15000, 55000, 160000, 400000];
+// v4.3.0: 시급 10,000원 기준 — 2층 100,000원(10시간=100초 근무 또는 도박), 3층 400,000원, 4층 1,500,000원, 5층 5,000,000원
+const CLOUD_TIER_THRESHOLDS = [0, 0, 100000, 400000, 1500000, 5000000];
 const CLOUD_TIER_LABELS = ['', '1층 새내기', '2층 주민', '3층 시민', '4층 명사', '5층 귀족'];
 const CLOUD_FLOORS = [
   { floor: 1, name: '1층 · 구름 광장', theme: 'day', payMult: 1.0 },
-  { floor: 2, name: '2층 · 민트 가든', theme: 'mint', payMult: 1.6 },
-  { floor: 3, name: '3층 · 노을 타운', theme: 'sunset', payMult: 2.4 },
-  { floor: 4, name: '4층 · 로즈 힐', theme: 'rose', payMult: 3.4 },
-  { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.8 }
+  { floor: 2, name: '2층 · 민트 가든', theme: 'mint', payMult: 1.5 },
+  { floor: 3, name: '3층 · 노을 타운', theme: 'sunset', payMult: 2.2 },
+  { floor: 4, name: '4층 · 로즈 힐', theme: 'rose', payMult: 3.0 },
+  { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.2 }
 ];
 const CLOUD_LUCK_TIERS = [
   { id: 'mishap', label: '아차, 실수!', max: 0.08, mult: 0.65, bonus: 0, message: '일이 살짝 꼬였어요. 그래도 내일은 잘될 거예요.' },
@@ -92,52 +101,59 @@ const CLOUD_LUCK_TIERS = [
   { id: 'jackpot', label: '잭팟!', max: 0.97, mult: 2.5, bonus: 1000, message: '잭팟! 뜻밖의 큰 보너스가 터졌어요!' },
   { id: 'fever', label: '피버 타임!!', max: 1.0, mult: 3.5, bonus: 2500, message: '피버 타임!! 오늘 운이 하늘을 뚫었어요!' }
 ];
-// Authoritative item catalog (v4.1.0 — 원 단위 물가: 시간당 1,000원 기준). kind: food | cafe | mart | accessory | vehicle | home
+// Authoritative item catalog (v4.3.0 — 현실 한국 가격 · 시급 10,000원 기준). kind: food | cafe | mart | accessory | vehicle | home | weapon
 const CLOUD_ITEMS = {
-  cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 1200, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 근무 1번 보상 1.1배' },
-  cloud_burger: { id: 'cloud_burger', name: '구름 버거', kind: 'food', shop: 'restaurant', price: 1800, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.15배' },
-  pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 2800, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 근무 1번 보상 1.25배' },
-  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 4500, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
-  americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 700, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 근무 1번 보상 1.1배' },
-  latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 900, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.15배' },
-  cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 1300, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.1배' },
-  dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 2200, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 근무 1번 보상 1.3배' },
-  energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 800, energy: 40, desc: '기운 +40' },
-  snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 600, energy: 15, desc: '기운 +15' },
-  picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 2000, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.2배' },
-  lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 3000, charm: 0.3, charmUses: 4, desc: '다음 근무 4번 운 판정에 행운 보정 +0.3' },
-  cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 4000, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
-  cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 3000, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
-  beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 3500, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
-  sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 4000, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
-  headphones: { id: 'headphones', name: '구름 헤드폰', kind: 'accessory', shop: 'accessory', price: 5000, slot: 'head', desc: '음악이 들릴 것 같은 헤드폰' },
-  ribbon: { id: 'ribbon', name: '리본 머리핀', kind: 'accessory', shop: 'accessory', price: 3200, slot: 'head', desc: '사랑스러운 리본 장식' },
-  flower: { id: 'flower', name: '들꽃 머리장식', kind: 'accessory', shop: 'accessory', price: 3000, slot: 'head', desc: '머리 옆에 피는 작은 꽃' },
-  crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 15000, slot: 'head', desc: '당당한 황금 왕관' },
-  halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 18000, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
-  wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 28000, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
-  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 15000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
-  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 40000, speed: 440, desc: '편안한 승차감의 세단' },
-  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 100000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
-  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 200000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
-  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 12000, desc: '아늑한 첫 보금자리' },
-  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 35000, desc: '정겨운 연립주택' },
-  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 80000, minTier: 2, desc: '테라스가 있는 빌라' },
-  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 160000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
-  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 400000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' }
+  cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 8000, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 근무 1번 보상 1.1배' },
+  cloud_burger: { id: 'cloud_burger', name: '구름 버거 세트', kind: 'food', shop: 'restaurant', price: 9500, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.15배' },
+  pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 16000, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 근무 1번 보상 1.25배' },
+  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 35000, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
+  americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 4500, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 근무 1번 보상 1.1배' },
+  latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 5500, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.15배' },
+  cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 7000, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.1배' },
+  dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 14000, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 근무 1번 보상 1.3배' },
+  energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 3000, energy: 40, desc: '기운 +40' },
+  snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 2500, energy: 15, desc: '기운 +15' },
+  picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 15000, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.2배' },
+  lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 20000, charm: 0.3, charmUses: 4, desc: '다음 근무 4번 운 판정에 행운 보정 +0.3' },
+  cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 30000, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
+  cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 15000, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
+  beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 19000, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
+  sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 35000, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
+  headphones: { id: 'headphones', name: '구름 헤드폰', kind: 'accessory', shop: 'accessory', price: 89000, slot: 'head', desc: '음악이 들릴 것 같은 헤드폰' },
+  ribbon: { id: 'ribbon', name: '리본 머리핀', kind: 'accessory', shop: 'accessory', price: 17000, slot: 'head', desc: '사랑스러운 리본 장식' },
+  flower: { id: 'flower', name: '들꽃 머리장식', kind: 'accessory', shop: 'accessory', price: 15000, slot: 'head', desc: '머리 옆에 피는 작은 꽃' },
+  crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 150000, slot: 'head', desc: '당당한 황금 왕관' },
+  halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 220000, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
+  wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 350000, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
+  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 300000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
+  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 800000, speed: 440, desc: '편안한 승차감의 세단' },
+  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 2500000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
+  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 5000000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
+  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 350000, desc: '아늑한 첫 보금자리' },
+  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 900000, desc: '정겨운 연립주택' },
+  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 2200000, minTier: 2, desc: '테라스가 있는 빌라' },
+  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 4500000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
+  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 10000000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' },
+  // v4.3.0: 2층 이상 전용 무기 매장 — 칼 · 총 · 폭탄 · 전투기 (모두 2층 이상에서만 구매/장착/사용)
+  combat_knife: { id: 'combat_knife', name: '전술 단검', kind: 'weapon', shop: 'weapon', weapon: 'melee', price: 35000, damage: 25, range: 160, cooldownMs: 550, minFloor: 2, desc: '근접 베기 · 데미지 25 · 사거리 160 · 쿨타임 0.55초 · 2층 이상 전용' },
+  pistol: { id: 'pistol', name: '권총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 120000, damage: 30, range: 520, cooldownMs: 700, minFloor: 2, desc: '원거리 사격 · 데미지 30 · 사거리 520 · 쿨타임 0.7초 · 2층 이상 전용' },
+  rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 280000, damage: 38, range: 650, cooldownMs: 600, minFloor: 2, desc: '고위력 원거리 사격 · 데미지 38 · 사거리 650 · 쿨타임 0.6초 · 2층 이상 전용' },
+  grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', shop: 'weapon', weapon: 'aoe', price: 65000, damage: 45, range: 420, cooldownMs: 1200, aoeRadius: 150, minFloor: 2, desc: '투척 폭발 · 범위 데미지 45 · 사거리 420 · 쿨타임 1.2초 · 2층 이상 전용' },
+  cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', shop: 'weapon', weapon: 'jet', price: 1500000, damage: 55, range: 850, cooldownMs: 950, rideSpeed: 620, minFloor: 2, desc: '2층 이상 탑승/출격 · 미사일/기관포 데미지 55 · 사거리 850 · 쿨타임 0.95초 · 이동 속도 대폭 증가 · 2층 이상 전용' }
 };
-// v4.1.0: base = 게임 1시간(실제 10초) 근무당 임금(원) — 층 배율은 별도로 곱합니다.
+// v4.3.0: base = 게임 1시간(실제 10초) 근무당 임금(원) — 1층 10,000원/10,000~12,000원 · 층 배율 별도.
+// 일하는 효율 개선: 시간당 기운 소모를 기존 8~22 → 2~5로 대폭 낮춤.
 const CLOUD_JOBS = {
-  office: { id: 'office', name: '구름 오피스', floor: 1, slot: 0, base: 1000, energy: 8, desc: '서류 정리와 회의' },
-  logistics: { id: 'logistics', name: '물류센터', floor: 1, slot: 1, base: 1200, energy: 12, desc: '소포 분류와 배송' },
-  finance: { id: 'finance', name: '클라우드 금융', floor: 2, slot: 0, base: 1000, energy: 12, desc: '계좌와 투자 상담' },
-  boutique: { id: 'boutique', name: '부티크 매니저', floor: 2, slot: 1, base: 1200, energy: 14, desc: '고급 상품 진열과 응대' },
-  tech: { id: 'tech', name: '테크 랩', floor: 3, slot: 0, base: 1000, energy: 14, desc: '신제품을 개발하는 연구원' },
-  design: { id: 'design', name: '디자인 스튜디오', floor: 3, slot: 1, base: 1200, energy: 16, desc: '도시의 간판을 디자인' },
-  gallery: { id: 'gallery', name: '아트 갤러리', floor: 4, slot: 0, base: 1000, energy: 16, desc: '작품을 소개하는 큐레이터' },
-  law: { id: 'law', name: '하늘 법무법인', floor: 4, slot: 1, base: 1200, energy: 18, desc: '구름 도시의 법률 자문' },
-  council: { id: 'council', name: '하늘 의회', floor: 5, slot: 0, base: 1000, energy: 18, desc: '도시 정책을 의결하는 의원' },
-  venture: { id: 'venture', name: '벤처 캐피탈', floor: 5, slot: 1, base: 1200, energy: 22, desc: '미래 유망 기업에 투자' }
+  office: { id: 'office', name: '구름 오피스', floor: 1, slot: 0, base: 10000, energy: 2, desc: '서류 정리와 회의' },
+  logistics: { id: 'logistics', name: '물류센터', floor: 1, slot: 1, base: 12000, energy: 3, desc: '소포 분류와 배송' },
+  finance: { id: 'finance', name: '클라우드 금융', floor: 2, slot: 0, base: 10000, energy: 3, desc: '계좌와 투자 상담' },
+  boutique: { id: 'boutique', name: '부티크 매니저', floor: 2, slot: 1, base: 12000, energy: 3, desc: '고급 상품 진열과 응대' },
+  tech: { id: 'tech', name: '테크 랩', floor: 3, slot: 0, base: 10000, energy: 3, desc: '신제품을 개발하는 연구원' },
+  design: { id: 'design', name: '디자인 스튜디오', floor: 3, slot: 1, base: 12000, energy: 4, desc: '도시의 간판을 디자인' },
+  gallery: { id: 'gallery', name: '아트 갤러리', floor: 4, slot: 0, base: 10000, energy: 4, desc: '작품을 소개하는 큐레이터' },
+  law: { id: 'law', name: '하늘 법무법인', floor: 4, slot: 1, base: 12000, energy: 4, desc: '구름 도시의 법률 자문' },
+  council: { id: 'council', name: '하늘 의회', floor: 5, slot: 0, base: 10000, energy: 4, desc: '도시 정책을 의결하는 의원' },
+  venture: { id: 'venture', name: '벤처 캐피탈', floor: 5, slot: 1, base: 12000, energy: 5, desc: '미래 유망 기업에 투자' }
 };
 const CLOUD_WORK_BUFF_MAX_USES = 10;
 const CLOUD_CHARM_MAX_USES = 12;
@@ -612,10 +628,13 @@ const SCHEMA_SQL = [
     tier INTEGER NOT NULL DEFAULT 1,
     current_floor INTEGER NOT NULL DEFAULT 1,
     energy INTEGER NOT NULL DEFAULT 100,
+    energy_regen_at TIMESTAMPTZ,
     owned_items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     equipped_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  // v4.3.0: 기존 운영 DB에도 무손실(additive)로 자연 기운 회복 기준 시각 컬럼을 추가합니다.
+  `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS energy_regen_at TIMESTAMPTZ`,
   `CREATE TABLE IF NOT EXISTS friends (
     username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
     friend_id TEXT NOT NULL,
@@ -1146,6 +1165,7 @@ function cloudParticipantOf(client) {
     vehicle: client.cloudVehicle || null,
     accessories: Array.isArray(client.cloudAccessories) ? client.cloudAccessories : [],
     work: client.cloudWork || null,
+    weapon: client.cloudWeapon || null,
     hp: cloudHpOf(client),
     ko: cloudIsKnockedOut(client),
     koMs: cloudKoRemainingMs(client),
@@ -1170,10 +1190,16 @@ function cloudInArena(x, y) {
   return Math.abs(px - CLOUD_ARENA.x) <= CLOUD_ARENA.halfW && Math.abs(py - CLOUD_ARENA.y) <= CLOUD_ARENA.halfD;
 }
 function cloudFightPublic() {
+  const weapons = Object.values(CLOUD_ITEMS).filter((i) => i.kind === 'weapon').map((w) => ({
+    id: w.id, name: w.name, price: w.price, weapon: w.weapon, damage: w.damage, range: w.range,
+    cooldownMs: w.cooldownMs, aoeRadius: w.aoeRadius || 0, rideSpeed: w.rideSpeed || 0, minFloor: w.minFloor || CLOUD_WEAPON_MIN_FLOOR
+  }));
   return {
     arena: { ...CLOUD_ARENA },
     hpMax: CLOUD_FIGHT_HP_MAX, damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
-    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, koMs: CLOUD_FIGHT_KO_MS, knockback: CLOUD_FIGHT_KNOCKBACK
+    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, koMs: CLOUD_FIGHT_KO_MS, knockback: CLOUD_FIGHT_KNOCKBACK,
+    freeFromFloor: CLOUD_FIGHT_FREE_FLOOR, weaponMinFloor: CLOUD_WEAPON_MIN_FLOOR, aoeRadius: CLOUD_FIGHT_AOE_RADIUS,
+    weapons
   };
 }
 // 결투장을 벗어나거나(밖으로 이동·층 이동·입장) KO 가 풀리면 체력을 100으로 되돌립니다.
@@ -1190,9 +1216,11 @@ function reviveCloudClient(client, { reason = 'refresh' } = {}) {
 }
 function cloudRefreshArenaPresence(client) {
   if (!client || !client.cloudJoined) return;
+  const floor = client.cloudFloor || 1;
   const inside = cloudInArena(client.cloudX, client.cloudY);
   client.cloudInArena = inside;
-  if (!inside && (cloudHpOf(client) !== CLOUD_FIGHT_HP_MAX || client.cloudKoUntil)) reviveCloudClient(client, { reason: 'left_arena' });
+  // v4.3.0: 1층은 결투장 밖으로 나가면 체력·KO 초기화. 2층 이상은 어디서나 전투 가능하므로 유지합니다.
+  if (floor < CLOUD_FIGHT_FREE_FLOOR && !inside && (cloudHpOf(client) !== CLOUD_FIGHT_HP_MAX || client.cloudKoUntil)) reviveCloudClient(client, { reason: 'left_arena' });
 }
 
 function cloudParticipantsList(floor = null) {
@@ -1293,11 +1321,11 @@ function citizenAccountId(username) {
 }
 
 function defaultEquipped() {
-  return { accessories: [], vehicle: null, home: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
+  return { accessories: [], vehicle: null, home: null, weapon: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
 }
 
 function defaultCitizen() {
-  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, owned: [], equipped: defaultEquipped() };
+  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, energyRegenAt: Date.now(), owned: [], equipped: defaultEquipped() };
 }
 
 function normalizeEquipped(raw) {
@@ -1308,6 +1336,7 @@ function normalizeEquipped(raw) {
     }
     if (typeof raw.vehicle === 'string' && CLOUD_ITEMS[raw.vehicle] && CLOUD_ITEMS[raw.vehicle].kind === 'vehicle') out.vehicle = raw.vehicle;
     if (typeof raw.home === 'string' && CLOUD_ITEMS[raw.home] && CLOUD_ITEMS[raw.home].kind === 'home') out.home = raw.home;
+    if (typeof raw.weapon === 'string' && CLOUD_ITEMS[raw.weapon] && CLOUD_ITEMS[raw.weapon].kind === 'weapon') out.weapon = raw.weapon;
     const b = raw.buffs && typeof raw.buffs === 'object' ? raw.buffs : {};
     out.buffs = {
       workMult: Math.max(1, Math.min(2, Number(b.workMult) || 1)),
@@ -1327,7 +1356,7 @@ function normalizeOwned(raw) {
     const id = typeof entry === 'string' ? entry : entry.id;
     if (typeof id !== 'string' || !CLOUD_ITEMS[id]) continue;
     const item = CLOUD_ITEMS[id];
-    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home') {
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon') {
       if (!list.some((e) => e.id === id)) list.push({ id, qty: 1 });
     } else {
       const qty = Math.max(1, Math.min(9999, Math.floor(Number(entry.qty) || 1)));
@@ -1345,6 +1374,8 @@ function clampCitizen(c) {
   c.tier = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(c.tier) || 1)));
   c.currentFloor = Math.max(1, Math.min(c.tier, Math.floor(Number(c.currentFloor) || 1)));
   c.energy = Math.max(0, Math.min(CLOUD_ENERGY_MAX, Math.floor(Number(c.energy) || 0)));
+  const regenAt = Number(c.energyRegenAt);
+  c.energyRegenAt = Number.isFinite(regenAt) && regenAt > 0 ? Math.floor(regenAt) : Date.now();
   return c;
 }
 
@@ -1355,6 +1386,7 @@ function citizenFromRow(row) {
     tier: Number(row.tier) || 1,
     currentFloor: Number(row.current_floor) || 1,
     energy: Number(row.energy) || 0,
+    energyRegenAt: row.energy_regen_at ? new Date(row.energy_regen_at).getTime() : Date.now(),
     owned: normalizeOwned(row.owned_items_json),
     equipped: normalizeEquipped(row.equipped_json)
   });
@@ -1364,36 +1396,118 @@ function cloneCitizen(c) {
   return JSON.parse(JSON.stringify(c));
 }
 
-async function loadCitizenFor(username) {
-  if (!username) return defaultCitizen();
-  if (db.pool) {
-    const res = await dbQuery(
-      'SELECT coins, total_earned, tier, current_floor, energy, owned_items_json, equipped_json FROM cloud_citizens WHERE account_id = $1',
-      [citizenAccountId(username)]
-    );
-    if (!res.rows[0]) return defaultCitizen();
-    return citizenFromRow(res.rows[0]);
-  }
-  const stored = memoryCitizens.get(username);
-  return stored ? cloneCitizen(stored) : defaultCitizen();
+// v4.3.0: 근무 중이면 자연 회복이 멈추고, 근무가 끝난 시각(endsAt)부터 다시 천천히 회복합니다.
+function cloudWorkRegenInfo(username, now = Date.now()) {
+  const s = username ? cloudWorkSessions.get(username) : null;
+  if (!s) return { working: false, regenFrom: null };
+  if (now < s.endsAt) return { working: true, regenFrom: null };
+  return { working: false, regenFrom: Number(s.endsAt) || null };
 }
 
-async function saveCitizenFor(username, citizen) {
+// v4.3.0: 자연 기운 회복 — 근무 중이 아닐 때 5초마다 +1, 최대 100. 실제 경과 시간 기반(서버 권위).
+function applyPassiveEnergyRegen(c, { now = Date.now(), working = false, regenFrom = null } = {}) {
+  if (!c) return false;
+  let regenAt = Number(c.energyRegenAt);
+  if (!Number.isFinite(regenAt) || regenAt <= 0) regenAt = now;
+  if (working) {
+    c.energyRegenAt = now;
+    return false;
+  }
+  if (regenFrom != null && Number.isFinite(Number(regenFrom)) && Number(regenFrom) > regenAt) regenAt = Number(regenFrom);
+  if (c.energy >= CLOUD_ENERGY_MAX) {
+    c.energy = CLOUD_ENERGY_MAX;
+    c.energyRegenAt = now;
+    return false;
+  }
+  const elapsed = now - regenAt;
+  if (elapsed < CLOUD_ENERGY_REGEN_INTERVAL_MS) {
+    c.energyRegenAt = regenAt;
+    return false;
+  }
+  const steps = Math.floor(elapsed / CLOUD_ENERGY_REGEN_INTERVAL_MS);
+  const gain = Math.min(CLOUD_ENERGY_MAX - c.energy, steps * CLOUD_ENERGY_REGEN_AMOUNT);
+  if (gain <= 0) {
+    c.energyRegenAt = now;
+    return false;
+  }
+  c.energy = Math.min(CLOUD_ENERGY_MAX, c.energy + gain);
+  c.energyRegenAt = c.energy >= CLOUD_ENERGY_MAX ? now : regenAt + steps * CLOUD_ENERGY_REGEN_INTERVAL_MS;
+  return true;
+}
+
+function cloudRegenFor(citizen, username, now = Date.now()) {
+  const info = cloudWorkRegenInfo(username, now);
+  return applyPassiveEnergyRegen(citizen, { now, working: info.working, regenFrom: info.regenFrom });
+}
+
+async function loadCitizenFor(username, { skipRegen = false } = {}) {
+  if (!username) return defaultCitizen();
+  let citizen;
+  if (db.pool) {
+    const res = await dbQuery(
+      'SELECT coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json FROM cloud_citizens WHERE account_id = $1',
+      [citizenAccountId(username)]
+    );
+    citizen = res.rows[0] ? citizenFromRow(res.rows[0]) : defaultCitizen();
+  } else {
+    const stored = memoryCitizens.get(username);
+    citizen = stored ? cloneCitizen(stored) : defaultCitizen();
+  }
+  if (!skipRegen) {
+    const changed = cloudRegenFor(citizen, username, Date.now());
+    if (changed) {
+      try { await saveCitizenFor(username, citizen, { skipRegen: true }); } catch (err) { reportDbError('cloud energy regen', err); }
+    }
+  }
+  return citizen;
+}
+
+async function saveCitizenFor(username, citizen, { skipRegen = false } = {}) {
   if (!username) return;
+  if (!skipRegen) cloudRegenFor(citizen, username, Date.now());
   const c = clampCitizen(citizen);
   if (db.pool) {
     await dbQuery(
-      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, owned_items_json, equipped_json, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, NOW())
+      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8::jsonb, $9::jsonb, NOW())
        ON CONFLICT (account_id) DO UPDATE SET
          coins = EXCLUDED.coins, total_earned = EXCLUDED.total_earned, tier = EXCLUDED.tier,
-         current_floor = EXCLUDED.current_floor, energy = EXCLUDED.energy,
+         current_floor = EXCLUDED.current_floor, energy = EXCLUDED.energy, energy_regen_at = EXCLUDED.energy_regen_at,
          owned_items_json = EXCLUDED.owned_items_json, equipped_json = EXCLUDED.equipped_json, updated_at = NOW()`,
-      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, JSON.stringify(c.owned), JSON.stringify(c.equipped)]
+      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, c.energyRegenAt, JSON.stringify(c.owned), JSON.stringify(c.equipped)]
     );
     return;
   }
   memoryCitizens.set(username, cloneCitizen(c));
+}
+
+// v4.3.0: 클라우드에 접속 중인 계정들의 자연 기운 회복을 주기적으로 반영하고 cloud-energy 로 알립니다.
+async function tickCloudPassiveEnergy() {
+  if (!cloudClients.size) return;
+  const now = Date.now();
+  const usernames = new Set();
+  for (const c of cloudClients) {
+    if (c.cloudJoined && c.account && c.account.username) usernames.add(c.account.username);
+  }
+  for (const username of usernames) {
+    try {
+      const out = await withCitizenLock(username, async () => {
+        const citizen = await loadCitizenFor(username, { skipRegen: true });
+        const info = cloudWorkRegenInfo(username, now);
+        const changed = applyPassiveEnergyRegen(citizen, { now, working: info.working, regenFrom: info.regenFrom });
+        if (changed) await saveCitizenFor(username, citizen, { skipRegen: true });
+        return { citizen, changed };
+      });
+      if (!out.changed) continue;
+      for (const c of cloudClients) {
+        if (c.cloudJoined && c.account && c.account.username === username && c.ws.readyState === c.ws.OPEN) {
+          safeSend(c.ws, { type: 'cloud-energy', energy: out.citizen.energy, maxEnergy: CLOUD_ENERGY_MAX, energyRegenAt: out.citizen.energyRegenAt, at: now });
+        }
+      }
+    } catch (err) {
+      reportDbError('cloud energy tick', err);
+    }
+  }
 }
 
 function nextTierThreshold(tier) {
@@ -1416,6 +1530,9 @@ function publicCitizen(c, username) {
     floorPayMult: floorInfo.payMult,
     energy: c.energy,
     maxEnergy: CLOUD_ENERGY_MAX,
+    energyRegenAt: c.energyRegenAt || null,
+    energyRegenMs: CLOUD_ENERGY_REGEN_INTERVAL_MS,
+    energyRegenAmount: CLOUD_ENERGY_REGEN_AMOUNT,
     owned: c.owned,
     equipped: c.equipped,
     nextTierAt: next,
@@ -1436,7 +1553,7 @@ function ownedQty(c, itemId) {
 function addOwned(c, itemId, qty = 1) {
   const item = CLOUD_ITEMS[itemId];
   if (!item) return;
-  const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
+  const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon';
   const existing = c.owned.find((e) => e.id === itemId);
   if (existing) existing.qty = unique ? 1 : Math.min(9999, existing.qty + qty);
   else c.owned.push({ id: itemId, qty: unique ? 1 : Math.min(9999, qty) });
@@ -1605,10 +1722,12 @@ function cloudCatalog() {
     thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
     tierLabels: CLOUD_TIER_LABELS.slice(1),
     energyMax: CLOUD_ENERGY_MAX,
+    energyRegen: { intervalMs: CLOUD_ENERGY_REGEN_INTERVAL_MS, amount: CLOUD_ENERGY_REGEN_AMOUNT, max: CLOUD_ENERGY_MAX },
     currency: 'KRW',
     gameHourMs: CLOUD_GAME_HOUR_MS,
-    payPerHour: 1000,
+    payPerHour: 10000,
     workHours: CLOUD_WORK_HOUR_OPTIONS.slice(),
+    weaponShop: { minFloor: CLOUD_WEAPON_MIN_FLOOR, name: '무기 매장', floorText: '2층 이상에서만 이용할 수 있어요' },
     casino: {
       minPlayers: CLOUD_CASINO_MIN_PLAYERS, maxSeats: CLOUD_CASINO_SEATS.length, spinMs: CLOUD_CASINO_SPIN_MS,
       seats: CLOUD_CASINO_SEATS.slice(), betPresets: CLOUD_CASINO_BET_PRESETS.slice(), maxBet: CLOUD_CASINO_MAX_BET
@@ -1630,11 +1749,12 @@ function applyCitizenToLiveClients(username, citizen) {
     if (client.id !== id) continue;
     client.cloudAccessories = citizen.equipped.accessories.slice();
     client.cloudVehicle = citizen.equipped.vehicle;
+    client.cloudWeapon = citizen.equipped.weapon || null;
     if (client.cloudFloor !== citizen.currentFloor) {
       moveClientToFloor(client, citizen.currentFloor, { announce: true, silentSelf: false });
       continue;
     }
-    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-equip', id, accessories: client.cloudAccessories, vehicle: client.cloudVehicle }, {});
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-equip', id, accessories: client.cloudAccessories, vehicle: client.cloudVehicle, weapon: client.cloudWeapon || null }, {});
   }
 }
 
@@ -3296,7 +3416,9 @@ app.post('/api/cloud/work/start', async (req, res, next) => {
         return { status: 400, body: { ok: false, code: 'insufficient_energy', error: `기운이 부족해요. (필요 ${energyCost}, 지금 ${citizen.energy}) 음식을 먹거나 집에서 쉬어요.`, energy: citizen.energy, required: energyCost } };
       }
       citizen.energy = Math.max(0, citizen.energy - energyCost);
-      await saveCitizenFor(account.username, citizen);
+      // v4.3.0: 근무 중에는 자연 기운 회복이 멈춥니다 (근무 시작 시각부터 정지)
+      citizen.energyRegenAt = now;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
       const session = {
         id: crypto.randomUUID(), username: account.username, jobId: job.id, jobName: job.name, seatId,
         hours, floor: job.floor, startedAt: now, endsAt: now + hours * CLOUD_GAME_HOUR_MS, energyCost
@@ -3391,16 +3513,23 @@ app.post('/api/cloud/work/cancel', async (req, res, next) => {
   }
 });
 
-app.post('/api/cloud/buy', async (req, res, next) => {
+app.post('/api/cloud/buy', handleCloudBuy);
+// v4.3.0: 무기 매장 구매 별칭 경로 (같은 핸들러)
+app.post('/api/cloud/shop/buy', handleCloudBuy);
+async function handleCloudBuy(req, res, next) {
   try {
     const account = await requireCloudAccount(req, res);
     if (!account) return;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
     if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 상품은 없어요.' });
-    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
+    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon';
     const qty = unique ? 1 : Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)));
     const citizen = await loadCitizenFor(account.username);
+    // v4.3.0: 무기 매장은 2층 이상에서만 이용할 수 있어요 (1층 무효)
+    if (item.kind === 'weapon' && citizen.currentFloor < CLOUD_WEAPON_MIN_FLOOR) {
+      return res.status(403).json({ ok: false, code: 'floor_restricted', error: '무기 매장은 2층 이상에서만 이용할 수 있어요.', requiredFloor: CLOUD_WEAPON_MIN_FLOOR, currentFloor: citizen.currentFloor });
+    }
     if (item.minTier && citizen.tier < item.minTier) {
       return res.status(403).json({ ok: false, code: 'tier_locked', error: `${item.name}은(는) ${item.minTier}층 계급부터 살 수 있어요.`, requiredTier: item.minTier });
     }
@@ -3420,17 +3549,21 @@ app.post('/api/cloud/buy', async (req, res, next) => {
     if (db.pool) return storageUnavailable(res, 'cloud buy', err);
     next(err);
   }
-});
+}
 
 app.post('/api/cloud/equip', async (req, res, next) => {
   try {
     const account = await requireCloudAccount(req, res);
     if (!account) return;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const type = body.type === 'accessory' || body.type === 'vehicle' || body.type === 'home' ? body.type : null;
+    const type = body.type === 'accessory' || body.type === 'vehicle' || body.type === 'home' || body.type === 'weapon' ? body.type : null;
     if (!type) return res.status(400).json({ ok: false, code: 'invalid_equip_type', error: '장착 종류가 올바르지 않아요.' });
     const itemId = body.itemId == null || body.itemId === '' ? null : String(body.itemId);
     const citizen = await loadCitizenFor(account.username);
+    // v4.3.0: 무기는 2층 이상에서만 장착할 수 있어요 (1층 무효)
+    if (type === 'weapon' && itemId !== null && citizen.currentFloor < CLOUD_WEAPON_MIN_FLOOR) {
+      return res.status(403).json({ ok: false, code: 'floor_restricted', error: '무기는 2층 이상에서만 장착할 수 있어요.', requiredFloor: CLOUD_WEAPON_MIN_FLOOR, currentFloor: citizen.currentFloor });
+    }
     if (type === 'accessory') {
       if (itemId === null) {
         citizen.equipped.accessories = [];
@@ -3453,6 +3586,13 @@ app.post('/api/cloud/equip', async (req, res, next) => {
         if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 자동차예요.' });
       }
       citizen.equipped.vehicle = itemId;
+    } else if (type === 'weapon') {
+      if (itemId !== null) {
+        const item = CLOUD_ITEMS[itemId];
+        if (!item || item.kind !== 'weapon') return res.status(400).json({ ok: false, code: 'invalid_item', error: '무기가 아니에요.' });
+        if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 무기예요.' });
+      }
+      citizen.equipped.weapon = itemId;
     } else {
       if (itemId !== null) {
         const item = CLOUD_ITEMS[itemId];
@@ -3486,13 +3626,14 @@ app.post('/api/cloud/use-item', async (req, res, next) => {
       }
       const before = citizen.energy;
       citizen.energy = CLOUD_ENERGY_MAX;
-      await saveCitizenFor(account.username, citizen);
+      citizen.energyRegenAt = now;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
       cloudRestCooldowns.set(account.username, now);
       return res.json({ ok: true, rested: true, home: citizen.equipped.home, energyGained: citizen.energy - before, citizen: publicCitizen(citizen, account.username) });
     }
     const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
     if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 아이템은 없어요.' });
-    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home') {
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon') {
       return res.status(400).json({ ok: false, code: 'not_usable', error: '이 아이템은 사용하는 대신 장착할 수 있어요.' });
     }
     if (ownedQty(citizen, item.id) <= 0) return res.status(400).json({ ok: false, code: 'not_owned', error: '가지고 있지 않은 아이템이에요.' });
@@ -4658,6 +4799,7 @@ async function handleCloudJoin(client, msg) {
     client.cloudWork = null;
     client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
     client.cloudVehicle = account ? citizen.equipped.vehicle : null;
+    client.cloudWeapon = account ? (citizen.equipped.weapon || null) : null;
     client.cloudHp = CLOUD_FIGHT_HP_MAX;
     client.cloudKoUntil = 0;
     client.cloudLastAttackAt = 0;
@@ -4690,6 +4832,7 @@ async function handleCloudJoin(client, msg) {
         sitting: null,
         vehicle: client.cloudVehicle,
         accessories: client.cloudAccessories,
+        weapon: client.cloudWeapon || null,
         hp: cloudHpOf(client),
         ko: false,
         work: client.cloudWork || null,
@@ -4800,7 +4943,20 @@ function handleCloudPose(client, msg) {
 }
 
 // v4.2.0 · 구름 결투장 WebSocket 핸들러 — 공격(cloud-attack) · 다시 일어나기(cloud-respawn)
-// 공격자와 피격자가 모두 결투장 경계 안에 있을 때만 성립합니다. 그 외 공간은 모두 거부(outside_arena).
+// v4.3.0: 1층은 결투장 무대 안에서만 맨손 전투(무기 사용 불가 — floor_restricted),
+//         2층 이상은 도시 어디서나(일터 근무 중·도박장 착석 중 제외) 장착한 무기 또는 맨손으로 자유 전투.
+function cloudWeaponStatsOf(itemId) {
+  const item = itemId ? CLOUD_ITEMS[itemId] : null;
+  if (!item || item.kind !== 'weapon') return null;
+  return {
+    id: item.id, name: item.name, kind: item.weapon || 'melee',
+    damage: Number(item.damage) || CLOUD_FIGHT_DAMAGE, range: Number(item.range) || CLOUD_FIGHT_RANGE,
+    cooldownMs: Number(item.cooldownMs) || CLOUD_FIGHT_COOLDOWN_MS,
+    aoeRadius: item.weapon === 'aoe' ? (Number(item.aoeRadius) || CLOUD_FIGHT_AOE_RADIUS) : 0,
+    rideSpeed: Number(item.rideSpeed) || 0
+  };
+}
+
 function handleCloudAttack(client, msg) {
   if (!client.cloudJoined) return;
   const floor = client.cloudFloor || 1;
@@ -4810,9 +4966,30 @@ function handleCloudAttack(client, msg) {
   if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
   const ax = Number(client.cloudX) || 0;
   const ay = Number(client.cloudY) || 0;
-  if (!cloudInArena(ax, ay)) { reject('outside_arena', '구름 결투장 안에서만 공격할 수 있어요.'); return; }
+  const freeFight = floor >= CLOUD_FIGHT_FREE_FLOOR;
+  // v4.3.0: 1층에서는 무기 공격 무효 (floor_restricted)
+  const weaponId = typeof msg.weaponId === 'string' && msg.weaponId ? msg.weaponId : null;
+  if (weaponId && floor < CLOUD_WEAPON_MIN_FLOOR) {
+    reject('floor_restricted', '무기는 2층 이상에서만 사용할 수 있어요.');
+    return;
+  }
+  let weapon = null;
+  if (weaponId) {
+    weapon = cloudWeaponStatsOf(weaponId);
+    if (!weapon) { reject('unknown_weapon', '그런 무기는 없어요.'); return; }
+    if ((client.cloudWeapon || null) !== weaponId) { reject('weapon_not_equipped', '먼저 무기를 장착해 주세요.'); return; }
+  }
+  if (!freeFight && !cloudInArena(ax, ay)) {
+    reject('outside_arena', '구름 결투장 안에서만 공격할 수 있어요. (2층 이상은 어디서나 전투 가능)');
+    return;
+  }
   if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 공격할 수 있어요.'); return; }
-  if (now - (client.cloudLastAttackAt || 0) < CLOUD_FIGHT_COOLDOWN_MS) {
+  if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 공격할 수 없어요.'); return; }
+  const stats = weapon || {
+    id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
+    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, aoeRadius: 0, rideSpeed: 0
+  };
+  if (now - (client.cloudLastAttackAt || 0) < stats.cooldownMs) {
     reject('attack_cooldown', '아직 팔이 돌아오지 않았어요. 잠시만 기다려 주세요.');
     return;
   }
@@ -4821,53 +4998,96 @@ function handleCloudAttack(client, msg) {
   if (!target) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
   const tx = Number(target.cloudX) || 0;
   const ty = Number(target.cloudY) || 0;
-  if (!cloudInArena(tx, ty)) { reject('outside_arena', '상대가 결투장 밖에 있어서 공격할 수 없어요.'); return; }
+  if (!freeFight && !cloudInArena(tx, ty)) { reject('outside_arena', '상대가 결투장 밖에 있어서 공격할 수 없어요.'); return; }
   if (cloudIsKnockedOut(target)) { reject('target_knocked_out', '이미 쓰러진 상대예요.'); return; }
+  const targetBusy = Boolean(target.cloudSitting || (target.cloudWork && now < target.cloudWork.endsAt));
+  if (targetBusy) { reject('target_restricted', '일하거나 자리에 앉아 있는 상대는 공격할 수 없어요.'); return; }
   const dist = Math.hypot(tx - ax, ty - ay);
-  if (dist > CLOUD_FIGHT_RANGE) {
-    reject('out_of_range', `사거리가 닿지 않아요. 가까이 다가가세요. (${Math.round(dist)} / ${CLOUD_FIGHT_RANGE})`);
+  if (dist > stats.range) {
+    reject('out_of_range', `사거리가 닿지 않아요. 가까이 다가가세요. (${Math.round(dist)} / ${stats.range})`);
     return;
   }
   client.cloudLastAttackAt = now;
-  const hpBefore = cloudHpOf(target);
-  const hp = Math.max(0, hpBefore - CLOUD_FIGHT_DAMAGE);
-  target.cloudHp = hp;
-  // 살짝 밀려남: 공격자 반대 방향으로 knockback (결투장 경계 안으로 제한)
-  let nx = tx;
-  let ny = ty;
-  if (dist > 0.01) {
-    nx = tx + ((tx - ax) / dist) * CLOUD_FIGHT_KNOCKBACK;
-    ny = ty + ((ty - ay) / dist) * CLOUD_FIGHT_KNOCKBACK;
+
+  const hitTarget = (tgt, blastX, blastY) => {
+    const hpBefore = cloudHpOf(tgt);
+    const hp = Math.max(0, hpBefore - stats.damage);
+    tgt.cloudHp = hp;
+    const curX = Number(tgt.cloudX) || 0;
+    const curY = Number(tgt.cloudY) || 0;
+    const ddx = curX - blastX;
+    const ddy = curY - blastY;
+    const dd = Math.hypot(ddx, ddy);
+    let nx = curX;
+    let ny = curY;
+    if (dd > 0.01) {
+      nx = curX + (ddx / dd) * CLOUD_FIGHT_KNOCKBACK;
+      ny = curY + (ddy / dd) * CLOUD_FIGHT_KNOCKBACK;
+    }
+    // 1층은 결투장 경계 안으로 제한, 2층 이상은 도시 월드 경계 안으로 제한
+    if (floor < CLOUD_FIGHT_FREE_FLOOR) {
+      nx = Math.max(CLOUD_ARENA.x - CLOUD_ARENA.halfW + 8, Math.min(CLOUD_ARENA.x + CLOUD_ARENA.halfW - 8, nx));
+      ny = Math.max(CLOUD_ARENA.y - CLOUD_ARENA.halfD + 8, Math.min(CLOUD_ARENA.y + CLOUD_ARENA.halfD - 8, ny));
+    }
+    tgt.cloudX = clampCloudX(nx);
+    tgt.cloudY = clampCloudY(ny);
+    let ko = false;
+    if (hp <= 0) {
+      ko = true;
+      tgt.cloudKoUntil = now + CLOUD_FIGHT_KO_MS;
+      if (tgt.cloudKoimer) clearTimeout(tgt.cloudKoimer);
+      tgt.cloudKoimer = setTimeout(() => {
+        if (tgt.cloudKoUntil && tgt.cloudKoUntil <= Date.now() + 20) reviveCloudClient(tgt, { reason: 'timeout' });
+      }, CLOUD_FIGHT_KO_MS + 10);
+      if (typeof tgt.cloudKoimer.unref === 'function') tgt.cloudKoimer.unref();
+    }
+    return {
+      id: tgt.id, nickname: tgt.nickname, damage: stats.damage, hp, hpBefore, ko, koMs: ko ? CLOUD_FIGHT_KO_MS : 0,
+      respawnAt: ko ? tgt.cloudKoUntil : 0,
+      x: Math.round(tgt.cloudX * 10) / 10, y: Math.round(tgt.cloudY * 10) / 10,
+      dist: Math.round(Math.hypot(curX - ax, curY - ay))
+    };
+  };
+
+  const hits = [];
+  if (stats.kind === 'aoe') {
+    // 수류탄: 목표 지점(tx,ty) 반경 aoeRadius 안의 상대들에게 범위 폭발 데미지
+    const radius = stats.aoeRadius || CLOUD_FIGHT_AOE_RADIUS;
+    for (const c of cloudClients) {
+      if (c === client || !c.cloudJoined || (c.cloudFloor || 1) !== floor) continue;
+      if (cloudIsKnockedOut(c)) continue;
+      if (freeFight && (c.cloudSitting || (c.cloudWork && now < c.cloudWork.endsAt))) continue;
+      if (c !== target) {
+        const ddx = (Number(c.cloudX) || 0) - tx;
+        const ddy = (Number(c.cloudY) || 0) - ty;
+        if (Math.hypot(ddx, ddy) > radius) continue;
+      }
+      hits.push(hitTarget(c, tx, ty));
+    }
+  } else {
+    hits.push(hitTarget(target, ax, ay));
   }
-  nx = Math.max(CLOUD_ARENA.x - CLOUD_ARENA.halfW + 8, Math.min(CLOUD_ARENA.x + CLOUD_ARENA.halfW - 8, nx));
-  ny = Math.max(CLOUD_ARENA.y - CLOUD_ARENA.halfD + 8, Math.min(CLOUD_ARENA.y + CLOUD_ARENA.halfD - 8, ny));
-  target.cloudX = clampCloudX(nx);
-  target.cloudY = clampCloudY(ny);
-  let ko = false;
-  if (hp <= 0) {
-    ko = true;
-    target.cloudKoUntil = now + CLOUD_FIGHT_KO_MS;
-    if (target.cloudKoimer) clearTimeout(target.cloudKoimer);
-    target.cloudKoimer = setTimeout(() => {
-      if (target.cloudKoUntil && target.cloudKoUntil <= Date.now() + 20) reviveCloudClient(target, { reason: 'timeout' });
-    }, CLOUD_FIGHT_KO_MS + 10);
-    if (typeof target.cloudKoimer.unref === 'function') target.cloudKoimer.unref();
-  }
-  const text = ko ? `${client.nickname}님이 ${target.nickname}님을 쓰러뜨렸어요!` : null;
+  if (!hits.length) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
+  const primary = hits.find((h) => h.id === target.id) || hits[0];
+  const text = primary.ko ? `${client.nickname}님이 ${primary.nickname}님을 쓰러뜨렸어요!` : null;
   const event = {
     type: 'cloud-attack', floor,
     attackerId: client.id, attackerNickname: client.nickname,
-    targetId: target.id, targetNickname: target.nickname,
-    damage: CLOUD_FIGHT_DAMAGE, hp, hpBefore, ko, koMs: ko ? CLOUD_FIGHT_KO_MS : 0,
-    x: Math.round(target.cloudX * 10) / 10, y: Math.round(target.cloudY * 10) / 10,
-    dist: Math.round(dist), at: now, text
+    weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind,
+    targetId: primary.id, targetNickname: primary.nickname,
+    damage: stats.damage, hp: primary.hp, hpBefore: primary.hpBefore, ko: primary.ko, koMs: primary.koMs,
+    cooldownMs: stats.cooldownMs, range: stats.range,
+    x: primary.x, y: primary.y, dist: primary.dist, at: now, text,
+    aoe: stats.kind === 'aoe', aoeRadius: stats.aoeRadius || 0,
+    hits
   };
   cloudBroadcastFloor(floor, event, {});
-  if (ko) {
+  for (const h of hits) {
+    if (!h.ko) continue;
     cloudBroadcastFloor(floor, {
       type: 'cloud-ko', floor, attackerId: client.id, attackerNickname: client.nickname,
-      targetId: target.id, targetNickname: target.nickname, respawnAt: target.cloudKoUntil,
-      koMs: CLOUD_FIGHT_KO_MS, text, at: now
+      targetId: h.id, targetNickname: h.nickname, respawnAt: h.respawnAt,
+      koMs: CLOUD_FIGHT_KO_MS, text: `${client.nickname}님이 ${h.nickname}님을 쓰러뜨렸어요!`, at: now
     }, {});
   }
 }
@@ -5347,6 +5567,12 @@ const heartbeat = setInterval(() => {
   }
 }, WS_HEARTBEAT_INTERVAL_MS);
 
+// v4.3.0: 자연 기운 회복 틱 (5초마다 +1, 근무 중에는 멈춤) — 1초마다 점검하고 변동이 있으면 cloud-energy 로 알림
+const cloudEnergyRegenTimer = setInterval(() => {
+  tickCloudPassiveEnergy().catch(() => {});
+}, 1000);
+if (typeof cloudEnergyRegenTimer.unref === 'function') cloudEnergyRegenTimer.unref();
+
 async function startServer() {
   await initWebPush();
   await initDatabase();
@@ -5365,6 +5591,7 @@ startServer().catch((err) => {
 
 function shutdown() {
   clearInterval(heartbeat);
+  clearInterval(cloudEnergyRegenTimer);
   for (const ws of wss.clients) {
     try {
       ws.close(1001, 'server shutting down');

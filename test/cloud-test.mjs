@@ -144,7 +144,7 @@ try {
   srv = await startServer('cloud-1');
 
   const health = await waitForServer();
-  check('GET /api/health -> version 4.2.0, storage postgres', health.version === '4.2.0' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
+  check('GET /api/health -> version 4.3.0, storage postgres', health.version === '4.3.0' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
 
   // --- register two accounts
   const regA = await call('POST', '/api/auth/register', { body: { username: TEST_USER, password: TEST_PW, nickname: '구름계정' } });
@@ -267,7 +267,7 @@ try {
   await stopServer(srv);
   srv = await startServer('cloud-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.2.0, db connected', health2.version === '4.2.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.3.0, db connected', health2.version === '4.3.0' && health2.db.connected === true);
   const me2 = await call('GET', '/api/auth/me', { cookie: regA.cookie });
   check('restart: session cookie still valid for zz_cloud_user', me2.status === 200 && me2.json.account && me2.json.account.username === TEST_USER);
   const avatarAfter = await call('GET', '/api/cloud/avatar', { cookie: regA.cookie });

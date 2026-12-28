@@ -1,4 +1,6 @@
 // 수다방 v4.0 · 구름 도시 사람형 3D 아바타 & 3D 차량
+// v4.2.0: 결투 자세(주먹 스윙 · 피격 젖힘 · KO 쓰러짐)
+// v4.3.0: 3D 무기 모델(전술 단검 · 권총 · 돌격 소총 · 수류탄 · 구름 전투기) — 손 장착 · 무기 매장 진열
 // - 머리 · 목 · 몸통(옷) · 양팔 · 양다리 · 발 로 비율이 잡힌 귀여운 휴머노이드
 // - 걷기(팔·다리 스윙) / 서기 / 앉기(무릎 굽힘, 의자 높이에 착석) 포즈
 // - 기존 cloud_avatars 7개 옵션(body·theme·eyes·hair·accessory·pedestal·aura)과 100% 호환
@@ -49,7 +51,7 @@ function crescentShape(outerR, innerR, shiftX) {
 // ---------------------------------------------------------------------------
 // buildAvatar(cfg, scale, accessories) → { group, tilt, tick, setPose, dispose, ... }
 // ---------------------------------------------------------------------------
-export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
+export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weaponId = null) {
   const cfg = normalizeAvatarCfg(cfgIn);
   const acc = new Set(Array.isArray(accessories) ? accessories : []);
   if (cfg.accessory && cfg.accessory !== 'none') acc.add(cfg.accessory === 'hat' ? 'cap' : cfg.accessory);
@@ -348,6 +350,15 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
     sph(tilt, wingMat, 8, 14, 52, -12, 0.42, 1.25, 0.16, { rz: -0.95 });
   }
 
+  // v4.3.0: 손에 드는 3D 무기 (칼 · 권총 · 소총 · 수류탄) — 구름 전투기는 cloud-3d.js 가 탑승 모델로 띄웁니다.
+  let heldWeapon = null;
+  if (weaponId && weaponId !== 'cloud_jet') {
+    heldWeapon = buildWeapon(weaponId, 1);
+    heldWeapon.group.position.set(0, -31, 1.5);
+    heldWeapon.group.rotation.x = -0.12;
+    armR.add(heldWeapon.group);
+  }
+
   let meshCount = 0;
   group.traverse((o) => { if (o.isMesh) meshCount += 1; });
 
@@ -356,7 +367,7 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
     legL: 0, legR: 0, kneeL: 0, kneeR: 0, armL: 0, armR: 0,
     tiltX: 0, sit: 0, armOut: 0.14
   };
-  const state = { group, tilt, cfg, body, accessories: Array.from(acc), phase: Math.random() * Math.PI * 2, meshCount, disposables, extras };
+  const state = { group, tilt, cfg, body, accessories: Array.from(acc), phase: Math.random() * Math.PI * 2, meshCount, disposables, extras, weapon: heldWeapon ? weaponId : null, weaponMesh: heldWeapon };
 
   state.tick = (t, speed = 0, pose = {}) => {
     const dt = Math.min(0.08, Math.max(0.001, pose.dt == null ? 0.016 : pose.dt));
@@ -521,4 +532,103 @@ let _puffMat = null;
 function mSoftPuff() {
   if (!_puffMat) _puffMat = mat('#ffffff', { roughness: 0.9, opacity: 0.85, transparent: true });
   return _puffMat;
+}
+
+// ---------------------------------------------------------------------------
+// v4.3.0: 3D 무기 모델 — 전술 단검 · 권총 · 돌격 소총 · 수류탄 · 구름 전투기
+// 로컬 +Z 가 앞(총구/칼끝) 방향입니다. 아바타 손 장착(raw 단위)과 매장 진열(확대)에 같이 씁니다.
+// ---------------------------------------------------------------------------
+export const WEAPON_SPECS = {
+  combat_knife: { kind: 'melee', name: '전술 단검' },
+  pistol: { kind: 'ranged', name: '권총' },
+  rifle: { kind: 'ranged', name: '돌격 소총' },
+  grenade: { kind: 'aoe', name: '수류탄' },
+  cloud_jet: { kind: 'jet', name: '구름 전투기' }
+};
+
+// v4.3.0: 같은 무기 모델은 템플릿 1개를 만들어 clone(true) 로 공유합니다.
+// — 지오메트리·재질 GPU 버퍼를 무기 매장 진열대(5층×5종×페이지)와 아바타들이 함께 재사용해 메모리를 크게 줄입니다.
+const WEAPON_PROTO_CACHE = new Map();
+export function buildWeapon(id, scale = 1) {
+  let proto = WEAPON_PROTO_CACHE.get(id);
+  if (!proto) {
+    proto = buildWeaponProto(id);
+    WEAPON_PROTO_CACHE.set(id, proto);
+  }
+  const g = proto.group.clone(true);
+  g.name = `weapon-${id}`;
+  g.scale.setScalar(scale);
+  let meshCount = 0;
+  g.traverse((o) => { if (o.isMesh) meshCount += 1; });
+  return { group: g, meshCount, id, kind: (WEAPON_SPECS[id] || {}).kind || 'melee' };
+}
+
+function buildWeaponProto(id) {
+  const g = new THREE.Group();
+  g.name = `weapon-${id}`;
+  const steel = mat('#dfe6ff', { roughness: 0.32, metalness: 0.55 });
+  const dark = mat('#2f3554', { roughness: 0.55, metalness: 0.2 });
+  const grip = mat('#3a4066', { roughness: 0.75 });
+  const gold = mat('#f0c44a', { roughness: 0.4, metalness: 0.3, emissive: '#d9a827', emissiveDay: 0.2, emissiveNight: 0.8 });
+  const olive = mat('#4d6a4a', { roughness: 0.8 });
+  const glow = mat('#8fd3ff', { roughness: 0.3, emissive: '#8fd3ff', emissiveDay: 0.5, emissiveNight: 1.8 });
+  if (id === 'combat_knife') {
+    // 칼날(앞 +Z) + 가드 + 손잡이
+    box(g, steel, 2.2, 0.7, 24, 0, 1.2, 15, { cast: true });
+    cone(g, steel, 1.5, 6, 0, 1.2, 29, { rx: Math.PI / 2 });
+    box(g, gold, 6.4, 1.4, 1.8, 0, 1.2, 2.2, {});
+    box(g, grip, 2.8, 3.2, 9, 0, 1.2, -3.2, { cast: true });
+    sph(g, gold, 1.8, 0, 1.2, -8, 1, 1, 1);
+  } else if (id === 'pistol') {
+    box(g, dark, 3.2, 3.2, 15, 0, 2.4, 6, { cast: true });
+    cyl(g, steel, 1.1, 1.1, 5, 0, 2.8, 15.5, { rx: Math.PI / 2 });
+    box(g, grip, 3.0, 8.4, 3.8, 0, -2.6, -1.4, { rx: 0.22, cast: true });
+    box(g, steel, 1.4, 1.4, 4, 0, 1.0, 6, {});
+    torus(g, dark, 2.4, 0.55, 0, -1.6, 3.6, { rx: Math.PI / 2, radial: 6, tubular: 12 });
+    sph(g, gold, 0.9, 0, 4.3, 12.5, 1, 1, 1);
+  } else if (id === 'rifle') {
+    box(g, dark, 3.2, 4.2, 26, 0, 2.6, 5, { cast: true });
+    box(g, grip, 3.0, 4.8, 13, 0, 1.8, -14, { cast: true });
+    cyl(g, steel, 1.2, 1.2, 24, 0, 3.0, 29, { rx: Math.PI / 2, cast: true });
+    cyl(g, dark, 1.8, 1.8, 6, 0, 3.0, 41, { rx: Math.PI / 2 });
+    box(g, grip, 2.4, 8, 3.6, 0, -3.2, 6, { rx: 0.12 });
+    box(g, dark, 2.2, 2.2, 9, 0, 6.2, 7, {});
+    sph(g, glow, 1.0, 0, 6.2, 12.2, 1, 1, 1);
+    box(g, gold, 3.6, 0.8, 5, 0, 4.9, 10, {});
+    box(g, grip, 3.0, 6, 8, 0, 2.0, 19, {});
+  } else if (id === 'grenade') {
+    sph(g, olive, 5.2, 0, 2, 0, 1, 1.15, 1, { cast: true });
+    cyl(g, dark, 2.2, 2.6, 3.2, 0, 8.6, 0, {});
+    torus(g, gold, 3.0, 0.7, 0, 10.6, 0, { radial: 6, tubular: 14 });
+    box(g, steel, 1.2, 5.2, 1.2, 3.2, 6.6, 0, { rz: -0.35 });
+    box(g, gold, 6.2, 0.8, 6.2, 0, 2.4, 0, {});
+  } else if (id === 'cloud_jet') {
+    // 2층 이상에서 탑승/출격하는 3D 구름 전투기 (월드 단위, 길이 ≈ 150)
+    const mJet = mat('#9fc8ff', { roughness: 0.35, metalness: 0.3, emissive: '#9fc8ff', emissiveDay: 0.1, emissiveNight: 0.5 });
+    const mJetDark = mat('#3d4a7a', { roughness: 0.5, metalness: 0.3 });
+    const mGlass = mat('#1c2a4a', { roughness: 0.18, metalness: 0.3, opacity: 0.85, transparent: true });
+    const mFlame = mat('#ffcf4d', { roughness: 0.3, emissive: '#ffcf4d', emissiveDay: 0.8, emissiveNight: 2.4 });
+    sph(g, mJet, 17, 0, 26, 2, 1.0, 0.72, 3.4, { cast: true }); // 동체
+    cone(g, mJet, 15, 34, 0, 26, 68, { rx: Math.PI / 2, cast: true }); // 기수
+    sph(g, mGlass, 8, 0, 35, 24, 1, 0.9, 1.9, {}); // 조종석 캐노피
+    box(g, mJetDark, 14, 4, 26, 0, 31, -26, {});
+    // 주익 (좌우 sweep)
+    for (const side of [-1, 1]) {
+      box(g, mJet, 46, 3, 24, side * 28, 25, -4, { ry: side * 0.32, rz: side * -0.06, cast: true });
+      box(g, gold, 8, 2.4, 16, side * 24, 27.4, -8, { ry: side * 0.32 });
+      // 수직 미익
+      box(g, mJetDark, 3, 18, 18, side * 8, 40, -38, { rz: side * -0.18 });
+      // 엔진 + 불꽃
+      cyl(g, mJetDark, 5.6, 6.4, 20, side * 9, 22, -42, { rx: Math.PI / 2 });
+      cone(g, mFlame, 4.4, 16, side * 9, 22, -60, { rx: -Math.PI / 2 });
+      // 미사일 파일런
+      box(g, mJetDark, 4, 4, 22, side * 20, 21, -2, {});
+    }
+    box(g, gold, 6, 1.2, 40, 0, 38.6, 20, {});
+  } else {
+    box(g, steel, 2, 2, 12, 0, 0, 6, {});
+  }
+  let meshCount = 0;
+  g.traverse((o) => { if (o.isMesh) meshCount += 1; });
+  return { group: g, meshCount, id, kind: (WEAPON_SPECS[id] || {}).kind || 'melee' };
 }

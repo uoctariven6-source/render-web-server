@@ -1,11 +1,15 @@
-// 수다방 v4.2.0 · 구름 도시 경제/상호작용 E2E 테스트 (격리 스키마)
-//   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 1,000원 × 층 배율
-//   - 조정된 물가(음식·악세서리·자동차·집)와 승급 기준(15,000/55,000/160,000/400,000)
+// 수다방 v4.3.0 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
+//   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 10,000원 × 층 배율(1.0/1.5/2.2/3.0/4.2)
+//   - 현실 한국 물가(음식·카페·마트·악세서리·자동차·집)와 승급 기준(100,000/400,000/1,500,000/5,000,000)
+//   - 일하는 효율 개선: 시간당 기운 소모 2~5 · 자연 기운 회복(근무 중이 아니면 5초마다 +1, 최대 100)
 //   - 앉아서 하는 근무: 일터 의자(work0-chair-xx)에 앉아 1/2/3시간(10/20/30초)
 //     · /api/cloud/work/start → 중간 이탈(cancel) 미지급 → 완주(finish) 시 운·버프 정산
 //   - 2인 이상 돌림판 도박장: 도박 의자(casino-seat-0..5)에 앉아 베팅 확정 → 비율 확률 →
 //     돌림판 돌리기 → 승자가 팟 전체 획득·패자는 잃음 (DB 원자적 정산, 합계 보존)
-//   - WebSocket: 같은 층끼리만 동기화, cloud-pose(앉기·좌석 충돌) · cloud-work · cloud-equip · cloud-floor
+//   - v4.3.0: 2층 이상 무기 매장(전술 단검·권총·돌격 소총·수류탄·구름 전투기) 구매·장착 + 자유 전투
+//     · 1층: 결투장 무대 안에서만 맨손 전투 · 무기 구매/장착/사용은 floor_restricted
+//     · 2층 이상: 도시 어디서나 무기/맨손 전투(근접·원거리·범위 폭발·전투기) · KO/회복
+//   - WebSocket: 같은 층끼리만 동기화, cloud-pose(앉기·좌석 충돌) · cloud-work · cloud-equip · cloud-floor · cloud-energy
 //   - 서버 재시작 후 cloud_citizens(코인·계급·층·기력·소유·장착) 유지
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -141,6 +145,12 @@ async function setCitizen(username, fields) {
     params.push(v);
     i += 1;
   }
+  // v4.3.0: 기력 픽스처를 바꿀 때는 자연 회복 기준 시각도 현재로 초기화
+  if (fields.energy !== undefined) {
+    sets.push(`energy_regen_at = to_timestamp($${i} / 1000.0)`);
+    params.push(Date.now());
+    i += 1;
+  }
   if (!sets.length) return;
   params.push(`acct:${username}`);
   await sql(`UPDATE cloud_citizens SET ${sets.join(', ')} WHERE account_id = $${i}`, params);
@@ -153,21 +163,25 @@ try {
   console.log('\n[스키마 · 카탈로그 · 게스트]');
   srv = await startServer('city-1');
   const cols = (await sql("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'cloud_citizens'")).map((r) => r.column_name);
-  check('cloud_citizens table created additively with the required columns', ['account_id', 'coins', 'total_earned', 'tier', 'current_floor', 'energy', 'owned_items_json', 'equipped_json', 'updated_at'].every((c) => cols.includes(c)), JSON.stringify(cols));
+  check('cloud_citizens table created additively with the required columns (incl. v4.3.0 energy_regen_at)', ['account_id', 'coins', 'total_earned', 'tier', 'current_floor', 'energy', 'energy_regen_at', 'owned_items_json', 'equipped_json', 'updated_at'].every((c) => cols.includes(c)), JSON.stringify(cols));
 
   const catRes = await call('GET', '/api/cloud/catalog');
   const cat = catRes.json && catRes.json.catalog;
-  check('GET /api/cloud/catalog → 6000×3800 world, 5 floors, thresholds 15,000/55,000/160,000/400,000', catRes.json.ok && cat.world.width === 6000 && cat.world.height === 3800 && cat.floors.length === 5 && JSON.stringify(cat.thresholds) === JSON.stringify([15000, 55000, 160000, 400000]), JSON.stringify(cat && cat.thresholds));
-  check('catalog carries KRW economy metadata: currency KRW · gameHourMs 10000 · payPerHour 1000 · workHours [1,2,3] · casino (minPlayers 2, 6 seats, spinMs 4200)', cat.currency === 'KRW' && cat.gameHourMs === GAME_HOUR_MS && cat.payPerHour === 1000 && JSON.stringify(cat.workHours) === JSON.stringify([1, 2, 3]) && cat.casino && cat.casino.minPlayers === 2 && cat.casino.maxSeats === 6 && cat.casino.seats.length === 6 && cat.casino.spinMs === 4200 && JSON.stringify(cat.casino.betPresets) === JSON.stringify([100, 500, 1000, 5000]), JSON.stringify(cat.casino));
-  check('catalog includes jobs (2 per floor) with hourly base 1,000/1,200원 and 6 luck tiers', cat.jobs.length === 10 && cat.luck.length === 6 && cat.jobs.every((j) => (j.base === 1000 || j.base === 1200) && [0, 1].includes(j.slot)) && cat.jobs.find((j) => j.id === 'office').base === 1000 && cat.jobs.find((j) => j.id === 'logistics').base === 1200, JSON.stringify(cat.jobs.map((j) => [j.id, j.base])));
-  check('v4.2.0 catalog carries arena + fight rule (구름 결투장 5560,3340 ±190 · hpMax 100 · damage 15 · range 140 · cooldownMs 650 · koMs 3000)', cat.arena && cat.arena.x === 5560 && cat.arena.y === 3340 && cat.arena.halfW === 190 && cat.arena.halfD === 190 && cat.fight && cat.fight.hpMax === 100 && cat.fight.damage === 15 && cat.fight.range === 140 && cat.fight.cooldownMs === 650 && cat.fight.koMs === 3000 && cat.fight.knockback === 14, JSON.stringify({ arena: cat.arena, fight: cat.fight }));
+  check('GET /api/cloud/catalog → 6000×3800 world, 5 floors (payMult 1.0/1.5/2.2/3.0/4.2), thresholds 100,000/400,000/1,500,000/5,000,000', catRes.json.ok && cat.world.width === 6000 && cat.world.height === 3800 && cat.floors.length === 5 && JSON.stringify(cat.floors.map((f) => f.payMult)) === JSON.stringify([1, 1.5, 2.2, 3, 4.2]) && JSON.stringify(cat.thresholds) === JSON.stringify([100000, 400000, 1500000, 5000000]), JSON.stringify({ th: cat && cat.thresholds, floors: cat && cat.floors }));
+  check('catalog carries KRW economy metadata: currency KRW · gameHourMs 10000 · payPerHour 10000 · workHours [1,2,3] · casino (minPlayers 2, 6 seats, spinMs 4200, presets 1,000/5,000/10,000/50,000)', cat.currency === 'KRW' && cat.gameHourMs === GAME_HOUR_MS && cat.payPerHour === 10000 && JSON.stringify(cat.workHours) === JSON.stringify([1, 2, 3]) && cat.casino && cat.casino.minPlayers === 2 && cat.casino.maxSeats === 6 && cat.casino.seats.length === 6 && cat.casino.spinMs === 4200 && JSON.stringify(cat.casino.betPresets) === JSON.stringify([1000, 5000, 10000, 50000]), JSON.stringify(cat.casino));
+  check('catalog includes energyRegen (5s +1, max 100) and weaponShop (minFloor 2)', cat.energyRegen && cat.energyRegen.intervalMs === 5000 && cat.energyRegen.amount === 1 && cat.energyRegen.max === 100 && cat.weaponShop && cat.weaponShop.minFloor === 2, JSON.stringify({ regen: cat.energyRegen, shop: cat.weaponShop }));
+  check('catalog includes 10 jobs (base 10,000/12,000원 · energy 2~5 per hour) and 6 luck tiers', cat.jobs.length === 10 && cat.luck.length === 6 && cat.jobs.every((j) => (j.base === 10000 || j.base === 12000) && [0, 1].includes(j.slot) && j.energy >= 2 && j.energy <= 5) && cat.jobs.find((j) => j.id === 'office').base === 10000 && cat.jobs.find((j) => j.id === 'office').energy === 2 && cat.jobs.find((j) => j.id === 'logistics').base === 12000 && cat.jobs.find((j) => j.id === 'logistics').energy === 3, JSON.stringify(cat.jobs.map((j) => [j.id, j.base, j.energy])));
+  check('v4.2.0/4.3.0 catalog carries arena + fight rule (5560,3340 ±190 · hpMax 100 · bare damage 15 · range 140 · cooldown 650 · ko 3000 · freeFromFloor 2 · weaponMinFloor 2)', cat.arena && cat.arena.x === 5560 && cat.arena.y === 3340 && cat.arena.halfW === 190 && cat.arena.halfD === 190 && cat.fight && cat.fight.hpMax === 100 && cat.fight.damage === 15 && cat.fight.range === 140 && cat.fight.cooldownMs === 650 && cat.fight.koMs === 3000 && cat.fight.knockback === 14 && cat.fight.freeFromFloor === 2 && cat.fight.weaponMinFloor === 2, JSON.stringify({ arena: cat.arena, fight: cat.fight && { d: cat.fight.damage, r: cat.fight.range, cd: cat.fight.cooldownMs, free: cat.fight.freeFromFloor, wf: cat.fight.weaponMinFloor } }));
+  const wOf = (id) => (cat.fight.weapons || []).find((w) => w.id === id) || {};
+  check('v4.3.0 weapons: 전술 단검 35,000(25/160/550) · 권총 120,000(30/520/700) · 돌격 소총 280,000(38/650/600) · 수류탄 65,000(45/420/1200, aoe 150) · 구름 전투기 1,500,000(55/850/950, ride 620)', (cat.fight.weapons || []).length === 5 && wOf('combat_knife').price === 35000 && wOf('combat_knife').damage === 25 && wOf('combat_knife').range === 160 && wOf('combat_knife').cooldownMs === 550 && wOf('pistol').price === 120000 && wOf('pistol').damage === 30 && wOf('pistol').range === 520 && wOf('pistol').cooldownMs === 700 && wOf('rifle').price === 280000 && wOf('rifle').damage === 38 && wOf('rifle').range === 650 && wOf('rifle').cooldownMs === 600 && wOf('grenade').price === 65000 && wOf('grenade').damage === 45 && wOf('grenade').range === 420 && wOf('grenade').cooldownMs === 1200 && wOf('grenade').aoeRadius === 150 && wOf('cloud_jet').price === 1500000 && wOf('cloud_jet').damage === 55 && wOf('cloud_jet').range === 850 && wOf('cloud_jet').cooldownMs === 950 && wOf('cloud_jet').rideSpeed === 620, JSON.stringify(cat.fight.weapons));
   const priceOf = (id) => (cat.items.find((i) => i.id === id) || {}).price;
-  check('원 단위 물가: 간식/아메리카노 600~1,000 · 식사/디저트 1,200~4,500 · 클로버/선물 3,000~4,000', priceOf('snack_box') === 600 && priceOf('americano') === 700 && priceOf('cloud_soup') === 1200 && priceOf('cloud_burger') === 1800 && priceOf('pasta') === 2800 && priceOf('steak') === 4500 && priceOf('dessert_set') === 2200 && priceOf('lucky_clover') === 3000 && priceOf('cloud_gift') === 4000, JSON.stringify(['snack_box', 'americano', 'cloud_soup', 'steak', 'lucky_clover'].map(priceOf)));
-  check('원 단위 물가: 악세서리 모자/리본/선글라스 3,000~6,000 · 왕관/헤일로/날개 15,000~28,000', priceOf('cap') === 3000 && priceOf('ribbon') === 3200 && priceOf('sunglasses') === 4000 && priceOf('crown') === 15000 && priceOf('halo') === 18000 && priceOf('wings') === 28000, JSON.stringify(['cap', 'sunglasses', 'crown', 'wings'].map(priceOf)));
-  check('원 단위 물가: 자동차 15,000/40,000/100,000/200,000 · 집 12,000/35,000/80,000/160,000/400,000 (440 speed)', priceOf('compact') === 15000 && priceOf('sedan') === 40000 && priceOf('sports') === 100000 && priceOf('cloud_convertible') === 200000 && priceOf('studio') === 12000 && priceOf('row_house') === 35000 && priceOf('villa') === 80000 && priceOf('townhouse') === 160000 && priceOf('penthouse') === 400000 && cat.items.filter((i) => i.kind === 'vehicle').every((i) => i.speed === 440), JSON.stringify(['compact', 'sedan', 'sports', 'cloud_convertible', 'studio', 'penthouse'].map(priceOf)));
+  check('현실 한국 물가(식당): 수프 8,000 · 버거 세트 9,500 · 파스타 16,000 · 스테이크 35,000', priceOf('cloud_soup') === 8000 && priceOf('cloud_burger') === 9500 && priceOf('pasta') === 16000 && priceOf('steak') === 35000, JSON.stringify(['cloud_soup', 'cloud_burger', 'pasta', 'steak'].map(priceOf)));
+  check('현실 한국 물가(카페·마트): 아메리카노 4,500 · 라떼 5,500 · 케이크 7,000 · 디저트 세트 14,000 · 간식 2,500 · 에너지 드링크 3,000 · 피크닉 15,000 · 클로버 20,000 · 선물 30,000', priceOf('americano') === 4500 && priceOf('latte') === 5500 && priceOf('cake') === 7000 && priceOf('dessert_set') === 14000 && priceOf('snack_box') === 2500 && priceOf('energy_drink') === 3000 && priceOf('picnic_set') === 15000 && priceOf('lucky_clover') === 20000 && priceOf('cloud_gift') === 30000, JSON.stringify(['americano', 'latte', 'cake', 'dessert_set', 'snack_box', 'energy_drink', 'picnic_set', 'lucky_clover', 'cloud_gift'].map(priceOf)));
+  check('현실 한국 물가(악세서리): 모자/비니/리본/꽃 15,000~19,000 · 선글라스/헤드폰 35,000/89,000 · 왕관 150,000 · 헤일로 220,000 · 날개 350,000', priceOf('cap') === 15000 && priceOf('beanie') === 19000 && priceOf('ribbon') === 17000 && priceOf('flower') === 15000 && priceOf('sunglasses') === 35000 && priceOf('headphones') === 89000 && priceOf('crown') === 150000 && priceOf('halo') === 220000 && priceOf('wings') === 350000, JSON.stringify(['cap', 'beanie', 'ribbon', 'flower', 'sunglasses', 'headphones', 'crown', 'halo', 'wings'].map(priceOf)));
+  check('현실 한국 물가(자동차·집): 소형차 300,000 · 세단 800,000 · 스포츠카 2,500,000 · 오픈카 5,000,000 · 원룸 350,000 · 연립 900,000 · 빌라 2,200,000 · 타운하우스 4,500,000 · 펜트하우스 10,000,000', priceOf('compact') === 300000 && priceOf('sedan') === 800000 && priceOf('sports') === 2500000 && priceOf('cloud_convertible') === 5000000 && priceOf('studio') === 350000 && priceOf('row_house') === 900000 && priceOf('villa') === 2200000 && priceOf('townhouse') === 4500000 && priceOf('penthouse') === 10000000 && cat.items.filter((i) => i.kind === 'vehicle').every((i) => i.speed === 440), JSON.stringify(['compact', 'sedan', 'sports', 'cloud_convertible', 'studio', 'row_house', 'villa', 'townhouse', 'penthouse'].map(priceOf)));
 
   const guestCit = await call('GET', '/api/cloud/citizen');
-  check('guest GET /api/cloud/citizen → guest true, default tier 1 / floor 1 / 0원', guestCit.status === 200 && guestCit.json.guest === true && guestCit.json.citizen.tier === 1 && guestCit.json.citizen.currentFloor === 1 && guestCit.json.citizen.coins === 0 && guestCit.json.citizen.nextTierAt === 15000);
+  check('guest GET /api/cloud/citizen → guest true, default tier 1 / floor 1 / 0원 / nextTierAt 100,000', guestCit.status === 200 && guestCit.json.guest === true && guestCit.json.citizen.tier === 1 && guestCit.json.citizen.currentFloor === 1 && guestCit.json.citizen.coins === 0 && guestCit.json.citizen.nextTierAt === 100000);
   const guestWork = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 1 } });
   check('guest POST /api/cloud/work/start → 401 login_required', guestWork.status === 401 && guestWork.json.code === 'login_required');
   const guestBuy = await call('POST', '/api/cloud/buy', { body: { itemId: 'cloud_soup' } });
@@ -184,7 +198,7 @@ try {
 
   console.log('\n[시민 초기 상태 · 앉아서 하는 근무(10초=1시간) · 중간 이탈 · 완주 정산]');
   const cit0 = await citizenOf(ckA);
-  check('new citizen starts at tier 1, floor 1, 0원, 100 energy, empty owned/equipped, nextTierAt 15,000', cit0.tier === 1 && cit0.currentFloor === 1 && cit0.coins === 0 && cit0.totalEarned === 0 && cit0.energy === 100 && cit0.owned.length === 0 && cit0.equipped.accessories.length === 0 && cit0.nextTierAt === 15000 && cit0.workSession === null, JSON.stringify(cit0));
+  check('new citizen starts at tier 1, floor 1, 0원, 100 energy, empty owned/equipped, nextTierAt 100,000', cit0.tier === 1 && cit0.currentFloor === 1 && cit0.coins === 0 && cit0.totalEarned === 0 && cit0.energy === 100 && cit0.owned.length === 0 && cit0.equipped.accessories.length === 0 && cit0.equipped.weapon === null && cit0.nextTierAt === 100000 && cit0.workSession === null, JSON.stringify(cit0));
 
   const wHours = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 4 }, cookie: ckA });
   check('invalid hours (4) → 400 invalid_hours', wHours.status === 400 && wHours.json.code === 'invalid_hours');
@@ -202,7 +216,7 @@ try {
   // 중간 이탈: 시작 → 바로 cancel → 미지급
   const wCancelStart = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 1 }, cookie: ckA });
   const sc1 = wCancelStart.json && wCancelStart.json.workSession;
-  check('POST /api/cloud/work/start (office, 1시간, work0-chair-00) → session endsAt - startedAt = 10,000ms, energy -8 (100→92)', wCancelStart.status === 200 && wCancelStart.json.ok && sc1 && sc1.jobId === 'office' && sc1.seatId === 'work0-chair-00' && sc1.hours === 1 && sc1.endsAt - sc1.startedAt === GAME_HOUR_MS && sc1.durationMs === GAME_HOUR_MS && wCancelStart.json.citizen.energy === 92 && wCancelStart.json.citizen.coins === 0, JSON.stringify(sc1));
+  check('POST /api/cloud/work/start (office, 1시간, work0-chair-00) → session endsAt - startedAt = 10,000ms, energy -2 (100→98 · 공무원 수준으로 기운 소모 대폭 감소)', wCancelStart.status === 200 && wCancelStart.json.ok && sc1 && sc1.jobId === 'office' && sc1.seatId === 'work0-chair-00' && sc1.hours === 1 && sc1.endsAt - sc1.startedAt === GAME_HOUR_MS && sc1.durationMs === GAME_HOUR_MS && wCancelStart.json.citizen.energy === 98 && wCancelStart.json.citizen.coins === 0, JSON.stringify(sc1));
   const wDup = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-01', hours: 1 }, cookie: ckA });
   check('starting another shift while working → 409 work_in_progress', wDup.status === 409 && wDup.json.code === 'work_in_progress' && wDup.json.remainingMs > 0, JSON.stringify(wDup.json));
   const wEarly = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
@@ -213,11 +227,11 @@ try {
   const wAfterCancel = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
   check('finish after cancel → 404 no_work_session (nothing to pay)', wAfterCancel.status === 404 && wAfterCancel.json.code === 'no_work_session');
 
-  // 완주: 1시간(10초) 뒤 finish → 시급 1,000 × 1시간 × 층 1.0 × 운 × 버프
+  // 완주: 1시간(10초) 뒤 finish → 시급 10,000 × 1시간 × 층 1.0 × 운 × 버프
   await setCitizen(USERS.A, { energy: 100, coins: 0, totalEarned: 0 });
   const wStart = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-02', hours: 1 }, cookie: ckA });
   const t0 = Date.now();
-  check('work start (2nd shift) → 200 OK, energy 100 → 92, coins still 0 until completion', wStart.status === 200 && wStart.json.citizen.energy === 92 && wStart.json.citizen.coins === 0, JSON.stringify(wStart.json.citizen));
+  check('work start (2nd shift) → 200 OK, energy 100 → 98, coins still 0 until completion', wStart.status === 200 && wStart.json.citizen.energy === 98 && wStart.json.citizen.coins === 0, JSON.stringify(wStart.json.citizen));
   const wStatus = await call('GET', '/api/cloud/work/status', { cookie: ckA });
   check('GET /api/cloud/work/status exposes the running session + server now + gameHourMs 10000', wStatus.status === 200 && wStatus.json.workSession && wStatus.json.workSession.jobId === 'office' && wStatus.json.gameHourMs === GAME_HOUR_MS && typeof wStatus.json.now === 'number');
   const wMid = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
@@ -226,38 +240,60 @@ try {
   const wFin = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
   const r1 = wFin.json && wFin.json.result;
   const luckIds = ['mishap', 'normal', 'good', 'great', 'jackpot', 'fever'];
-  check('after 10s (game 1 hour) finish → base 1,000원 × 1시간 × 층 1.0 × 운 × 버프, amount = round(1000×luck), bonus = luck.bonus', wFin.status === 200 && wFin.json.ok && r1 && r1.job === 'office' && r1.hours === 1 && r1.base === 1000 && r1.floorMult === 1 && r1.workedMs === GAME_HOUR_MS && luckIds.includes(r1.luck.id) && r1.amount === Math.round(1000 * 1 * r1.luck.mult * r1.buffMult) && r1.bonus === r1.luck.bonus && r1.total === r1.amount + r1.bonus && r1.total >= 650, JSON.stringify(r1));
-  check('payout credited: coins = totalEarned = total (>= 1,000 at normal luck), energy stays 92, session cleared', wFin.json.citizen.coins === r1.total && wFin.json.citizen.totalEarned === r1.total && wFin.json.citizen.energy === 92 && wFin.json.citizen.workSession === null, JSON.stringify({ coins: wFin.json.citizen.coins, total: r1.total, energy: wFin.json.citizen.energy }));
+  check('after 10s (game 1 hour) finish → base 10,000원 × 1시간 × 층 1.0 × 운 × 버프, amount = round(10000×luck), bonus = luck.bonus', wFin.status === 200 && wFin.json.ok && r1 && r1.job === 'office' && r1.hours === 1 && r1.base === 10000 && r1.floorMult === 1 && r1.workedMs === GAME_HOUR_MS && luckIds.includes(r1.luck.id) && r1.amount === Math.round(10000 * 1 * r1.luck.mult * r1.buffMult) && r1.bonus === r1.luck.bonus && r1.total === r1.amount + r1.bonus && r1.total >= 6500, JSON.stringify(r1));
+  check('payout credited: coins = totalEarned = total (>= 10,000 at normal luck), energy stays 98, session cleared', wFin.json.citizen.coins === r1.total && wFin.json.citizen.totalEarned === r1.total && wFin.json.citizen.energy === 98 && wFin.json.citizen.workSession === null, JSON.stringify({ coins: wFin.json.citizen.coins, total: r1.total, energy: wFin.json.citizen.energy }));
   const rowAfterWork = await citizenRow(USERS.A);
-  check('cloud_citizens row persists the payout in Postgres (coins = total_earned = total)', rowAfterWork && rowAfterWork.coins === r1.total && rowAfterWork.total_earned === r1.total && rowAfterWork.energy === 92, JSON.stringify(rowAfterWork && { c: rowAfterWork.coins, t: rowAfterWork.total_earned, e: rowAfterWork.energy }));
+  check('cloud_citizens row persists the payout in Postgres (coins = total_earned = total, energy 98)', rowAfterWork && rowAfterWork.coins === r1.total && rowAfterWork.total_earned === r1.total && rowAfterWork.energy === 98, JSON.stringify(rowAfterWork && { c: rowAfterWork.coins, t: rowAfterWork.total_earned, e: rowAfterWork.energy }));
   const wAfterFin = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
   check('second finish → 404 no_work_session (cannot double-claim)', wAfterFin.status === 404 && wAfterFin.json.code === 'no_work_session');
 
   // 기력 부족
-  await setCitizen(USERS.A, { energy: 5 });
+  await setCitizen(USERS.A, { energy: 1 });
   const wTired = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 1 }, cookie: ckA });
-  check('not enough energy (5 < 8 for office 1h) → 400 insufficient_energy', wTired.status === 400 && wTired.json.code === 'insufficient_energy' && wTired.json.required === 8, JSON.stringify(wTired.json));
+  check('not enough energy (1 < 2 for office 1h) → 400 insufficient_energy', wTired.status === 400 && wTired.json.code === 'insufficient_energy' && wTired.json.required === 2, JSON.stringify(wTired.json));
   const wTired2 = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 2 }, cookie: ckA });
-  check('2시간 office needs 16 energy (energy cost scales with hours)', wTired2.status === 400 && wTired2.json.required === 16);
+  check('2시간 office needs 4 energy (energy cost scales with hours)', wTired2.status === 400 && wTired2.json.required === 4);
+  const wTired3 = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 3 }, cookie: ckA });
+  check('3시간 office needs 6 energy', wTired3.status === 400 && wTired3.json.required === 6);
 
-  console.log('\n[상점 · 장착 · 사용 · 휴식 · 버프가 근무 정산에 적용]');
-  await setCitizen(USERS.A, { coins: 60000, totalEarned: 0, energy: 100, tier: 1, currentFloor: 1 });
+  console.log('\n[v4.3.0 자연 기운 회복 — 근무 중이 아니면 5초마다 +1 · 근무 중에는 정지]');
+  await setCitizen(USERS.A, { energy: 50 });
+  await sql('UPDATE cloud_citizens SET energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now()]);
+  const regenT0 = Date.now();
+  await sleep(5600);
+  const regenCit = await citizenOf(ckA);
+  const regenRow = await citizenRow(USERS.A);
+  check('idle 5.6s → energy 50 → 51 (5초마다 +1, 서버 권위 계산 + DB 저장)', Date.now() - regenT0 >= 5500 && regenCit.energy >= 51 && regenCit.energy <= 53 && regenRow && regenRow.energy >= 51, JSON.stringify({ energy: regenCit.energy, db: regenRow && regenRow.energy }));
+  const regenStart = await call('POST', '/api/cloud/work/start', { body: { job: 'office', seatId: 'work0-chair-00', hours: 2 }, cookie: ckA });
+  const regenAfterStart = regenStart.json.citizen.energy;
+  await sleep(5600);
+  const regenWhileWorking = await citizenOf(ckA);
+  check('while working (근무 중) natural regen is paused: energy stays at start value after 5.6s', regenStart.status === 200 && regenWhileWorking.energy === regenAfterStart && regenWhileWorking.workSession && regenWhileWorking.workSession.jobId === 'office', JSON.stringify({ start: regenAfterStart, after: regenWhileWorking.energy, work: Boolean(regenWhileWorking.workSession) }));
+  await call('POST', '/api/cloud/work/cancel', { body: {}, cookie: ckA });
+  await setCitizen(USERS.A, { energy: 60 });
+  await sql('UPDATE cloud_citizens SET energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now() - 6000]);
+  const regenAfterCancel = await citizenOf(ckA);
+  check('after leaving work, regen resumes from elapsed time: energy 60 → 61 (6s elapsed)', regenAfterCancel.energy >= 61 && regenAfterCancel.workSession === null, JSON.stringify({ e: regenAfterCancel.energy }));
+  await setCitizen(USERS.A, { energy: 100 });
+
+  console.log('\n[상점 · 장착 · 사용 · 휴식 · 버프가 근무 정산에 적용 — 현실 한국 물가]');
+  await setCitizen(USERS.A, { coins: 300000, totalEarned: 0, energy: 100, tier: 1, currentFloor: 1 });
   const buyCap = await call('POST', '/api/cloud/buy', { body: { itemId: 'cap' }, cookie: ckA });
-  check('buy accessory cap (3,000원) deducts coins (60,000 → 57,000) and adds to owned_items_json', buyCap.status === 200 && buyCap.json.cost === 3000 && buyCap.json.citizen.coins === 57000 && buyCap.json.citizen.owned.some((e) => e.id === 'cap' && e.qty === 1), JSON.stringify(buyCap.json.citizen && buyCap.json.citizen.owned));
+  check('buy accessory cap (15,000원) deducts coins (300,000 → 285,000) and adds to owned_items_json', buyCap.status === 200 && buyCap.json.cost === 15000 && buyCap.json.citizen.coins === 285000 && buyCap.json.citizen.owned.some((e) => e.id === 'cap' && e.qty === 1), JSON.stringify(buyCap.json.citizen && buyCap.json.citizen.owned));
   const dbRow1 = await citizenRow(USERS.A);
-  check('cloud_citizens row persists coins/owned JSONB in Postgres (57,000 · cap)', dbRow1 && dbRow1.coins === 57000 && Array.isArray(dbRow1.owned_items_json) && dbRow1.owned_items_json.some((e) => e.id === 'cap'), JSON.stringify(dbRow1 && dbRow1.owned_items_json));
+  check('cloud_citizens row persists coins/owned JSONB in Postgres (285,000 · cap)', dbRow1 && dbRow1.coins === 285000 && Array.isArray(dbRow1.owned_items_json) && dbRow1.owned_items_json.some((e) => e.id === 'cap'), JSON.stringify(dbRow1 && dbRow1.owned_items_json));
   const buyCap2 = await call('POST', '/api/cloud/buy', { body: { itemId: 'cap' }, cookie: ckA });
   check('buying the same unique accessory again → 409 already_owned', buyCap2.status === 409 && buyCap2.json.code === 'already_owned');
   const buyDrinks = await call('POST', '/api/cloud/buy', { body: { itemId: 'energy_drink', qty: 2 }, cookie: ckA });
-  check('buy consumables with qty 2 → cost 1,600원, coins 55,400, qty 2 stacked', buyDrinks.status === 200 && buyDrinks.json.cost === 1600 && buyDrinks.json.citizen.coins === 55400 && buyDrinks.json.citizen.owned.some((e) => e.id === 'energy_drink' && e.qty === 2), JSON.stringify(buyDrinks.json.cost));
+  check('buy consumables with qty 2 → cost 6,000원 (3,000×2), coins 279,000, qty 2 stacked', buyDrinks.status === 200 && buyDrinks.json.cost === 6000 && buyDrinks.json.citizen.coins === 279000 && buyDrinks.json.citizen.owned.some((e) => e.id === 'energy_drink' && e.qty === 2), JSON.stringify(buyDrinks.json.cost));
   const buyLocked = await call('POST', '/api/cloud/buy', { body: { itemId: 'sports' }, cookie: ckA });
-  check('tier-locked item (sports car 100,000원, minTier 3) refused for tier 1 → 403 tier_locked', buyLocked.status === 403 && buyLocked.json.code === 'tier_locked' && buyLocked.json.requiredTier === 3);
+  check('tier-locked item (sports car 2,500,000원, minTier 3) refused for tier 1 → 403 tier_locked', buyLocked.status === 403 && buyLocked.json.code === 'tier_locked' && buyLocked.json.requiredTier === 3);
   const buyUnknown = await call('POST', '/api/cloud/buy', { body: { itemId: 'spaceship' }, cookie: ckA });
   check('unknown item → 404 unknown_item', buyUnknown.status === 404 && buyUnknown.json.code === 'unknown_item');
   await setCitizen(USERS.A, { coins: 50 });
   const buyPoor = await call('POST', '/api/cloud/buy', { body: { itemId: 'crown' }, cookie: ckA });
-  check('not enough coins (50원 < crown 15,000원) → 400 insufficient_coins with 원 message', buyPoor.status === 400 && buyPoor.json.code === 'insufficient_coins' && /원/.test(buyPoor.json.error), JSON.stringify(buyPoor.json.error));
-  await setCitizen(USERS.A, { coins: 60000 });
+  check('not enough coins (50원 < crown 150,000원) → 400 insufficient_coins with 원 message', buyPoor.status === 400 && buyPoor.json.code === 'insufficient_coins' && /원/.test(buyPoor.json.error), JSON.stringify(buyPoor.json.error));
+  await setCitizen(USERS.A, { coins: 400000 });
 
   const eq1 = await call('POST', '/api/cloud/equip', { body: { type: 'accessory', itemId: 'cap' }, cookie: ckA });
   check('equip accessory cap → equipped.accessories [cap]', eq1.status === 200 && eq1.json.ok && eq1.json.equipped.accessories.includes('cap'));
@@ -283,7 +319,7 @@ try {
   check('resting without owning a home → 400 no_home', restNoHome.status === 400 && restNoHome.json.code === 'no_home');
 
   const buyHome = await call('POST', '/api/cloud/buy', { body: { itemId: 'studio' }, cookie: ckA });
-  check('buy home studio (12,000원) → coins 48,000', buyHome.status === 200 && buyHome.json.cost === 12000 && buyHome.json.citizen.coins === 48000 && buyHome.json.citizen.owned.some((e) => e.id === 'studio'));
+  check('buy home studio (350,000원) → coins 50,000', buyHome.status === 200 && buyHome.json.cost === 350000 && buyHome.json.citizen.coins === 50000 && buyHome.json.citizen.owned.some((e) => e.id === 'studio'));
   const eqHome = await call('POST', '/api/cloud/equip', { body: { type: 'home', itemId: 'studio' }, cookie: ckA });
   check('set studio as my home → equipped.home studio', eqHome.status === 200 && eqHome.json.equipped.home === 'studio');
   await setCitizen(USERS.A, { energy: 15 });
@@ -295,22 +331,22 @@ try {
   // 음식 버프는 다음 완주한 근무 1회에 적용 (1시간 = 10초)
   const buySteak = await call('POST', '/api/cloud/buy', { body: { itemId: 'steak' }, cookie: ckA });
   const useSteak = await call('POST', '/api/cloud/use-item', { body: { itemId: 'steak' }, cookie: ckA });
-  check('eating 황금 스테이크 (4,500원) grants work buff ×1.4 (3 uses)', buySteak.status === 200 && buySteak.json.cost === 4500 && useSteak.status === 200 && useSteak.json.citizen.equipped.buffs.workMult === 1.4 && useSteak.json.citizen.equipped.buffs.workUses === 3, JSON.stringify(useSteak.json.citizen && useSteak.json.citizen.equipped.buffs));
+  check('eating 황금 스테이크 (35,000원) grants work buff ×1.4 (3 uses)', buySteak.status === 200 && buySteak.json.cost === 35000 && useSteak.status === 200 && useSteak.json.citizen.equipped.buffs.workMult === 1.4 && useSteak.json.citizen.equipped.buffs.workUses === 3, JSON.stringify(useSteak.json.citizen && useSteak.json.citizen.equipped.buffs));
   const wBuffStart = await call('POST', '/api/cloud/work/start', { body: { job: 'logistics', seatId: 'work1-chair-10', hours: 1 }, cookie: ckA });
   check('start buffed shift at logistics (slot 1 seat work1-chair-10, base 1,200원)', wBuffStart.status === 200 && wBuffStart.json.ok && wBuffStart.json.workSession.jobId === 'logistics', JSON.stringify(wBuffStart.json.error || ''));
   const tb0 = Date.now();
   await sleep(Math.max(0, 10250 - (Date.now() - tb0)));
   const wBuff = await call('POST', '/api/cloud/work/finish', { body: {}, cookie: ckA });
   const rb = wBuff.json && wBuff.json.result;
-  check('buffed logistics shift: base 1,200 × 1h × luck × ×1.4 buff, consumes 1 buff use (3 → 2)', wBuff.status === 200 && rb && rb.job === 'logistics' && rb.base === 1200 && rb.buffMult === 1.4 && rb.amount === Math.round(1200 * 1 * 1 * rb.luck.mult * 1.4) && wBuff.json.citizen.equipped.buffs.workUses === 2 && wBuff.json.citizen.equipped.buffs.workMult === 1.4, JSON.stringify(rb));
+  check('buffed logistics shift: base 12,000 × 1h × luck × ×1.4 buff, consumes 1 buff use (3 → 2)', wBuff.status === 200 && rb && rb.job === 'logistics' && rb.base === 12000 && rb.buffMult === 1.4 && rb.amount === Math.round(12000 * 1 * 1 * rb.luck.mult * 1.4) && wBuff.json.citizen.equipped.buffs.workUses === 2 && wBuff.json.citizen.equipped.buffs.workMult === 1.4, JSON.stringify(rb));
 
-  console.log('\n[계급 승급 · 5층 출입 규칙 (1 <= 층 <= tier) · 원화 기준]');
-  await setCitizen(USERS.A, { totalEarned: 14999, tier: 1, currentFloor: 1, energy: 100 });
+  console.log('\n[계급 승급 · 5층 출입 규칙 (1 <= 층 <= tier) · 현실 물가 기준]');
+  await setCitizen(USERS.A, { totalEarned: 99999, tier: 1, currentFloor: 1, energy: 100 });
   const upTooEarly = await call('POST', '/api/cloud/tier-up', { cookie: ckA });
-  check('tier-up below threshold (14,999 < 15,000) → 400 not_enough_earned (required 15,000, 원 message)', upTooEarly.status === 400 && upTooEarly.json.code === 'not_enough_earned' && upTooEarly.json.required === 15000 && /원/.test(upTooEarly.json.error), JSON.stringify(upTooEarly.json.error));
-  await setCitizen(USERS.A, { totalEarned: 15000 });
+  check('tier-up below threshold (99,999 < 100,000) → 400 not_enough_earned (required 100,000, 원 message)', upTooEarly.status === 400 && upTooEarly.json.code === 'not_enough_earned' && upTooEarly.json.required === 100000 && /원/.test(upTooEarly.json.error), JSON.stringify(upTooEarly.json.error));
+  await setCitizen(USERS.A, { totalEarned: 100000 });
   const up1 = await call('POST', '/api/cloud/tier-up', { cookie: ckA });
-  check('tier-up at 15,000 totalEarned → tier 2, floor 2 unlocked, nextTierAt 55,000', up1.status === 200 && up1.json.tier === 2 && up1.json.citizen.tier === 2 && up1.json.citizen.currentFloor === 2 && up1.json.citizen.nextTierAt === 55000, JSON.stringify(up1.json.citizen));
+  check('tier-up at 100,000 totalEarned → tier 2, floor 2 unlocked, nextTierAt 400,000', up1.status === 200 && up1.json.tier === 2 && up1.json.citizen.tier === 2 && up1.json.citizen.currentFloor === 2 && up1.json.citizen.nextTierAt === 400000, JSON.stringify(up1.json.citizen));
 
   // tier 1 (B): only floor 1
   const bFloor1 = await call('POST', '/api/cloud/floor', { body: { floor: 1 }, cookie: ckB });
@@ -331,11 +367,11 @@ try {
   const aBad6 = await call('POST', '/api/cloud/floor', { body: { floor: 6 }, cookie: ckA });
   check('floor outside 1..5 → 400 invalid_floor', aBad0.status === 400 && aBad6.status === 400 && aBad0.json.code === 'invalid_floor' && aBad6.json.code === 'invalid_floor');
 
-  // tier 5 (C): after 400,000 totalEarned, climb to 5 and roam all floors 1..5
-  await setCitizen(USERS.C, { totalEarned: 400000, tier: 1, currentFloor: 1 });
+  // tier 5 (C): after 5,000,000 totalEarned, climb to 5 and roam all floors 1..5
+  await setCitizen(USERS.C, { totalEarned: 5000000, tier: 1, currentFloor: 1 });
   const climbs = [];
   for (let i = 0; i < 4; i += 1) climbs.push(await call('POST', '/api/cloud/tier-up', { cookie: ckC }));
-  check('4 tier-ups with 400,000 totalEarned reach tier 5 (unlocked floors 2·3·4·5)', climbs.every((r) => r.status === 200) && climbs[3].json.tier === 5, JSON.stringify(climbs.map((r) => r.json.tier)));
+  check('4 tier-ups with 5,000,000 totalEarned reach tier 5 (unlocked floors 2·3·4·5)', climbs.every((r) => r.status === 200) && climbs[3].json.tier === 5, JSON.stringify(climbs.map((r) => r.json.tier)));
   const cUpMax = await call('POST', '/api/cloud/tier-up', { cookie: ckC });
   check('tier-up at tier 5 → 400 max_tier', cUpMax.status === 400 && cUpMax.json.code === 'max_tier');
   const cFloors = {};
@@ -347,7 +383,7 @@ try {
 
   console.log('\n[WebSocket · 같은 층 동기화 · 앉기 · 근무 상태 · 악세서리/차량 · 층 이동]');
   await call('POST', '/api/cloud/floor', { body: { floor: 1 }, cookie: ckA });
-  await setCitizen(USERS.A, { coins: 50000, energy: 100, currentFloor: 1 });
+  await setCitizen(USERS.A, { coins: 400000, energy: 100, currentFloor: 1 });
   await setCitizen(USERS.B, { coins: 20000, energy: 100, currentFloor: 1 });
   const a = wsClient('A', ckA); const b = wsClient('B', ckB);
   opened.push(a, b);
@@ -359,6 +395,15 @@ try {
   check('cloud-joined carries floor + citizen (tier · unlockedFloors) + casino table state', jA && jA.floor === 1 && jA.citizen.tier === 2 && JSON.stringify(jA.citizen.unlockedFloors) === JSON.stringify([1, 2]) && jB && jB.floor === 1 && jB.citizen.tier === 1 && jA.casino && jA.casino.minPlayers === 2 && Array.isArray(jA.casino.seats) && jA.casino.seats.length === 6 && jB.casino && jB.casino.phase === 'betting', JSON.stringify(jA && { floor: jA.floor, tier: jA.citizen.tier, unlocked: jA.citizen.unlockedFloors, casino: jA.casino && jA.casino.phase }));
   const bSeesOnJoin = Array.isArray(jB.participants) ? jB.participants.find((p) => p.id === `acct:${USERS.A}`) : null;
   check('floor 1 participants for B include A with tier 2, equipped accessory cap, no vehicle and work null', bSeesOnJoin && Array.isArray(bSeesOnJoin.accessories) && bSeesOnJoin.accessories.includes('cap') && bSeesOnJoin.vehicle === null && bSeesOnJoin.tier === 2 && bSeesOnJoin.floor === 1 && bSeesOnJoin.work === null, JSON.stringify(bSeesOnJoin));
+
+  // v4.3.0: WS cloud-energy — 접속 중인 클라이언트로 자연 기운 회복(5초마다 +1) 푸시
+  await setCitizen(USERS.A, { energy: 70 });
+  await sql('UPDATE cloud_citizens SET energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now() - 5200]);
+  a.drain();
+  const energyEvt = await a.waitFor((m) => m.type === 'cloud-energy' && m.energy >= 71, 6000);
+  check('v4.3.0 WS cloud-energy: 5초마다 +1 자연 회복이 접속 중인 클라이언트로 푸시됨 (70 → 71, 서버 DB 반영)', Boolean(energyEvt) && energyEvt.energy === 71 && energyEvt.maxEnergy === 100 && typeof energyEvt.energyRegenAt === 'number', JSON.stringify(energyEvt));
+  const energyRow = await citizenRow(USERS.A);
+  check('v4.3.0 WS cloud-energy 후 DB energy 71 로 저장', energyRow && energyRow.energy === 71, JSON.stringify(energyRow && { e: energyRow.energy }));
 
   // sitting pose sync
   a.drain();
@@ -588,10 +633,10 @@ try {
   check('결투장 밖으로 걸어 나가면 체력이 100으로 회복 (cloud-hp revived · reason left_arena)', Boolean(leaveRevive) && leaveRevive.revived === true && leaveRevive.reason === 'left_arena' && pLeft && pLeft.hp === 100, JSON.stringify(leaveRevive));
 
   // vehicle + accessory via HTTP equip → realtime cloud-equip to peer
-  await setCitizen(USERS.A, { coins: 50000 });
+  await setCitizen(USERS.A, { coins: 400000 });
   a.drain(); b.drain();
   const buyCar = await call('POST', '/api/cloud/buy', { body: { itemId: 'compact' }, cookie: ckA });
-  check('buy compact car (15,000원) with the test coins', buyCar.status === 200 && buyCar.json.cost === 15000 && buyCar.json.citizen.coins === 35000 && buyCar.json.citizen.owned.some((e) => e.id === 'compact'), JSON.stringify(buyCar.json.error || ''));
+  check('buy compact car (300,000원) with the test coins → 100,000 left', buyCar.status === 200 && buyCar.json.cost === 300000 && buyCar.json.citizen.coins === 100000 && buyCar.json.citizen.owned.some((e) => e.id === 'compact'), JSON.stringify(buyCar.json.error || ''));
   const ride = await call('POST', '/api/cloud/equip', { body: { type: 'vehicle', itemId: 'compact' }, cookie: ckA });
   const eqEvent = await b.waitFor((m) => m.type === 'cloud-equip' && m.id === `acct:${USERS.A}`);
   check('POST /api/cloud/equip (vehicle) → peer on the same floor receives cloud-equip with vehicle compact', ride.status === 200 && ride.json.equipped.vehicle === 'compact' && eqEvent && eqEvent.vehicle === 'compact' && Array.isArray(eqEvent.accessories) && eqEvent.accessories.includes('cap'), JSON.stringify(eqEvent));
@@ -655,21 +700,187 @@ try {
   a.close(); b.close();
   await sleep(300);
 
+  // ==========================================================================
+  // v4.3.0: 2층 이상 무기 매장 · 1층 무효 · 2층 이상 어디서나 자유 전투
+  // ==========================================================================
+  console.log('\n[v4.3.0 무기 매장 — 1층 무효(floor_restricted) · 2층 이상 구매/장착 · 광장 자유 전투(칼·총·폭탄·전투기) · KO/회복]');
+  const idC = `acct:${USERS.C}`;
+  const infoP = async (id) => { const r = await call('GET', '/api/cloud/info'); return (r.json.participants || []).find((p) => p.id === id); };
+  await setCitizen(USERS.A, { tier: 2, totalEarned: 100000, coins: 5000000, energy: 100, currentFloor: 1 });
+  await setCitizen(USERS.B, { tier: 1, totalEarned: 0, coins: 20000, energy: 100, currentFloor: 1 });
+  await setCitizen(USERS.C, { tier: 2, totalEarned: 100000, coins: 1000, energy: 100, currentFloor: 1 });
+  // 1) 1층: 무기 구매·장착 거부 (floor_restricted) — /api/cloud/shop/buy 별칭 포함
+  const buyW1F = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'combat_knife' }, cookie: ckA });
+  check('1층에서 무기 구매(/api/cloud/shop/buy) → 403 floor_restricted ("무기 매장은 2층 이상에서만 이용할 수 있어요")', buyW1F.status === 403 && buyW1F.json.code === 'floor_restricted' && buyW1F.json.requiredFloor === 2 && /2층 이상/.test(buyW1F.json.error), JSON.stringify(buyW1F.json));
+  const buyW1Fb = await call('POST', '/api/cloud/buy', { body: { itemId: 'pistol' }, cookie: ckB });
+  check('1층 시민 B도 무기 구매 거부 → 403 floor_restricted', buyW1Fb.status === 403 && buyW1Fb.json.code === 'floor_restricted');
+  const eqW1F = await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'combat_knife' }, cookie: ckA });
+  check('1층에서 무기 장착 → 403 floor_restricted', eqW1F.status === 403 && eqW1F.json.code === 'floor_restricted');
+  // 1층 WS: 무기 공격 거부 + 결투장 밖 맨손 공격 거부
+  const a5 = wsClient('A5', ckA); const b5 = wsClient('B5', ckB);
+  opened.push(a5, b5);
+  await a5.open(); await b5.open();
+  a5.send({ type: 'cloud-join', nickname: '시민A', floor: 1 });
+  const jA5 = await a5.waitFor((m) => m.type === 'cloud-joined');
+  b5.send({ type: 'cloud-join', nickname: '시민B', floor: 1 });
+  const jB5 = await b5.waitFor((m) => m.type === 'cloud-joined');
+  await sleep(100);
+  a5.drain(); b5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'combat_knife' });
+  const w1Err = await a5.waitFor((m) => m.type === 'cloud-error', 1500);
+  check('1층 cloud-attack 에 weaponId 를 보내면 → cloud-error floor_restricted (무기 사용 불가)', jA5 && jB5 && Boolean(w1Err) && w1Err.code === 'floor_restricted' && /무기/.test(w1Err.message || ''), JSON.stringify(w1Err));
+  a5.send({ type: 'cloud-attack', targetId: idB });
+  const bare1Err = await a5.waitFor((m) => m.type === 'cloud-error', 1500);
+  check('1층 결투장 밖 맨손 공격 → cloud-error outside_arena (기존 규칙 유지)', Boolean(bare1Err) && bare1Err.code === 'outside_arena', JSON.stringify(bare1Err));
+
+  // 2) 2층 이상으로 이동 → 무기 5종 구매
+  await setCitizen(USERS.A, { tier: 2, currentFloor: 2 });
+  await setCitizen(USERS.B, { tier: 2, totalEarned: 100000, currentFloor: 2 });
+  await setCitizen(USERS.C, { tier: 2, currentFloor: 2 });
+  a5.drain(); b5.drain();
+  a5.send({ type: 'cloud-floor', floor: 2 });
+  b5.send({ type: 'cloud-floor', floor: 2 });
+  const f2A = await a5.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 2, 3000);
+  const f2B = await b5.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 2, 3000);
+  check('A(계급 2)·B(계급 2)가 2층으로 이동 (cloud-floor-ok floor 2)', Boolean(f2A) && Boolean(f2B));
+  const c5 = wsClient('C5', ckC);
+  opened.push(c5);
+  await c5.open();
+  c5.send({ type: 'cloud-join', nickname: '시민C', floor: 2 });
+  const jC5 = await c5.waitFor((m) => m.type === 'cloud-joined');
+  check('C(계급 2)가 2층에 입장', jC5 && jC5.floor === 2 && jC5.citizen.tier === 2);
+  await sleep(100);
+  const buyKnife = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'combat_knife' }, cookie: ckA });
+  const buyPistol = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'pistol' }, cookie: ckA });
+  const buyRifle = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'rifle' }, cookie: ckA });
+  const buyGrenade = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'grenade' }, cookie: ckA });
+  const buyJet = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'cloud_jet' }, cookie: ckA });
+  check('2층 무기 매장 구매 5종: 전술 단검 35,000 · 권총 120,000 · 돌격 소총 280,000 · 수류탄 65,000 · 구름 전투기 1,500,000 (총 2,000,000원 잔액 3,000,000원)', buyKnife.status === 200 && buyKnife.json.cost === 35000 && buyPistol.status === 200 && buyPistol.json.cost === 120000 && buyRifle.status === 200 && buyRifle.json.cost === 280000 && buyGrenade.status === 200 && buyGrenade.json.cost === 65000 && buyJet.status === 200 && buyJet.json.cost === 1500000 && buyJet.json.citizen.coins === 3000000 && ['combat_knife', 'pistol', 'rifle', 'grenade', 'cloud_jet'].every((id) => buyJet.json.citizen.owned.some((e) => e.id === id && e.qty === 1)), JSON.stringify({ coins: buyJet.json.citizen && buyJet.json.citizen.coins }));
+  const eqKnife = await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'combat_knife' }, cookie: ckA });
+  const eqKnifeEvt = await b5.waitFor((m) => m.type === 'cloud-equip' && m.id === idA && m.weapon === 'combat_knife', 2500);
+  const pA1 = await infoP(idA);
+  check('2층에서 전술 단검 장착 → equipped.weapon combat_knife · 같은 층 B에게 cloud-equip weapon broadcast · /api/cloud/info weapon 반영', eqKnife.status === 200 && eqKnife.json.equipped.weapon === 'combat_knife' && Boolean(eqKnifeEvt) && pA1 && pA1.weapon === 'combat_knife', JSON.stringify({ eq: eqKnife.json.equipped && eqKnife.json.equipped.weapon, evt: eqKnifeEvt && eqKnifeEvt.weapon }));
+
+  const moveTo2 = async (ws, x, y, wait = 130) => { ws.send({ type: 'cloud-move', x, y, floor: 2 }); await sleep(wait); };
+  // 3) 2층 광장(결투장 밖) 자유 전투 — 전술 단검(근접)
+  await moveTo2(a5, 3000, 1900);
+  await moveTo2(b5, 3100, 1900);
+  await moveTo2(c5, 3300, 1900);
+  a5.drain(); b5.drain(); c5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'combat_knife' });
+  const knifeHit = await a5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const knifeHitB = await b5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  check('2층 광장(결투장 밖)에서 전술 단검 공격: weapon combat_knife · melee · damage 25 · hp 100→75 · knockback +14 · cooldown 550', Boolean(knifeHit && knifeHitB) && knifeHit.weapon === 'combat_knife' && knifeHit.weaponKind === 'melee' && knifeHit.damage === 25 && knifeHit.hp === 75 && knifeHit.hpBefore === 100 && knifeHit.ko === false && Math.abs(knifeHit.x - 3114) < 0.6 && Math.abs(knifeHit.y - 1900) < 0.6 && knifeHit.cooldownMs === 550 && knifeHit.attackerId === idA && knifeHit.targetId === idB && Array.isArray(knifeHit.hits) && knifeHit.hits.length === 1, JSON.stringify(knifeHit));
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'combat_knife' });
+  const coolKnife = await a5.waitFor((m) => m.type === 'cloud-error', 800);
+  check('전술 단검 쿨타임(550ms) 안에 연속 공격 → cloud-error attack_cooldown', Boolean(coolKnife) && coolKnife.code === 'attack_cooldown', JSON.stringify(coolKnife));
+  await sleep(560);
+  await moveTo2(b5, 3300, 1900);
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'combat_knife' });
+  const knifeRange = await a5.waitFor((m) => m.type === 'cloud-error', 1200);
+  check('전술 단검 사거리(160) 밖 300 거리 → cloud-error out_of_range (300 / 160)', Boolean(knifeRange) && knifeRange.code === 'out_of_range' && /300 \/ 160/.test(knifeRange.message || ''), JSON.stringify(knifeRange));
+
+  // 4) 권총(원거리) — 사거리 520 · 데미지 30 · 쿨타임 700
+  await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'pistol' }, cookie: ckA });
+  const eqPistolEvt = await b5.waitFor((m) => m.type === 'cloud-equip' && m.id === idA && m.weapon === 'pistol', 2500);
+  await moveTo2(b5, 3400, 1900);
+  await sleep(700);
+  a5.drain(); b5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'pistol' });
+  const pistolHit = await a5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  check('권총(2층 자유 전투) 400 거리(≤520): weapon pistol · ranged · damage 30 · hp 75→45 · cooldown 700', Boolean(pistolHit) && Boolean(eqPistolEvt) && pistolHit.weapon === 'pistol' && pistolHit.weaponKind === 'ranged' && pistolHit.damage === 30 && pistolHit.hp === 45 && pistolHit.hpBefore === 75 && pistolHit.ko === false && pistolHit.cooldownMs === 700 && pistolHit.dist === 400, JSON.stringify(pistolHit));
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'pistol' });
+  const coolPistol = await a5.waitFor((m) => m.type === 'cloud-error', 800);
+  check('권총 쿨타임(700ms) 안에 연속 공격 → cloud-error attack_cooldown', Boolean(coolPistol) && coolPistol.code === 'attack_cooldown');
+
+  // 5) 돌격 소총(원거리) — 사거리 650 · 데미지 38 · 쿨타임 600
+  await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'rifle' }, cookie: ckA });
+  await b5.waitFor((m) => m.type === 'cloud-equip' && m.id === idA && m.weapon === 'rifle', 2500);
+  await moveTo2(b5, 3640, 1900);
+  await sleep(760);
+  a5.drain(); b5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'rifle' });
+  const rifleHit = await a5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  check('돌격 소총 640 거리(≤650): weapon rifle · ranged · damage 38 · hp 45→7 · cooldown 600', Boolean(rifleHit) && rifleHit.weapon === 'rifle' && rifleHit.weaponKind === 'ranged' && rifleHit.damage === 38 && rifleHit.hp === 7 && rifleHit.hpBefore === 45 && rifleHit.cooldownMs === 600 && rifleHit.dist === 640, JSON.stringify(rifleHit));
+
+  // 6) 수류탄(폭발) — 사거리 420 · 범위 150 · 데미지 45 · 쿨타임 1200
+  await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'grenade' }, cookie: ckA });
+  await b5.waitFor((m) => m.type === 'cloud-equip' && m.id === idA && m.weapon === 'grenade', 2500);
+  await moveTo2(b5, 3300, 1900);
+  await moveTo2(c5, 3350, 1930);
+  await sleep(1250);
+  a5.drain(); b5.drain(); c5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'grenade' });
+  const aoeHit = await a5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const cAoeHit = await c5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const aoeB = aoeHit && Array.isArray(aoeHit.hits) ? aoeHit.hits.find((h) => h.id === idB) : null;
+  const aoeC = aoeHit && Array.isArray(aoeHit.hits) ? aoeHit.hits.find((h) => h.id === idC) : null;
+  check('수류탄 폭발(범위 150): aoe true · aoeRadius 150 · weaponKind aoe · damage 45 — 범위 안 B(hp 7→0 KO)와 C(hp 100→55) 둘 다 피격', Boolean(aoeHit && cAoeHit) && aoeHit.weapon === 'grenade' && aoeHit.weaponKind === 'aoe' && aoeHit.aoe === true && aoeHit.aoeRadius === 150 && aoeHit.damage === 45 && aoeHit.hits.length === 2 && aoeB && aoeB.hp === 0 && aoeB.ko === true && aoeC && aoeC.hp === 55 && aoeC.ko === false && aoeHit.cooldownMs === 1200, JSON.stringify(aoeHit && { hits: aoeHit.hits, aoe: aoeHit.aoe, r: aoeHit.aoeRadius }));
+  const ko2 = await a5.waitFor((m) => m.type === 'cloud-ko' && m.targetId === idB, 1500);
+  check('수류탄으로 B HP 0 → cloud-ko 선언 "시민A님이 시민B님을 쓰러뜨렸어요!" (hp 0 · ko true)', Boolean(ko2) && ko2.text === '시민A님이 시민B님을 쓰러뜨렸어요!' && ko2.attackerId === idA && ko2.targetId === idB && ko2.koMs === 3000, JSON.stringify(ko2));
+  const pBko = await infoP(idB);
+  check('쓰러진 B 서버 상태 hp 0 · ko true (2층 어디서나 KO 유지)', pBko && pBko.hp === 0 && pBko.ko === true && pBko.koMs > 0, JSON.stringify(pBko));
+  await sleep(1250);
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'grenade' });
+  const koTargetErr = await a5.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 1200);
+  check('쓰러진 상대를 또 공격하면 → cloud-error target_knocked_out', Boolean(koTargetErr) && koTargetErr.type === 'cloud-error' && koTargetErr.code === 'target_knocked_out', JSON.stringify(koTargetErr));
+  const autoRev2 = await b5.waitFor((m) => m.type === 'cloud-hp' && m.id === idB && m.hp === 100 && m.ko === false, 4500);
+  const pBrev = await infoP(idB);
+  check('2층 KO 후 3초 지나면 자동 회복: cloud-hp hp 100 · ko false', Boolean(autoRev2) && autoRev2.revived === true && pBrev && pBrev.hp === 100 && pBrev.ko === false, JSON.stringify(autoRev2));
+
+  // 7) 구름 전투기 — 사거리 850 · 데미지 55 · 쿨타임 950
+  await call('POST', '/api/cloud/equip', { body: { type: 'weapon', itemId: 'cloud_jet' }, cookie: ckA });
+  await b5.waitFor((m) => m.type === 'cloud-equip' && m.id === idA && m.weapon === 'cloud_jet', 2500);
+  await moveTo2(a5, 3000, 1900);
+  await moveTo2(b5, 3800, 1900);
+  await sleep(1000);
+  a5.drain(); b5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'cloud_jet' });
+  const jetHit = await a5.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const pAjet = await infoP(idA);
+  check('구름 전투기 800 거리(≤850): weapon cloud_jet · weaponKind jet · damage 55 · hp 100→45 · cooldown 950 · 참가자 weapon cloud_jet', Boolean(jetHit) && jetHit.weapon === 'cloud_jet' && jetHit.weaponKind === 'jet' && jetHit.damage === 55 && jetHit.hp === 45 && jetHit.hpBefore === 100 && jetHit.cooldownMs === 950 && jetHit.dist === 800 && pAjet && pAjet.weapon === 'cloud_jet', JSON.stringify(jetHit));
+
+  // 8) 앉아 있는 상대·자신은 공격 제외 (도박장 착석 등)
+  await moveTo2(a5, 3460, 3340);
+  b5.send({ type: 'cloud-pose', sitting: { seatId: 'casino-seat-0', x: 3460, y: 3426, yaw: 0 } });
+  await sleep(150);
+  await sleep(1000);
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'cloud_jet' });
+  const sitTargetErr = await a5.waitFor((m) => m.type === 'cloud-error', 1500);
+  check('자리에 앉아 있는 상대(도박장 착석 중)는 공격 불가 → cloud-error target_restricted', Boolean(sitTargetErr) && sitTargetErr.code === 'target_restricted', JSON.stringify(sitTargetErr));
+  b5.send({ type: 'cloud-pose', sitting: null });
+  a5.send({ type: 'cloud-pose', sitting: { seatId: 'casino-seat-1', x: 3460, y: 3426, yaw: 0 } });
+  await sleep(150);
+  await moveTo2(b5, 3460, 3370);
+  a5.drain();
+  a5.send({ type: 'cloud-attack', targetId: idB, weaponId: 'cloud_jet' });
+  const selfSitErr = await a5.waitFor((m) => m.type === 'cloud-error', 1500);
+  check('자신이 앉아 있을 때는 공격 불가 → cloud-error sitting', Boolean(selfSitErr) && selfSitErr.code === 'sitting', JSON.stringify(selfSitErr));
+  a5.send({ type: 'cloud-pose', sitting: null });
+  await sleep(120);
+  a5.close(); b5.close(); c5.close();
+  await sleep(250);
+
   console.log('\n[서버 재시작 후 영속성]');
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.2.0 + db connected', health2.version === '4.2.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.3.0 + db connected', health2.version === '4.3.0' && health2.db.connected === true);
   const citAfter = await citizenOf(ckA);
-  check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items, equipped accessories/vehicle/home and totalEarned 15,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.totalEarned === 15000 && citAfter.workSession === null, JSON.stringify(citAfter));
+  check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items incl. weapons, equipped accessories/vehicle/home/weapon and totalEarned 100,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && ['combat_knife', 'pistol', 'rifle', 'grenade', 'cloud_jet'].every((id) => citAfter.owned.some((e) => e.id === id)) && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.equipped.weapon === 'cloud_jet' && citAfter.totalEarned === 100000 && citAfter.workSession === null, JSON.stringify(citAfter));
   const rowAfter = await citizenRow(USERS.A);
-  check('restart: cloud_citizens row intact in DB (tier 2, vehicle compact, cap)', rowAfter && rowAfter.tier === 2 && rowAfter.equipped_json.vehicle === 'compact' && rowAfter.equipped_json.accessories.includes('cap'), JSON.stringify(rowAfter && rowAfter.equipped_json));
+  check('restart: cloud_citizens row intact in DB (tier 2, vehicle compact, cap, weapon cloud_jet)', rowAfter && rowAfter.tier === 2 && rowAfter.equipped_json.vehicle === 'compact' && rowAfter.equipped_json.accessories.includes('cap') && rowAfter.equipped_json.weapon === 'cloud_jet', JSON.stringify(rowAfter && rowAfter.equipped_json));
   const a4 = wsClient('A4', ckA);
   opened.push(a4);
   await a4.open();
   a4.send({ type: 'cloud-join' });
   const jA4 = await a4.waitFor((m) => m.type === 'cloud-joined');
-  check('restart: cloud-join restores the saved floor (2), tier, accessories and vehicle', jA4 && jA4.floor === 2 && jA4.citizen.tier === 2 && jA4.you.vehicle === 'compact' && Array.isArray(jA4.you.accessories) && jA4.you.accessories.includes('cap'), JSON.stringify(jA4 && { floor: jA4.floor, tier: jA4.citizen.tier, veh: jA4.you.vehicle, acc: jA4.you.accessories }));
+  check('restart: cloud-join restores the saved floor (2), tier, accessories, vehicle and weapon', jA4 && jA4.floor === 2 && jA4.citizen.tier === 2 && jA4.you.vehicle === 'compact' && jA4.you.weapon === 'cloud_jet' && Array.isArray(jA4.you.accessories) && jA4.you.accessories.includes('cap'), JSON.stringify(jA4 && { floor: jA4.floor, tier: jA4.citizen.tier, veh: jA4.you.vehicle, weapon: jA4.you.weapon, acc: jA4.you.accessories }));
   a4.close();
   await sleep(150);
 

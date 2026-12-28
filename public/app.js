@@ -549,7 +549,7 @@
       // v4.0: 5층 구름 도시 · 경제 · 상호작용
       floor: 1, floorInfo: null, tier: 1,
       citizen: null, citizenGuest: true, catalog: null,
-      sitting: null, vehicle: null, accessories: [],
+      sitting: null, vehicle: null, accessories: [], weapon: null,
       panel: null, panelBusy: false, panelFocus: null,
       prompt: null, promptKey: '', lastPromptCheck: 0,
       lastWork: null, workFxTimer: null,
@@ -558,7 +558,7 @@
       mapBuilt: false, mapFloor: 0, zoneId: '', zoneName: '', lastMapUpdate: 0,
       // v4.1.0: 앉아서 하는 근무 · 돌림판 도박장
       work: null, workFinishing: false, workRestoring: false,
-      casino: null, casinoBet: 100, casinoBetInput: '', casinoWheelRot: 0, casinoSpinAnim: null, casinoResult: null,
+      casino: null, casinoBet: 1000, casinoBetInput: '', casinoWheelRot: 0, casinoSpinAnim: null, casinoResult: null,
       rouletteAngle3d: 0, lastClockTick: 0, lastClockText: '',
       // v4.2.0: 결투장 전투 — 체력 100 · KO · 공격 쿨타임 · 무대 안/밖 · KO 선언 배너
       hp: 100, koUntil: 0, inArena: false, lastAttackSent: 0, attackCooldownUntil: 0,
@@ -584,7 +584,9 @@
     { id: 'accessory', name: '악세서리 상점', wx: 3750, wy: 440, w: 1160, d: 640, kind: 'accessory' },
     { id: 'cafe', name: '구름 카페', wx: 5265, wy: 420, w: 1080, d: 600, kind: 'cafe' },
     { id: 'workA', name: '일터 A', wx: 735, wy: 1425, w: 1160, d: 640, kind: 'work', jobSlot: 0 },
-    { id: 'park', name: '구름 공원', wx: 2250, wy: 1425, w: 1300, d: 740, kind: 'park' },
+    // v4.3.0: 공원 블록을 나눠 서쪽에 구름 공원(740), 동쪽에 19번째 장소 무기 매장(520)을 배치 (cloud-city.js 와 같은 좌표)
+    { id: 'park', name: '구름 공원', wx: 1970, wy: 1425, w: 740, d: 740, kind: 'park' },
+    { id: 'weapon', name: '무기 매장', wx: 2630, wy: 1425, w: 520, d: 640, kind: 'weapon' },
     { id: 'dealer', name: '자동차 전시장', wx: 3750, wy: 1425, w: 1160, d: 640, kind: 'dealer' },
     { id: 'workB', name: '일터 B', wx: 5265, wy: 1425, w: 1160, d: 640, kind: 'work', jobSlot: 1 },
     { id: 'sports', name: '구름 운동장', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'sports' },
@@ -648,7 +650,8 @@
     casino: { short: '도박', tag: '돌림판', desc: '구름 도박장 · 2명 이상 앉아 돌림판으로 판돈을 뺏기' },
     parking: { short: '주차', tag: '구경', desc: '주차장 · 자동차 구경' },
     hotel: { short: '호텔', tag: '휴식', desc: '호텔 · 휴식과 구경' },
-    arena: { short: '결투', tag: '대결', desc: '결투장 · 이곳에서만 대결 가능' },
+    arena: { short: '결투', tag: '대결', desc: '결투장 · 1층은 이곳에서만 대결 · 2층 이상은 어디서나 자유 전투' },
+    weapon: { short: '무기', tag: '2F+', desc: '무기 매장 · 2층 이상에서만 이용 (칼·총·폭탄·전투기)' },
     plaza: { short: '광장', tag: '분수대', desc: '중앙 광장 · 분수대·안내판' },
     elevator: { short: '엘리', tag: '층 이동', desc: '층 이동 · 1F~5F 엘리베이터' }
   };
@@ -666,6 +669,7 @@
       case 'dealer': return { x: b.wx, y: b.wy + b.d / 2 - 42 };
       case 'work': return { x: b.wx, y: b.wy + b.d / 2 - 44 };
       case 'casino': return { x: b.wx, y: b.wy + b.d / 2 - 30 };
+      case 'weapon': return { x: b.wx, y: b.wy + b.d / 2 - 50 };
       case 'arena': return { x: b.wx, y: b.wy + 40 };
       case 'housing': return { x: b.wx, y: b.wy - 50 };
       case 'hotel': return { x: b.wx, y: Math.min(3715, b.wy + 385) };
@@ -678,6 +682,7 @@
     dealer: '#e6edf7', library: '#fff6d9', towers: '#eae6ff', hotel: '#ffe9e2', parking: '#d7dcec',
     casino: '#fbe7b8',
     arena: '#ffe3e0',
+    weapon: '#f2e2c9',
     housing: '#eafaf0', park: '#e2f8e8', sports: '#e3f4ff', garden: '#eefbe6', farm: '#fbf6dc'
   };
   const CLOUD_HEARING_RADIUS = 780;
@@ -691,10 +696,26 @@
   // v4.1.0: 한국 돈(원) · 게임 1시간 = 실제 10초
   const CLOUD_GAME_HOUR_MS = 10000;
   const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
-  const CLOUD_CASINO_PRESETS = [100, 500, 1000, 5000];
-  // v4.2.0: 구름 결투장 — 서버 CLOUD_ARENA/CLOUD_FIGHT_* 와 같은 값. 이 무대 안에서만 공격할 수 있어요.
+  const CLOUD_CASINO_PRESETS = [1000, 5000, 10000, 50000];
+  // v4.3.0: 2층 이상 무기 매장 — 이 층부터 구매·장착·사용이 가능합니다 (1층 무효)
+  const CLOUD_WEAPON_SHOP_MIN_FLOOR = 2;
+  const CLOUD_JET_SPEED = 620;
+  const CLOUD_ENERGY_REGEN_MS = 5000;
+  // v4.3.0: 서버 CLOUD_ITEMS 의 무기와 같은 값 (카탈로그 로드 전 폴백)
+  const CLOUD_WEAPON_FALLBACK = {
+    combat_knife: { id: 'combat_knife', name: '전술 단검', kind: 'weapon', price: 35000, weapon: 'melee', damage: 25, range: 160, cooldownMs: 550, aoeRadius: 0, rideSpeed: 0 },
+    pistol: { id: 'pistol', name: '권총', kind: 'weapon', price: 120000, weapon: 'ranged', damage: 30, range: 520, cooldownMs: 700, aoeRadius: 0, rideSpeed: 0 },
+    rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', price: 280000, weapon: 'ranged', damage: 38, range: 650, cooldownMs: 600, aoeRadius: 0, rideSpeed: 0 },
+    grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', price: 65000, weapon: 'aoe', damage: 45, range: 420, cooldownMs: 1200, aoeRadius: 150, rideSpeed: 0 },
+    cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', price: 1500000, weapon: 'jet', damage: 55, range: 850, cooldownMs: 950, aoeRadius: 0, rideSpeed: 620 }
+  };
+  // v4.2.0: 구름 결투장 — 서버 CLOUD_ARENA/CLOUD_FIGHT_* 와 같은 값.
+  // v4.3.0: 1층은 이 무대 안에서만 맨손 전투 · 2층 이상은 어디서나 자유 전투(장착 무기 또는 맨손).
   const CLOUD_ARENA_ZONE = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
-  const CLOUD_FIGHT = { hpMax: 100, damage: 15, range: 140, cooldownMs: 650, koMs: 3000, knockback: 14 };
+  const CLOUD_FIGHT = {
+    hpMax: 100, damage: 15, range: 140, cooldownMs: 650, koMs: 3000, knockback: 14,
+    freeFromFloor: 2, weaponMinFloor: 2, aoeRadius: 150
+  };
   function cloudInArena(x, y) {
     const px = Number(x);
     const py = Number(y);
@@ -6317,6 +6338,7 @@
       sitting: p.sitting || null,
       vehicle: p.vehicle || null,
       work: p.work || null,
+      weapon: p.weapon || null,
       accessories: Array.isArray(p.accessories) ? p.accessories.slice() : [],
       // v4.2.0: 결투장 전투 상태 (체력 · KO · 공격/피격 순간)
       hp: p.hp == null ? CLOUD_FIGHT.hpMax : Number(p.hp),
@@ -6348,8 +6370,12 @@
     slot.className = 'cloud-bubble-slot';
     const art = document.createElement('div');
     art.className = 'cloud-avatar-art';
-    art.setAttribute('role', 'button');
-    art.setAttribute('tabindex', '0');
+    // v4.3.0: 내 아바타는 클릭해도 아바타 꾸미기 모달을 열지 않습니다 (꾸미기는 상단 전용 버튼만).
+    // 3D 에서는 .cloud-avatar.me { pointer-events: none } 으로 의자·시설 클릭을 가리지 않게 했습니다.
+    if (!cloudIsMe(p.id)) {
+      art.setAttribute('role', 'button');
+      art.setAttribute('tabindex', '0');
+    }
     const shadow = document.createElement('div');
     shadow.className = 'cloud-avatar-shadow';
     const name = document.createElement('div');
@@ -6381,14 +6407,12 @@
     p.hpBarEl = hpBar; p.hpFillEl = hpFill; p.dmgEl = dmg;
     art.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (cloudIsMe(p.id)) {
-        openCloudAvatarModal();
-      } else {
-        openCloudPopover(p.id);
-      }
+      if (cloudIsMe(p.id)) return; // v4.3.0: 내 아바타 클릭으로는 꾸미기 창을 열지 않음
+      openCloudPopover(p.id);
     });
     art.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (cloudIsMe(p.id)) return;
       event.preventDefault();
       art.click();
     });
@@ -6410,6 +6434,8 @@
         sitting: isMe ? (c.sitting || null) : (p.sitting || null),
         vehicle: isMe ? (c.vehicle || null) : (p.vehicle || null),
         work: isMe ? (c.work || null) : (p.work || null),
+        // v4.3.0: 장착 무기 (2층 이상에서만 3D 로 활성화·전투기 탑승)
+        weapon: isMe ? (c.weapon || null) : (p.weapon || null),
         // v4.2.0: 결투장 전투 상태(체력·KO·공격/피격 모션 시각) 를 3D 에 전달
         hp: isMe ? c.hp : (p.hp == null ? CLOUD_FIGHT.hpMax : p.hp),
         ko: isMe ? (c.koUntil > Date.now()) : Boolean(p.ko),
@@ -6433,7 +6459,7 @@
       if (p.el) {
         p.el.className = 'cloud-avatar' + (cloudIsMe(p.id) ? ' me' : '') + ` cav-body-${norm.body} cav-theme-${norm.theme}`;
       }
-      if (c.three) c.three.updateAvatar(p.id, norm, p.accessories || []);
+      if (c.three) c.three.updateAvatar(p.id, norm, p.accessories || [], p.weapon || null);
     } else {
       p.artEl.className = 'cloud-avatar-art';
       p.artEl.innerHTML = cloudAvatarMarkup(norm, 120);
@@ -6828,7 +6854,9 @@
     if (!c.open || !els.cloudViewport) return;
     tickCloudLive(ts);
     const my = c.myPos;
-    const moveSpeed = c.vehicle ? CLOUD_VEHICLE_SPEED : CLOUD_MOVE_SPEED;
+    // v4.3.0: 2층 이상 구름 전투기 장착 중이면 이동 속도 대폭 증가 (620)
+    const jetActive = (c.floor || 1) >= CLOUD_FIGHT.weaponMinFloor && c.weapon === 'cloud_jet';
+    const moveSpeed = jetActive ? CLOUD_JET_SPEED : (c.vehicle ? CLOUD_VEHICLE_SPEED : CLOUD_MOVE_SPEED);
     let movedNow = false;
     // v4.0: 앉아 있을 때 이동 입력이 들어오면 자동으로 기립
     if (c.sitting && c.keys.size) standUpFromSeat();
@@ -6983,9 +7011,9 @@
           event.preventDefault();
           triggerCloudPrompt();
         } else if (event.key === 'f' || event.key === 'F') {
-          // v4.2.0: 결투장 공격 단축키 (무대 안에서만 동작 — 밖에서는 토스트 안내만)
+          // v4.3.0: 1층은 결투장 무대 안에서만 · 2층 이상은 어디서나 공격 단축키
           event.preventDefault();
-          if (cloudInArena(c.myPos.x, c.myPos.y)) doCloudAttack();
+          if (((c.floor || 1) >= CLOUD_FIGHT.freeFromFloor) || cloudInArena(c.myPos.x, c.myPos.y)) doCloudAttack();
         } else if (event.key === 'Escape' && c.panel) {
           event.preventDefault();
           closeCityPanel();
@@ -7646,6 +7674,7 @@
         c.koUntil = 0;
         c.vehicle = you.vehicle || null;
         c.accessories = Array.isArray(you.accessories) ? you.accessories.slice() : [];
+        c.weapon = you.weapon || null;
         if (msg.citizen) {
           c.citizen = msg.citizen;
           c.citizenGuest = Boolean(msg.citizen.guest);
@@ -7653,6 +7682,7 @@
           if (!c.citizenGuest) {
             c.vehicle = (msg.citizen.equipped && msg.citizen.equipped.vehicle) || null;
             c.accessories = (msg.citizen.equipped && Array.isArray(msg.citizen.equipped.accessories)) ? msg.citizen.equipped.accessories.slice() : [];
+            c.weapon = (msg.citizen.equipped && msg.citizen.equipped.weapon) || null;
           }
         }
         c.you = {
@@ -7662,7 +7692,7 @@
           x: Number(you.x) || 3000,
           y: Number(you.y) || 1900,
           floor: c.floor, tier: c.tier,
-          sitting: null, vehicle: c.vehicle, accessories: c.accessories.slice()
+          sitting: null, vehicle: c.vehicle, accessories: c.accessories.slice(), weapon: c.weapon
         };
         if (you.account) {
           const hadAccount = Boolean(state.account);
@@ -7684,10 +7714,10 @@
           if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
         }
         if (!c.participants.has(c.you.id)) {
-          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y, floor: c.floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories, hp: you.hp != null ? you.hp : CLOUD_FIGHT.hpMax, ko: false }));
+          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y, floor: c.floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories, weapon: c.weapon, hp: you.hp != null ? you.hp : CLOUD_FIGHT.hpMax, ko: false }));
         } else {
           const meP = c.participants.get(c.you.id);
-          meP.vehicle = c.vehicle; meP.accessories = c.accessories.slice(); meP.tier = c.tier; meP.floor = c.floor;
+          meP.vehicle = c.vehicle; meP.accessories = c.accessories.slice(); meP.weapon = c.weapon; meP.tier = c.tier; meP.floor = c.floor;
         }
         renderCloudParticipants();
         for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
@@ -7737,6 +7767,17 @@
         if (msg.citizen) applyCitizenSnapshot(msg.citizen);
         break;
       }
+      case 'cloud-energy': {
+        // v4.3.0: 서버 권위 자연 기운 회복 (5초마다 +1) — HUD 기운 바를 새로고침 없이 갱신
+        if (msg.energy != null) {
+          c.citizen = c.citizen || cloudDefaultCitizen();
+          c.citizen.energy = Math.max(0, Math.min(Number(c.citizen.maxEnergy) || 100, Math.floor(Number(msg.energy) || 0)));
+          if (msg.energyRegenAt) c.citizen.energyRegenAt = Number(msg.energyRegenAt);
+          updateCloudHud();
+          if (c.panel && (c.panel.kind === 'work' || c.panel.kind === 'inventory')) rerenderPanel();
+        }
+        break;
+      }
       case 'cloud-work': {
         // v4.1.0: 같은 층 참가자의 근무 상태(타이핑 모션 · 업무 중 배지) 동기화
         const p = msg.id ? c.participants.get(msg.id) : null;
@@ -7783,16 +7824,19 @@
           if (p) {
             p.accessories = Array.isArray(msg.accessories) ? msg.accessories.slice() : [];
             p.vehicle = msg.vehicle || null;
+            if (msg.weapon !== undefined) p.weapon = msg.weapon || null;
             renderCloudParticipantArt(p);
             if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
           }
           if (cloudIsMe(msg.id)) {
             c.accessories = Array.isArray(msg.accessories) ? msg.accessories.slice() : [];
             c.vehicle = msg.vehicle || null;
-            if (c.you) { c.you.accessories = c.accessories.slice(); c.you.vehicle = c.vehicle; }
+            if (msg.weapon !== undefined) c.weapon = msg.weapon || null;
+            if (c.you) { c.you.accessories = c.accessories.slice(); c.you.vehicle = c.vehicle; c.you.weapon = c.weapon; }
             if (c.citizen && c.citizen.equipped) {
               c.citizen.equipped.accessories = c.accessories.slice();
               c.citizen.equipped.vehicle = c.vehicle;
+              if (msg.weapon !== undefined) c.citizen.equipped.weapon = c.weapon;
             }
             updateCloudHud();
           }
@@ -7975,24 +8019,25 @@
   // =========================================================================
   const CLOUD_FLOORS_FALLBACK = [
     { floor: 1, name: '1층 · 구름 광장', payMult: 1.0, unlockAt: 0 },
-    { floor: 2, name: '2층 · 민트 가든', payMult: 1.6, unlockAt: 1000 },
-    { floor: 3, name: '3층 · 노을 타운', payMult: 2.4, unlockAt: 4000 },
-    { floor: 4, name: '4층 · 로즈 힐', payMult: 3.4, unlockAt: 12000 },
-    { floor: 5, name: '5층 · 별빛 스카이', payMult: 4.8, unlockAt: 30000 }
+    { floor: 2, name: '2층 · 민트 가든', payMult: 1.5, unlockAt: 100000 },
+    { floor: 3, name: '3층 · 노을 타운', payMult: 2.2, unlockAt: 400000 },
+    { floor: 4, name: '4층 · 로즈 힐', payMult: 3.0, unlockAt: 1500000 },
+    { floor: 5, name: '5층 · 별빛 스카이', payMult: 4.2, unlockAt: 5000000 }
   ];
-  const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집' };
+  const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집', weapon: '무기' };
   const CLOUD_PANEL_TITLES = {
     restaurant: '구름 식당', cafe: '구름 카페', mart: '구름 마트', accessory: '악세서리 상점',
     dealer: '자동차 전시장', housing: '주거 단지 · 내 집', work: '구름 일터 · 근무',
-    inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내', casino: '구름 도박장 · 돌림판'
+    inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내', casino: '구름 도박장 · 돌림판',
+    weapon: '무기 매장'
   };
 
   function cloudDefaultCitizen() {
     return {
       accountId: null, guest: true, coins: 0, totalEarned: 0, tier: 1, tierLabel: '1층 새내기', maxTier: 5,
       currentFloor: 1, energy: 100, maxEnergy: 100, owned: [],
-      equipped: { accessories: [], vehicle: null, home: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
-      nextTierAt: 15000, canTierUp: false, thresholds: [15000, 55000, 160000, 400000], unlockedFloors: [1], workSession: null
+      equipped: { accessories: [], vehicle: null, home: null, weapon: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
+      nextTierAt: 100000, canTierUp: false, thresholds: [100000, 400000, 1500000, 5000000], unlockedFloors: [1], workSession: null
     };
   }
   function cloudCitizen() { return state.cloud.citizen || cloudDefaultCitizen(); }
@@ -8022,9 +8067,10 @@
     if (cit.equipped) {
       c.vehicle = cit.equipped.vehicle || null;
       c.accessories = Array.isArray(cit.equipped.accessories) ? cit.equipped.accessories.slice() : [];
-      if (c.you) { c.you.vehicle = c.vehicle; c.you.accessories = c.accessories.slice(); c.you.tier = c.tier; }
+      c.weapon = cit.equipped.weapon || null;
+      if (c.you) { c.you.vehicle = c.vehicle; c.you.accessories = c.accessories.slice(); c.you.weapon = c.weapon; c.you.tier = c.tier; }
       const me = c.you ? c.participants.get(c.you.id) : null;
-      if (me) { me.vehicle = c.vehicle; me.accessories = c.accessories.slice(); me.tier = c.tier; renderCloudParticipantArt(me); }
+      if (me) { me.vehicle = c.vehicle; me.accessories = c.accessories.slice(); me.weapon = c.weapon; me.tier = c.tier; renderCloudParticipantArt(me); }
       if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
     }
     updateCloudHud();
@@ -8055,6 +8101,8 @@
         if (data.citizen.equipped) {
           c.vehicle = data.citizen.equipped.vehicle || null;
           c.accessories = Array.isArray(data.citizen.equipped.accessories) ? data.citizen.equipped.accessories.slice() : [];
+          c.weapon = data.citizen.equipped.weapon || null;
+          if (c.you) { c.you.vehicle = c.vehicle; c.you.accessories = c.accessories.slice(); c.you.weapon = c.weapon; }
         }
       }
     } catch (_) { /* keep */ }
@@ -8087,7 +8135,7 @@
     if (els.cloudSubtitle) {
       const fi = c.floorInfo || cloudFloorList().find((x) => Number(x.floor) === c.floor);
       const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
-      els.cloudSubtitle.textContent = `${nm} · 일하고, 결투장에서 겨루고, 돌림판으로 돈을 뺏어요`;
+      els.cloudSubtitle.textContent = `${nm} · 일하고, 무기로 싸우고, 돌림판으로 돈을 뺏어요`;
     }
     // v4.0.2: 현재 층의 미니맵·확장 지도 갱신 + 미니맵을 HUD 바로 아래에 배치
     ensureCloudMapsForFloor();
@@ -8407,13 +8455,13 @@
 
     if (panel.kind === 'elevator' || panel.kind === 'info') {
       if (panel.kind === 'info') {
-        add(mkEl('p', 'cloud-panel-desc', '구름 도시는 5개 층으로 이루어져 있어요. 1층에서 근무를 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요. 실제 10초가 게임 1시간이고, 1층 시급은 1,000원이에요.'));
+        add(mkEl('p', 'cloud-panel-desc', '구름 도시는 5개 층으로 이루어져 있어요. 1층에서 근무를 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요. 실제 10초가 게임 1시간이고, 1층 시급은 10,000원이에요.'));
         const list = add(mkEl('ul', 'cloud-info-list'));
-        list.appendChild(mkEl('li', '', '일터의 업무용 의자에 앉아 1·2·3시간 근무하면 기운을 쓰고 원을 벌어요. 운이 좋으면 대성공·잭팟·피버 보너스!'
-        ));
+        list.appendChild(mkEl('li', '', '일터의 업무용 의자에 앉아 1·2·3시간 근무하면 기운을 조금 쓰고 원을 벌어요. 근무 중이 아닐 땐 5초마다 기운이 +1 천천히 저절로 회복돼요! (최대 100)'));
         list.appendChild(mkEl('li', '', '구름 도박장의 돌림판 테이블에 2명 이상 앉아 서로 판돈을 걸면, 승자가 판돈 전체를 가져가요.'));
         list.appendChild(mkEl('li', '', '식당·카페 음식은 기운과 근무 보상 버프를, 마트의 네잎클로버는 운 보정을 줘요.'));
         list.appendChild(mkEl('li', '', '악세서리는 내 아바타에 즉시 장착되고, 자동차를 타면 440 속도로 도로를 달려요.'));
+        list.appendChild(mkEl('li', '', '2층 이상에서는 무기 매장에서 칼·총·폭탄·전투기를 사서 어디서나 자유롭게 싸울 수 있어요. 1층은 결투장 무대 안에서만 맨손 전투!'));
         list.appendChild(mkEl('li', '', '집을 사면 주거 단지의 내 집에서 쉬어 기운을 100까지 회복할 수 있어요.'));
       }
       const listEl = add(mkEl('div', 'cloud-floor-list'));
@@ -8523,7 +8571,23 @@
         row.appendChild(mkEl('span', '', `×${l.mult}${l.bonus ? ` + ${formatWon(l.bonus)} ×층` : ''}`));
         luckList.appendChild(row);
       }
-      add(mkEl('p', 'cloud-panel-hint', '근무 중에는 의자에 앉아 타이핑하는 모습과 머리 위 "업무 중" 배지가 보여요. 게임 1시간 = 실제 10초! 기운은 음식·음료로 회복!'));
+      add(mkEl('p', 'cloud-panel-hint', '근무 중에는 의자에 앉아 타이핑하는 모습과 머리 위 "업무 중" 배지가 보여요. 게임 1시간 = 실제 10초! 근무 중이 아니면 기운이 5초마다 +1 저절로 회복돼요.'));
+      return;
+    }
+
+    if (panel.kind === 'weapon') {
+      // v4.3.0: 2층 이상 전용 무기 매장 — 1층에서는 이용 불가 잠금 안내
+      const locked = (c.floor || 1) < CLOUD_WEAPON_SHOP_MIN_FLOOR;
+      if (locked) {
+        add(mkEl('div', 'cloud-panel-notice cloud-weapon-locked', '무기 매장은 2층 이상에서만 이용할 수 있어요. (1층에서는 구매·장착·사용 모두 무효)'));
+      } else {
+        add(mkEl('p', 'cloud-panel-desc', '칼·총·폭탄·전투기. 구매 후 장착하면 2층 이상 어디서나 자유롭게 싸울 수 있어요. 수류탄은 범위 폭발, 구름 전투기는 탑승해 빠르게 날며 미사일을 쏴요.'));
+      }
+      const weaponItems = ((cat && cat.items) || []).filter((i) => i.kind === 'weapon');
+      if (!weaponItems.length) { add(mkEl('p', 'cloud-panel-desc', '상품 목록을 불러오는 중이에요…')); return; }
+      const list = add(mkEl('div', 'cloud-item-list'));
+      for (const item of weaponItems) list.appendChild(buildShopRow(item, cit));
+      add(mkEl('p', 'cloud-panel-hint', '장착한 무기는 2층 이상에서만 보이고 사용할 수 있어요. 1층에서는 맨손 · 결투장 무대 안에서만 전투!'));
       return;
     }
 
@@ -8721,8 +8785,9 @@
     row.appendChild(buildItemInfo(item));
     const right = mkEl('div', 'cloud-item-actions');
     const owned = cloudOwnedQty(item.id);
-    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home';
-    const locked = item.minTier && cit.tier < item.minTier;
+    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon';
+    const weaponFloorLocked = item.kind === 'weapon' && (state.cloud.floor || 1) < CLOUD_WEAPON_SHOP_MIN_FLOOR;
+    const locked = (item.minTier && cit.tier < item.minTier) || weaponFloorLocked;
     if (unique && owned) {
       const badge = mkEl('span', 'cloud-owned-badge', '보유 중');
       right.appendChild(badge);
@@ -8747,13 +8812,22 @@
         b.dataset.home = item.id;
         b.addEventListener('click', () => doCloudEquip('home', on ? null : item.id));
         right.appendChild(b);
+      } else if (item.kind === 'weapon') {
+        const on = cit.equipped.weapon === item.id;
+        const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : (weaponFloorLocked ? '2층 이상에서만' : '장착'));
+        b.type = 'button';
+        b.dataset.weapon = item.id;
+        b.disabled = weaponFloorLocked && !on;
+        b.addEventListener('click', () => doCloudEquip('weapon', on ? null : item.id));
+        right.appendChild(b);
       }
     } else {
       const priceBtn = mkEl('button', 'btn small primary cloud-buy-btn', `${formatWon(item.price)} · 구매`);
       priceBtn.type = 'button';
       priceBtn.dataset.buy = item.id;
       priceBtn.disabled = locked || cit.coins < item.price;
-      if (locked) priceBtn.textContent = `${item.minTier}층 계급 필요`;
+      if (weaponFloorLocked) priceBtn.textContent = '2층 이상에서만';
+      else if (locked) priceBtn.textContent = `${item.minTier}층 계급 필요`;
       else if (cit.coins < item.price) priceBtn.textContent = `${formatWon(item.price)} (원 부족)`;
       priceBtn.addEventListener('click', () => doCloudBuy(item.id));
       right.appendChild(priceBtn);
@@ -8795,6 +8869,16 @@
       b.type = 'button';
       b.dataset.home = item.id;
       b.addEventListener('click', () => doCloudEquip('home', on ? null : item.id));
+      right.appendChild(b);
+    } else if (item.kind === 'weapon') {
+      const on = cit.equipped.weapon === item.id;
+      const floorLocked = (state.cloud.floor || 1) < CLOUD_WEAPON_SHOP_MIN_FLOOR;
+      const locked = floorLocked && !on;
+      const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : (locked ? '2층 이상에서만' : '장착'));
+      b.type = 'button';
+      b.dataset.weapon = item.id;
+      b.disabled = locked;
+      b.addEventListener('click', () => doCloudEquip('weapon', on ? null : item.id));
       right.appendChild(b);
     }
     row.appendChild(right);
@@ -9003,10 +9087,38 @@
   }
   let c_workFxTimer = null;
 
-  // ---- v4.2.0: 구름 결투장 클라이언트 (전투는 무대 안에서만 · 그 밖은 UI/서버 모두 차단) ----
+  // ---- v4.2.0: 구름 결투장 클라이언트 — v4.3.0: 1층은 무대 안 맨손 전투 · 2층 이상은 무기/맨손 자유 전투 ----
   function cloudFightKnockedOut() {
     const c = state.cloud;
     return c.koUntil > Date.now();
+  }
+  function cloudWeaponItem(id) {
+    if (!id) return null;
+    const cat = state.cloud.catalog;
+    const fromCat = cat && Array.isArray(cat.items) ? cat.items.find((i) => i.id === id && i.kind === 'weapon') : null;
+    return fromCat || CLOUD_WEAPON_FALLBACK[id] || null;
+  }
+  function cloudActiveWeapon() {
+    const c = state.cloud;
+    if ((c.floor || 1) < CLOUD_FIGHT.weaponMinFloor) return null; // 1층에서는 무기 무효
+    return cloudWeaponItem(c.weapon);
+  }
+  function cloudFightStats() {
+    const w = cloudActiveWeapon();
+    if (w) {
+      return {
+        id: w.id, name: w.name, kind: w.weapon || 'melee', damage: Number(w.damage) || CLOUD_FIGHT.damage,
+        range: Number(w.range) || CLOUD_FIGHT.range, cooldownMs: Number(w.cooldownMs) || CLOUD_FIGHT.cooldownMs,
+        aoeRadius: Number(w.aoeRadius) || 0, bare: false
+      };
+    }
+    return { id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT.damage, range: CLOUD_FIGHT.range, cooldownMs: CLOUD_FIGHT.cooldownMs, aoeRadius: 0, bare: true };
+  }
+  function cloudCanFightHere() {
+    const c = state.cloud;
+    if (!c.joined) return false;
+    if ((c.floor || 1) >= CLOUD_FIGHT.freeFromFloor) return true;
+    return cloudInArena(c.myPos.x, c.myPos.y);
   }
   function resetCloudFightState() {
     const c = state.cloud;
@@ -9023,15 +9135,20 @@
   }
   function cloudFightNearestTarget() {
     const c = state.cloud;
+    const stats = cloudFightStats();
+    const free = (c.floor || 1) >= CLOUD_FIGHT.freeFromFloor;
+    const now = Date.now();
     let best = null;
     for (const p of c.participants.values()) {
       if (cloudIsMe(p.id)) continue;
-      if (p.ko && (!p.koUntil || p.koUntil > Date.now())) continue;
+      if (p.ko && (!p.koUntil || p.koUntil > now)) continue;
       const px = p.dx != null ? p.dx : p.x;
       const py = p.dy != null ? p.dy : p.y;
-      if (!cloudInArena(px, py)) continue;
+      if (!free && !cloudInArena(px, py)) continue;
+      // 2층 이상: 일터 근무 중·도박장 착석 중인 상대는 제외
+      if (free && (p.sitting || (p.work && (Number(p.work.endsAt) || 0) > now))) continue;
       const d = Math.hypot(px - c.myPos.x, py - c.myPos.y);
-      if (d > CLOUD_FIGHT.range) continue;
+      if (d > stats.range) continue;
       if (!best || d < best.dist) best = { p, dist: d };
     }
     return best;
@@ -9039,19 +9156,22 @@
   function doCloudAttack() {
     const c = state.cloud;
     if (!c.open || !c.joined) return false;
-    if (!cloudInArena(c.myPos.x, c.myPos.y)) { showToast('구름 결투장 안에서만 공격할 수 있어요.'); return false; }
+    const free = (c.floor || 1) >= CLOUD_FIGHT.freeFromFloor;
+    if (!free && !cloudInArena(c.myPos.x, c.myPos.y)) { showToast('구름 결투장 안에서만 공격할 수 있어요. (2층 이상은 어디서나 전투 가능)'); return false; }
     if (cloudFightKnockedOut()) { showToast('쓰러진 상태예요. 3초 뒤 다시 일어나요.'); return false; }
+    if (c.work && workRemainingMs(c.work) > 0) { showToast('근무 중에는 공격할 수 없어요.'); return false; }
+    const stats = cloudFightStats();
     const now = Date.now();
-    if (now - c.lastAttackSent < CLOUD_FIGHT.cooldownMs) return false;
+    if (now - c.lastAttackSent < stats.cooldownMs) return false;
     if (c.sitting) standUpFromSeat();
     const t = cloudFightNearestTarget();
     if (!t) { showToast('사거리 안에 상대가 없어요. 가까이 다가가세요.'); return false; }
     if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return false;
     c.lastAttackSent = now;
-    c.attackCooldownUntil = now + CLOUD_FIGHT.cooldownMs;
+    c.attackCooldownUntil = now + stats.cooldownMs;
     const me = c.you ? c.participants.get(c.you.id) : null;
     if (me) me.attackAt = (window.performance && performance.now) ? performance.now() : Date.now();
-    try { c.ws.send(JSON.stringify({ type: 'cloud-attack', targetId: t.p.id })); } catch (_) { return false; }
+    try { c.ws.send(JSON.stringify({ type: 'cloud-attack', targetId: t.p.id, weaponId: stats.id || null })); } catch (_) { return false; }
     updateCloudFightHud(true);
     return true;
   }
@@ -9081,22 +9201,36 @@
   function updateCloudFightHud(force) {
     const c = state.cloud;
     const now = Date.now();
+    const free = (c.floor || 1) >= CLOUD_FIGHT.freeFromFloor;
     const inside = Boolean(c.joined && cloudInArena(c.myPos.x, c.myPos.y));
+    const canFight = Boolean(c.joined && (free || inside));
     if (inside !== c.inArena) c.inArena = inside;
-    // 무대 밖으로 나가면 체력·KO 를 100 으로 되돌립니다 (서버도 같은 규칙으로 되돌립니다)
-    if (!inside && c.joined && (c.hp !== CLOUD_FIGHT.hpMax || c.koUntil)) {
+    // 1층에서 무대 밖으로 나가면 체력·KO 를 100 으로 되돌립니다 (서버도 같은 규칙). 2층 이상은 어디서나 유지.
+    if (!free && !inside && c.joined && (c.hp !== CLOUD_FIGHT.hpMax || c.koUntil)) {
       c.hp = CLOUD_FIGHT.hpMax;
       c.koUntil = 0;
       const me = c.you ? c.participants.get(c.you.id) : null;
       if (me) { me.hp = CLOUD_FIGHT.hpMax; me.ko = false; }
     }
     const ko = c.koUntil > now;
-    const show = Boolean(c.joined && inside && !c.panel);
+    const stats = cloudFightStats();
+    const busy = Boolean(c.work && workRemainingMs(c.work) > 0);
+    const show = Boolean(canFight && !c.panel);
     const hud = els.cloudFightHud;
     if (hud) {
       if (hud.hidden === show) hud.hidden = !show;
       hud.classList.toggle('ko', ko);
       if (hud.dataset.inArena !== (inside ? '1' : '0')) hud.dataset.inArena = inside ? '1' : '0';
+      if (hud.dataset.freeFight !== (free ? '1' : '0')) hud.dataset.freeFight = free ? '1' : '0';
+      if (hud.dataset.weapon !== (stats.id || 'bare')) hud.dataset.weapon = stats.id || 'bare';
+    }
+    // v4.3.0: HUD 무기 정보 — 장착 무기(또는 맨손) 이름·공격력·사거리
+    const wName = document.getElementById('cloud-weapon-name');
+    const wStats = document.getElementById('cloud-weapon-stats');
+    if (wName && wName.textContent !== stats.name) wName.textContent = stats.name;
+    if (wStats) {
+      const txt = `공격력 ${stats.damage} · 사거리 ${stats.range}${stats.aoeRadius ? ` · 폭발 ${stats.aoeRadius}` : ''}${stats.id === 'cloud_jet' ? ' · 속도 620' : ''}`;
+      if (wStats.textContent !== txt) wStats.textContent = txt;
     }
     if (els.cloudHpText) {
       const hp = Math.max(0, Math.min(CLOUD_FIGHT.hpMax, Math.round(Number(c.hp) || 0)));
@@ -9109,9 +9243,9 @@
     }
     if (els.cloudAttackBtn) {
       const cool = Math.max(0, c.attackCooldownUntil - now);
-      const disabled = ko || cool > 0 || !inside;
+      const disabled = ko || cool > 0 || !canFight || busy;
       if (els.cloudAttackBtn.disabled !== disabled) els.cloudAttackBtn.disabled = disabled;
-      const label = ko ? '쓰러짐' : (cool > 0 ? `공격 (${(Math.ceil(cool / 100) / 10).toFixed(1)}s)` : '공격');
+      const label = ko ? '쓰러짐' : (busy ? '근무 중' : (cool > 0 ? `공격 (${(Math.ceil(cool / 100) / 10).toFixed(1)}s)` : '공격'));
       if (els.cloudAttackLabel && els.cloudAttackLabel.textContent !== label) els.cloudAttackLabel.textContent = label;
     }
     if (els.cloudRespawnBtn) {
@@ -9123,33 +9257,42 @@
     const nowPerf = (window.performance && performance.now) ? performance.now() : Date.now();
     const nowMs = Date.now();
     const attacker = c.participants.get(msg.attackerId);
-    const target = c.participants.get(msg.targetId);
     if (attacker) attacker.attackAt = nowPerf;
-    if (target) {
-      target.hitAt = nowPerf;
-      target.hp = Number(msg.hp) || 0;
-      if (msg.ko) { target.ko = true; target.koUntil = nowMs + (Number(msg.koMs) || CLOUD_FIGHT.koMs); }
-      cloudShowDamage(target, msg.damage);
-    }
-    if (cloudIsMe(msg.targetId)) {
-      c.hp = Number(msg.hp) || 0;
-      c.lastHitAt = nowMs;
-      c.lastHitBy = msg.attackerNickname || '';
-      c.lastDamage = Number(msg.damage) || 0;
-      c.myPos.x = Number(msg.x) || c.myPos.x;
-      c.myPos.y = Number(msg.y) || c.myPos.y;
-      c.lastSent.x = c.myPos.x;
-      c.lastSent.y = c.myPos.y;
-      c.myTarget = null;
-      if (msg.ko) {
-        c.koUntil = nowMs + (Number(msg.koMs) || CLOUD_FIGHT.koMs);
-        if (c.sitting) standUpFromSeat();
+    const hits = Array.isArray(msg.hits) && msg.hits.length
+      ? msg.hits
+      : [{ id: msg.targetId, nickname: msg.targetNickname, damage: msg.damage, hp: msg.hp, hpBefore: msg.hpBefore, ko: msg.ko, koMs: msg.koMs, x: msg.x, y: msg.y }];
+    const fallbackDmg = Number(msg.damage) || CLOUD_FIGHT.damage;
+    for (const h of hits) {
+      const target = c.participants.get(h.id);
+      const hitDmg = Number(h.damage != null ? h.damage : fallbackDmg) || 0;
+      if (target) {
+        target.hitAt = nowPerf;
+        target.hp = Number(h.hp) || 0;
+        if (h.ko) { target.ko = true; target.koUntil = nowMs + (Number(h.koMs) || CLOUD_FIGHT.koMs); }
+        cloudShowDamage(target, hitDmg);
+        updateCloudParticipantDom(target);
+      }
+      if (cloudIsMe(h.id)) {
+        c.hp = Number(h.hp) || 0;
+        c.lastHitAt = nowMs;
+        c.lastHitBy = msg.attackerNickname || '';
+        c.lastDamage = hitDmg;
+        c.myPos.x = Number(h.x) || c.myPos.x;
+        c.myPos.y = Number(h.y) || c.myPos.y;
+        c.lastSent.x = c.myPos.x;
+        c.lastSent.y = c.myPos.y;
+        c.myTarget = null;
+        if (h.ko) {
+          c.koUntil = nowMs + (Number(h.koMs) || CLOUD_FIGHT.koMs);
+          if (c.sitting) standUpFromSeat();
+        }
       }
     }
-    if (cloudIsMe(msg.attackerId)) c.attackCooldownUntil = Math.max(c.attackCooldownUntil, nowMs + CLOUD_FIGHT.cooldownMs);
+    if (cloudIsMe(msg.attackerId)) c.attackCooldownUntil = Math.max(c.attackCooldownUntil, nowMs + (Number(msg.cooldownMs) || cloudFightStats().cooldownMs));
+    // v4.3.0: 무기 공격 이펙트 재생 (총알 궤적 · 폭발 · 미사일 · 근접 섬광)
+    if (c.three && typeof c.three.playAttackFx === 'function') { try { c.three.playAttackFx(msg); } catch (_) {} }
     updateCloudFightHud(true);
     if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
-    if (target) updateCloudParticipantDom(target);
   }
   function handleCloudKoEvent(msg) {
     const c = state.cloud;
@@ -9269,7 +9412,7 @@
       const n = Math.floor(Number(String(c.casinoBetInput).replace(/[^0-9]/g, '')));
       if (Number.isFinite(n) && n > 0) return n;
     }
-    return Number(c.casinoBet) || 100;
+    return Number(c.casinoBet) || 1000;
   }
   function updateCasinoBetButton(btn) {
     if (!btn) return;
@@ -9354,6 +9497,8 @@
       else showToast('자동차에서 내렸어요.');
     } else if (type === 'home') {
       showToast(itemId ? `${item ? item.name : '집'}을(를) 내 집으로 정했어요.` : '내 집을 해제했어요.');
+    } else if (type === 'weapon') {
+      showToast(itemId ? `${item ? item.name : '무기'}을(를) 장착했어요! 2층 이상에서 어디서나 싸울 수 있어요.` : '무기를 해제했어요. (맨손)');
     }
     rerenderPanel();
   }
@@ -10074,17 +10219,28 @@
         };
       })(),
       spinAnims: { wheelRot: c.casinoWheelRot, roulette3d: c.rouletteAngle3d, spinning: Boolean(c.roulette3dSpin) },
-      // v4.2.0: 구름 결투장 전투 상태 (체력·KO·쿨타임·HUD·무대 경계·대상·데미지 표시)
+      // v4.3.0: 장착 무기 · 아바타 꾸미기 모달 상태 (검증용)
+      weapon: c.weapon || null,
+      avatarModalOpen: Boolean(els.cloudAvatarModal && !els.cloudAvatarModal.hidden),
+      energy: { energy: c.citizen ? c.citizen.energy : null, regenMs: CLOUD_ENERGY_REGEN_MS, regenAt: c.citizen ? c.citizen.energyRegenAt || null : null },
+      // v4.2.0: 구름 결투장 전투 상태 (체력·KO·쿨타임·HUD·무대 경계·대상·데미지 표시) — v4.3.0: 무기·2층 이상 자유 전투
       fight: (() => {
         const now = Date.now();
         const inside = cloudInArena(c.myPos.x, c.myPos.y);
+        const free = (c.floor || 1) >= CLOUD_FIGHT.freeFromFloor;
         const hud = els.cloudFightHud;
         const btn = els.cloudAttackBtn;
         const hp = Math.max(0, Math.min(CLOUD_FIGHT.hpMax, Math.round(Number(c.hp) || 0)));
         const target = cloudFightNearestTarget();
+        const stats = cloudFightStats();
+        const wName = document.getElementById('cloud-weapon-name');
+        const wStats = document.getElementById('cloud-weapon-stats');
         return {
           hp, hpMax: CLOUD_FIGHT.hpMax, ko: c.koUntil > now, koRemainingMs: Math.max(0, c.koUntil - now),
-          inArena: inside, zone: { ...CLOUD_ARENA_ZONE }, rule: { ...CLOUD_FIGHT },
+          inArena: inside, freeFight: free, canFight: cloudCanFightHere(), zone: { ...CLOUD_ARENA_ZONE }, rule: { ...CLOUD_FIGHT },
+          stats: { id: stats.id, name: stats.name, kind: stats.kind, damage: stats.damage, range: stats.range, cooldownMs: stats.cooldownMs, aoeRadius: stats.aoeRadius },
+          weaponEquipped: c.weapon || null,
+          hudWeapon: { name: wName ? wName.textContent : '', stats: wStats ? wStats.textContent : '' },
           hudHidden: hud ? Boolean(hud.hidden) : null,
           hudVisible: Boolean(hud && !hud.hidden && hud.getBoundingClientRect().width > 0),
           hpText: els.cloudHpText ? els.cloudHpText.textContent : '',
@@ -10100,7 +10256,7 @@
           peers: [...c.participants.values()].filter((p) => !cloudIsMe(p.id)).map((p) => ({
             id: p.id, nickname: p.nickname, hp: p.hp,
             ko: Boolean(p.ko && (!p.koUntil || p.koUntil > now)),
-            x: Math.round(p.dx), y: Math.round(p.dy), inArena: cloudInArena(p.dx, p.dy)
+            x: Math.round(p.dx), y: Math.round(p.dy), inArena: cloudInArena(p.dx, p.dy), weapon: p.weapon || null
           })),
           damageEls: [...document.querySelectorAll('.cloud-avatar-dmg')].filter((e) => !e.hidden).map((e) => e.textContent),
           hpBars: [...document.querySelectorAll('.cloud-avatar')].map((el) => {

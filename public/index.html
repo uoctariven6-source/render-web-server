@@ -461,7 +461,7 @@
           <div class="cloud-hud-stats">
             <span class="cloud-stat cloud-coins-pill" title="보유 금액"><span class="cloud-stat-label">보유</span><strong id="cloud-coins">0원</strong></span>
             <span class="cloud-stat cloud-tier-pill" title="내 계급"><strong id="cloud-tier">1층 새내기</strong></span>
-            <span class="cloud-stat cloud-energy-pill" title="일할 때 쓰는 기운"><span class="cloud-stat-label">기운</span><span class="cloud-energy-bar"><i id="cloud-energy-fill"></i></span><span id="cloud-energy">100</span></span>
+            <span class="cloud-stat cloud-energy-pill" title="일할 때 쓰는 기운 (근무 중이 아니면 5초마다 +1 자동 회복)"><span class="cloud-stat-label">기운</span><span class="cloud-energy-bar"><i id="cloud-energy-fill"></i></span><span id="cloud-energy">100</span></span>
             <span class="cloud-stat cloud-clock-pill" title="게임 시각 (실제 10초 = 게임 1시간)"><span class="cloud-stat-label">시각</span><strong id="cloud-clock">게임 00:00</strong></span>
           </div>
           <div class="cloud-hud-actions">
@@ -518,8 +518,12 @@
           <div id="cloud-panel-body" class="cloud-panel-body"></div>
         </aside>
         <div id="cloud-work-fx" class="cloud-work-fx" hidden aria-live="polite"></div>
-        <!-- v4.2.0: 구름 결투장 전투 HUD — 무대 안에서만 표시 (체력 바 · 공격 F · KO 다시 일어나기) -->
-        <div id="cloud-fight-hud" class="cloud-fight-hud" hidden aria-label="구름 결투장 전투">
+        <!-- v4.3.0: 전투 HUD — 1층은 결투장 무대 안에서만 · 2층 이상은 어디서나 자유 전투 (장착 무기 또는 맨손 · 체력 바 · 공격 F · KO 다시 일어나기) -->
+        <div id="cloud-fight-hud" class="cloud-fight-hud" hidden aria-label="구름 결투장 · 자유 전투">
+          <div class="cloud-fight-weapon">
+            <strong id="cloud-weapon-name">맨손</strong>
+            <span id="cloud-weapon-stats">공격력 15 · 사거리 140</span>
+          </div>
           <div class="cloud-fight-hp">
             <span class="cloud-fight-label">체력</span>
             <span class="cloud-fight-bar"><i id="cloud-hp-fill"></i></span>
@@ -548,7 +552,7 @@
             <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 결투장에서 공격(F) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 2층 이상 무기 전투(F) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
       </div>
     </main>
   </div>

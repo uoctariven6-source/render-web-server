@@ -6,6 +6,12 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v4.0.2 — 미니맵 · 확장 도시 지도 · 장소명 가독성 강화**
+  - **실시간 미니맵**: 구름 도시 HUD(좌상단 통계 바 바로 아래)에 현재 층의 도로·중앙 광장/엘리베이터·16개 장소 블록을 층 테마 색으로 그리는 미니맵(`#cloud-minimap`)을 추가했습니다. 내 위치는 빨간 점 + 맥동 링, 같은 층 다른 접속자는 초록 점으로 표시되고, 16개 장소의 짧은 이름(일터는 층별 직업명: `구름 오피스`→`테크 랩` 등)이 표시됩니다. 데스크톱 200px · 모바일 390×844에서 110px 컴팩트 크기로 HUD·층 바·입력창과 겹치지 않게 자동 배치됩니다.
+  - **현재 위치(가장 가까운 장소)**: 미니맵 아래 푸터에 직접 그린 SVG 핀 아이콘 + 현재 구역/가장 가까운 장소명(예: `중앙 광장`, `구름 식당`)을 실시간으로 보여 주고, 확장 지도 목록에도 `지금 여기` 배지를 표시합니다.
+  - **확장 도시 지도 (`도시 지도`)**: 미니맵을 탭하면 16개 장소 + 중앙 광장·엘리베이터의 전체 이름·위치·간단한 설명(식사·장보기·일터·휴식 등)과 내 위치가 한눈에 보이는 오버레이가 열립니다. 지도 블록이나 오른쪽/아래 목록에서 장소를 탭하면 그 장소 앞/안으로 자동으로 걸어가고(목적지 마커 표시, 도착 시 토스트), 이동키를 누르면 취소됩니다.
+  - **3D 장소명 가독성 대폭 강화**: `makeLabelSprite`를 2x DPI 캔버스 · 굵은 폰트(900) · 불투명 배경/두꺼운 테두리/그림자로 다시 그리고, 16개 전 장소 + 중앙 광장·엘리베이터에 `scaleH 64~76`의 큰 공중 장소명 표지판(지붕 위 `roofY + 88` 등, `depthTest: false`)을 달았습니다. 2D 폴백 지도(`#cloud-places`)의 장소명 라벨도 폰트·테두리·대비를 키웠습니다.
+  - `APP_VERSION` · `package.json` · `sw.js` (`SW_VERSION`) · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 `4.0.2`로 올렸습니다.
 - **v4.0.1 — 3D 로딩·모바일 WebGL 안정화 (2D 강제 폴백·장소 사라짐 수정)**
   - **모듈 로딩 타임아웃 제거**: `<head>`에 `three.module.min.js`·`cloud-kit.js`·`cloud-avatar.js`·`cloud-city.js`·`cloud-3d.js` `<link rel="modulepreload">` 병렬 프리로드, `cloudGet3DModule()` 타임아웃 2.2초 → **15초** (`CLOUD3D_LOAD_TIMEOUT_MS`), `script[src^="/cloud-3d.js"]` `error` 이벤트 시에만 즉시 실패 처리.
   - **늦은 도착 자동 3D 승격**: 타임아웃 뒤에도 `sudabang:cloud3d-ready`가 도착하고 구름 공간이 열린 2D 상태(`!mode3d`)면 즉시 `ensureCloud3D()`로 3D 승격(`cloudPromoteTo3D`).
@@ -149,7 +155,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.0.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.0.2", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -328,6 +334,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 4.0.2 — 미니맵·확장 도시 지도·장소명 가독성 강화: 실시간 미니맵(현재 층 도로·광장/엘리베이터·16개 장소 블록·층 테마 색·내 위치 맥동 점·같은 층 접속자 점·짧은 장소명, 데스크톱 200px/모바일 110px), 미니맵 푸터의 SVG 핀 + 현재 위치(가장 가까운 장소)와 확장 지도 `지금 여기` 표시, 미니맵 탭 → 확장 `도시 지도`(16개 장소 + 광장·엘리베이터 전체 이름·설명·목록, 탭 시 자동 이동 + 목적지 마커·도착 토스트), `makeLabelSprite` 2x DPI·굵은 폰트·고대비 테두리, 16개 장소 + 광장·엘리베이터 공중 장소명(scaleH 64~76, roofY+88, depthTest off), 2D 폴백 장소명 라벨 확대, `cloud-3d.js` `VERSION` 4.0.2
 - 4.0.1 — 3D 로딩·모바일 WebGL 안정화: modulepreload 병렬 프리로드, 모듈 타임아웃 2.2s→15s + script error 즉시 실패, 늦은 `sudabang:cloud3d-ready` 자동 3D 승격, WebGL2 속성 재시도·모바일 안전 프로파일(antialias off·pixelRatio≤1.5·그림자 512)·프로브 loseContext 제거, 2D 폴백 장소 지도(16개 장소+광장+엘리베이터)·'3D로 다시 시도' 버튼
 - 4.0.0 — 5층 구름 도시: 월드 6000×3800·대로/사거리/횡단보도/가로등/가로수·16블록, 5층 계급(1,000/4,000/12,000/30,000 승급, `1 ≤ 층 ≤ tier` 출입 검증, 층별 테마·보상 배율, 층 분리 WS 브로드캐스트), 걷기 190·차량 440, 휴머노이드 3D 아바타(걷기 스윙·앉기 무릎 굽힘·운전 자세·상점 악세서리 장착), 놓은 천장 오픈형 홀 8개(식당·카페·마트·악세서리 상점·일터 2·전시장·도서관)와 광장·엘리베이터 타워·공원·운동장·도서관·정원·농장·주차장·주거 단지 5채·타워·호텔, 좌석 144석 실제 앉기(`cloud-pose`), 일터 운(Luck) 6단계·기운·쿨다운·버프, 상점 구매·가방·사용·차량 탑승/하차·내 집 휴식·승급, `cloud_citizens` 테이블과 `/api/cloud/(catalog|citizen|work|buy|equip|use-item|tier-up|floor)` API, 모듈 분리(cloud-kit·cloud-avatar·cloud-city·cloud-3d)와 InstancedMesh 배칭
 - 3.9.0 — 구름 마을 확장 & 실사용 장소 구현: 월드 1600×1000 → 3200×2000(서버·클라이언트·2D 폴백 CSS 일관), 3D 아바타 0.58배 축소(112→65), 이동 속도 600·청취 반경 780·카메라 900/1020·줌 380~1950·안개/하늘/별/구름바다/열기구 확장, 중앙 구름 광장 리모델링(분수대·소원 나무·벤치 6·7방향 이정표·환영 간판), 오픈형 **구름 카페**(데크·펄고라·바 카운터·에스프레소·디저트 진열대·2인/4인 테이블·파라솔)·**구름 운동장**(트랙·잔디 필드·축구 골대 2·축구공·농구 코트/농구대·관중석·조명탑)·**구름 공원**(굽이진 산책로·연못·나무 다리·정자·꽃밭·나무 14)·**구름 식당**(오픈 홀·오픈 주방 카운터/조리대·긴 식탁·4인/2인 테이블·식기·펜던트)·풍차/우체국/별빛 집 섬 확장 리모델링, 넓은 구름 다리 7개, 내부 바닥 높이 리프트(데크 3.2·운동장 3.0·코트 4.4·정자 2.4·식당 3.0), InstancedMesh 재질 병합 배칭·재질별 풀, 그림자·키 라이트 플레이어 추적, 적응형 해상도+그림자 해상도 저하, 셰이더 사전 컴파일, 컨텍스트 손실 자동 복구(restoreContext→대기→재구성 5회→2D 폴백), 미리보기 원래 크기 유지, 스폰 존 8곳 갱신(구조물 회피)

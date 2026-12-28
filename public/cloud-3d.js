@@ -1,5 +1,7 @@
-// 수다방 v4.0.1 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.0.2 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
+// - v4.0.2: 장소명 가독성 강화 — 16개 장소 + 중앙 광장·엘리베이터 공중 장소명 표지판
+//   (2x DPI 캔버스 · 굵은 폰트 · 높은 대비 · scaleH 64~76 · depthTest off · 지붕 위 높이) + 미니맵/확장 지도
 // - v4.0.1: 모바일 WebGL2 안정화 — 안전한 컨텍스트 속성 재시도, 모바일 안전 프로파일
 //   (antialias:false · pixelRatio<=1.5 · 그림자 512), 지원 확인 시 강제 loseContext 제거
 // - 6000×3800 월드 좌표(서버와 동일) → Three.js XZ 평면 (X = wx - 3000, Z = wy - 1900, Y = 위)
@@ -13,7 +15,7 @@ import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSpr
 import { buildAvatar, buildVehicle, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
 import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H } from '/cloud-city.js';
 
-const VERSION = '4.0.1';
+const VERSION = '4.0.2';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -516,6 +518,16 @@ function createWorld(container) {
     cam.ttz = wy - WORLD_H / 2;
   }
 
+  // v4.0.2: 카메라 보간을 기다리지 않고 목표 시점으로 즉시 스냅 (검증·스크린샷 보조)
+  function snapCamera() {
+    cam.theta = cam.tTheta;
+    cam.phi = cam.tPhi;
+    cam.radius = cam.tRadius;
+    cam.tx = cam.ttx;
+    cam.ty = 52;
+    cam.tz = cam.ttz;
+  }
+
   // ---- picking (ground / seat / interactive) -----------------------------------
   function pick(clientX, clientY) {
     const rect = container.getBoundingClientRect();
@@ -741,6 +753,27 @@ function createWorld(container) {
     const fogK = Math.max(1, cam.radius / 1050);
     scene.fog.near = baseFogNear * fogK;
     scene.fog.far = baseFogFar * fogK;
+    // v4.0.2: 공중 장소명 스프라이트 — 멀리서는 scaleH(64~76) 그대로 크게, 가까이서는 화면을 덮지 않도록
+    // 화면 픽셀 크기 상한(모바일 32×140px · 데스크톱 42×210px)으로 세계 크기를 줄입니다.
+    if (village && village.labels && village.labels.length && height > 0) {
+      const halfH = height * 0.5;
+      const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+      const maxHpx = mobile ? 32 : 42;
+      const maxWpx = mobile ? 140 : 210;
+      for (const l of village.labels) {
+        const sp = l.sprite;
+        if (!sp || !sp.userData || !sp.userData.label) continue;
+        const aspect = sp.userData.label.w / sp.userData.label.h;
+        const dx = camera.position.x - (l.x - WORLD_W / 2);
+        const dy = camera.position.y - l.y;
+        const dz = camera.position.z - (l.z - WORLD_H / 2);
+        const dist = Math.max(40, Math.hypot(dx, dy, dz));
+        const pxPerUnit = halfH / (tanHalf * dist);
+        const capH = Math.min(l.scaleH, maxHpx / pxPerUnit, maxWpx / (pxPerUnit * aspect));
+        const hWorld = Math.max(2, capH);
+        if (Math.abs(sp.scale.y - hWorld) > 0.05) sp.scale.set(hWorld * aspect, hWorld, 1);
+      }
+    }
     for (const m of layerMetas) m.group.visible = m.above ? cam.radius < 980 : true;
     skyDome.position.copy(camera.position);
     starPoints.position.copy(camera.position);
@@ -823,9 +856,40 @@ function createWorld(container) {
         mobileProfile: mobile,
         antialias,
         maxDpr,
-        shadowMapSize: rig.key.shadow.mapSize.x
+        shadowMapSize: rig.key.shadow.mapSize.x,
+        // v4.0.2: 공중 장소명 스프라이트 (16개 장소 + 광장·엘리베이터) — 크기·해상도·가시성 검증용
+        labels: labelsDebug(),
+        airSigns: village.labels ? village.labels.length : 0
       }
     };
+  }
+
+  function labelsDebug() {
+    const list = (village && village.labels) || [];
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    return list.map((l) => {
+      const sp = l.sprite;
+      const map = sp && sp.material ? sp.material.map : null;
+      const img = map && map.image ? map.image : null;
+      const proj = project(l.x, l.z, l.y);
+      const dx = camera.position.x - (l.x - WORLD_W / 2);
+      const dy = camera.position.y - l.y;
+      const dz = camera.position.z - (l.z - WORLD_H / 2);
+      const dist = Math.max(1, Math.hypot(dx, dy, dz));
+      const pxPerUnit = height > 0 ? height / (2 * tanHalf * dist) : 0;
+      return {
+        id: l.id, blockId: l.blockId, text: l.text, scaleH: l.scaleH,
+        worldW: sp ? Math.round(sp.scale.x * 10) / 10 : 0, worldH: sp ? Math.round(sp.scale.y * 10) / 10 : 0,
+        screenW: sp ? Math.round(sp.scale.x * pxPerUnit) : 0, screenH: sp ? Math.round(sp.scale.y * pxPerUnit) : 0,
+        x: l.x, y: l.y, z: l.z,
+        texW: img ? img.width : 0, texH: img ? img.height : 0,
+        depthTest: sp ? Boolean(sp.material.depthTest) : null,
+        visible: sp ? Boolean(sp.visible && sp.material && sp.material.visible && sp.parent) : false,
+        onScreen: Boolean(proj.visible && proj.x >= 0 && proj.x <= width && proj.y >= 0 && proj.y <= height),
+        screen: { x: Math.round(proj.x), y: Math.round(proj.y) },
+        dist: Math.round(dist)
+      };
+    });
   }
 
   function dispose() {
@@ -838,7 +902,7 @@ function createWorld(container) {
 
   return {
     resize, setFocus, syncParticipants, updateAvatar, removeAvatar, clearAvatars,
-    orbitBy, zoomBy, recenter, pick, project, frame, debug, dispose,
+    orbitBy, zoomBy, recenter, pick, project, frame, debug, dispose, snapCamera,
     setFloor,
     getFloor: () => floor,
     floorAt: (wx, wy) => (village && village.floorAt ? village.floorAt(wx, wy) : 0),

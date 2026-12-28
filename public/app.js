@@ -333,7 +333,16 @@
     cloudPanelTitle: $('cloud-panel-title'),
     cloudPanelBody: $('cloud-panel-body'),
     cloudPanelClose: $('cloud-panel-close'),
-    cloudWorkFx: $('cloud-work-fx')
+    cloudWorkFx: $('cloud-work-fx'),
+    // v4.0.2: 실시간 미니맵 · 확장 도시 지도
+    cloudMinimap: $('cloud-minimap'),
+    cloudMinimapMap: $('cloud-minimap-map'),
+    cloudMinimapZone: $('cloud-minimap-zone'),
+    cloudFullmap: $('cloud-fullmap'),
+    cloudFullmapClose: $('cloud-fullmap-close'),
+    cloudFullmapSub: $('cloud-fullmap-sub'),
+    cloudFullmapMap: $('cloud-fullmap-map'),
+    cloudFullmapList: $('cloud-fullmap-list')
   };
 
   // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
@@ -530,7 +539,9 @@
       panel: null, panelBusy: false, panelFocus: null,
       prompt: null, promptKey: '', lastPromptCheck: 0,
       lastWork: null, workFxTimer: null,
-      floorSwitching: false
+      floorSwitching: false,
+      // v4.0.2: 미니맵 · 확장 도시 지도 · 현재 위치(장소명)
+      mapBuilt: false, mapFloor: 0, zoneId: '', zoneName: '', lastMapUpdate: 0
     }
   };
 
@@ -540,11 +551,11 @@
   // 같은 좌표·이름·층 테마로 그리는 2D 구름 도시 지도 데이터.
   const CLOUD_FLOOR_THEMES = [
     null,
-    { id: 'day', name: '1층 · 구름 광장', ground: '#ded8f5', block: '#efeaff', lawn: '#9fe0b2', road: '#8b91b8', lane: '#fff7d6', accent: '#3b5bdb', ink: '#2f3a66', labelBg: 'rgba(255,255,255,0.86)', tower: '#dfe6ff' },
-    { id: 'mint', name: '2층 · 민트 가든', ground: '#d3f2e6', block: '#e2f8ee', lawn: '#86ddb3', road: '#7fa8a0', lane: '#fffbe6', accent: '#17997a', ink: '#1d4a3e', labelBg: 'rgba(255,255,255,0.86)', tower: '#d7f4ea' },
-    { id: 'sunset', name: '3층 · 노을 타운', ground: '#f5dfc8', block: '#fbe7d4', lawn: '#e8c97a', road: '#a88f86', lane: '#fff2cf', accent: '#e06b2d', ink: '#5a3320', labelBg: 'rgba(255,250,242,0.88)', tower: '#ffe4c9' },
-    { id: 'rose', name: '4층 · 로즈 힐', ground: '#f4d9e8', block: '#fae3ef', lawn: '#f0bfd4', road: '#9c8598', lane: '#fff0f6', accent: '#c53f7a', ink: '#5a2742', labelBg: 'rgba(255,247,251,0.88)', tower: '#ffe0ec' },
-    { id: 'starlight', name: '5층 · 별빛 스카이', ground: '#2c3260', block: '#333a72', lawn: '#3f7f8f', road: '#4a518c', lane: '#ffe9a8', accent: '#c9a227', ink: '#f2f4ff', labelBg: 'rgba(22,28,64,0.86)', tower: '#3a4180' }
+    { id: 'day', name: '1층 · 구름 광장', ground: '#ded8f5', block: '#efeaff', lawn: '#9fe0b2', road: '#8b91b8', lane: '#fff7d6', accent: '#3b5bdb', ink: '#1a244f', labelBg: 'rgba(255,255,255,0.94)', tower: '#dfe6ff' },
+    { id: 'mint', name: '2층 · 민트 가든', ground: '#d3f2e6', block: '#e2f8ee', lawn: '#86ddb3', road: '#7fa8a0', lane: '#fffbe6', accent: '#17997a', ink: '#14423a', labelBg: 'rgba(255,255,255,0.94)', tower: '#d7f4ea' },
+    { id: 'sunset', name: '3층 · 노을 타운', ground: '#f5dfc8', block: '#fbe7d4', lawn: '#e8c97a', road: '#a88f86', lane: '#fff2cf', accent: '#e06b2d', ink: '#4d2a18', labelBg: 'rgba(255,252,246,0.95)', tower: '#ffe4c9' },
+    { id: 'rose', name: '4층 · 로즈 힐', ground: '#f4d9e8', block: '#fae3ef', lawn: '#f0bfd4', road: '#9c8598', lane: '#fff0f6', accent: '#c53f7a', ink: '#4f2038', labelBg: 'rgba(255,249,252,0.95)', tower: '#ffe0ec' },
+    { id: 'starlight', name: '5층 · 별빛 스카이', ground: '#2c3260', block: '#333a72', lawn: '#3f7f8f', road: '#4a518c', lane: '#ffe9a8', accent: '#c9a227', ink: '#f4f6ff', labelBg: 'rgba(20,26,62,0.95)', tower: '#3a4180' }
   ];
   const CLOUD_CITY_BLOCKS = [
     { id: 'restaurant', name: '구름 식당', wx: 735, wy: 440, w: 1160, d: 640, kind: 'restaurant' },
@@ -576,6 +587,55 @@
     horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
     vertical: [{ x: 1500, w: 180 }, { x: 3000, w: 240 }, { x: 4500, w: 180 }]
   };
+  // v4.0.2: 미니맵용 짧은 일터 이름 (층별 cloud-city.js FLOOR_JOBS 와 같은 직업)
+  const CLOUD_MINIMAP_JOBS = [
+    null,
+    ['오피스', '물류'],
+    ['금융', '부티크'],
+    ['테크 랩', '디자인'],
+    ['갤러리', '법무'],
+    ['의회', '벤처']
+  ];
+  // v4.0.2: 장소 설명 (확장 도시 지도 · 목록)
+  const CLOUD_PLACE_META = {
+    restaurant: { short: '식당', tag: '식사', desc: '식사 · 기운 회복 · 일터 버프' },
+    mart: { short: '마트', tag: '장보기', desc: '장보기 · 간식·생활용품·행운의 클로버' },
+    accessory: { short: '악세', tag: '쇼핑', desc: '악세서리 쇼핑 · 사면 바로 장착' },
+    cafe: { short: '카페', tag: '카페', desc: '카페 · 음료와 디저트' },
+    workA: { short: '', tag: '일터', desc: '일하기 · 운(Luck)으로 코인 벌기' },
+    workB: { short: '', tag: '일터', desc: '일하기 · 운(Luck)으로 코인 벌기' },
+    park: { short: '공원', tag: '휴식', desc: '공원 · 연못·정자·벤치 산책' },
+    dealer: { short: '전시장', tag: '차량', desc: '자동차 구매 · 탑승/하차' },
+    sports: { short: '운동장', tag: '운동', desc: '운동장 · 축구·농구·관중석' },
+    housing: { short: '주거', tag: '내 집', desc: '주거 단지 · 집 구매·휴식' },
+    library: { short: '도서관', tag: '독서', desc: '도서관 · 독서와 휴식' },
+    towers: { short: '타워', tag: '전망', desc: '구름 타워 · 스카이라인 구경' },
+    garden: { short: '정원', tag: '산책', desc: '정원 · 산책로·벤치 휴식' },
+    farm: { short: '농장', tag: '풍경', desc: '농장 · 풍차·텃밭 구경' },
+    parking: { short: '주차장', tag: '구경', desc: '주차장 · 자동차 구경' },
+    hotel: { short: '호텔', tag: '휴식', desc: '호텔 · 휴식과 구경' },
+    plaza: { short: '광장', tag: '분수대', desc: '중앙 광장 · 분수대·안내판' },
+    elevator: { short: '엘리', tag: '층 이동', desc: '층 이동 · 1F~5F 엘리베이터' }
+  };
+  // v4.0.2: 확장 지도에서 장소를 누를 때 자동으로 걸어갈 좌표 (시설 앞/안)
+  function cloudPlaceTarget(id) {
+    if (id === 'plaza') return { x: 3000, y: 2260 };
+    if (id === 'elevator') return { x: 3100, y: 1966 };
+    const b = CLOUD_CITY_BLOCKS.find((x) => x.id === id);
+    if (!b) return null;
+    switch (b.kind) {
+      case 'restaurant': return { x: b.wx + 140, y: b.wy - b.d / 2 + 128 };
+      case 'cafe': return { x: b.wx - b.w / 2 + 170, y: b.wy + 70 };
+      case 'mart': return { x: b.wx - 260, y: b.wy + b.d / 2 - 52 };
+      case 'accessory': return { x: b.wx + 300, y: b.wy + b.d / 2 - 42 };
+      case 'dealer': return { x: b.wx, y: b.wy + b.d / 2 - 42 };
+      case 'work': return { x: b.wx, y: b.wy + b.d / 2 - 44 };
+      case 'housing': return { x: b.wx, y: b.wy - 50 };
+      case 'hotel': return { x: b.wx, y: Math.min(3715, b.wy + 385) };
+      case 'towers': return { x: b.wx, y: b.wy + 300 };
+      default: return { x: b.wx, y: b.wy };
+    }
+  }
   const CLOUD_PLACE_FILL = {
     restaurant: '#fff0dc', cafe: '#f6e3cf', mart: '#e4f0ff', accessory: '#ffe6f2', work: '#e8ecff',
     dealer: '#e6edf7', library: '#fff6d9', towers: '#eae6ff', hotel: '#ffe9e2', parking: '#d7dcec',
@@ -5750,6 +5810,412 @@
     layer.appendChild(plaza);
   }
 
+  // ---- v4.0.2: 실시간 미니맵 · 확장 도시 지도 · 현재 위치(가장 가까운 장소) ----
+  const cloudMapPeerDots = { mini: new Map(), full: new Map() };
+
+  function cloudFloorTheme(f) {
+    const n = Math.max(1, Math.min(5, Number(f) || 1));
+    return CLOUD_FLOOR_THEMES[n] || CLOUD_FLOOR_THEMES[1];
+  }
+
+  function cloudPlaceName(b, floor) {
+    if (!b) return '';
+    const f = Math.max(1, Math.min(5, Number(floor) || state.cloud.floor || 1));
+    if (b.kind === 'work') {
+      const jobs = CLOUD_FLOOR_JOBS[f] || CLOUD_FLOOR_JOBS[1];
+      return jobs[b.jobSlot || 0] || b.name;
+    }
+    if (b.kind === 'housing') return '주거 단지';
+    return b.name;
+  }
+
+  function cloudPlaceShort(b, floor) {
+    if (!b) return '';
+    const f = Math.max(1, Math.min(5, Number(floor) || state.cloud.floor || 1));
+    if (b.kind === 'work') {
+      const jobs = CLOUD_MINIMAP_JOBS[f] || CLOUD_MINIMAP_JOBS[1];
+      return jobs[b.jobSlot || 0] || b.name;
+    }
+    const meta = CLOUD_PLACE_META[b.id];
+    return (meta && meta.short) || b.name;
+  }
+
+  function cloudPlaceNameForId(id, floor) {
+    if (id === 'plaza') return '중앙 광장';
+    if (id === 'elevator') return '엘리베이터';
+    return cloudPlaceName(CLOUD_CITY_BLOCKS.find((b) => b.id === id), floor);
+  }
+
+  function cloudZoneAt(x, y) {
+    const c = state.cloud;
+    const dPlaza = Math.hypot(x - 3000, y - 1900);
+    if (dPlaza <= 430) return { id: 'plaza', name: '중앙 광장' };
+    let best = null;
+    let bestD = Infinity;
+    for (const b of CLOUD_CITY_BLOCKS) {
+      const dx = Math.max(Math.abs(x - b.wx) - b.w / 2, 0);
+      const dy = Math.max(Math.abs(y - b.wy) - b.d / 2, 0);
+      const d = Math.hypot(dx, dy);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    if (best && bestD <= 260) return { id: best.id, name: cloudPlaceName(best, c.floor) };
+    if (dPlaza <= 900) return { id: 'plaza', name: '중앙 광장' };
+    if (best && bestD <= 900) return { id: best.id, name: cloudPlaceName(best, c.floor) };
+    return { id: '', name: '구름 대로' };
+  }
+
+  function cloudMapPctX(v) { return `${Math.max(0, Math.min(100, (v / CLOUD_WORLD.width) * 100)).toFixed(3)}%`; }
+  function cloudMapPctY(v) { return `${Math.max(0, Math.min(100, (v / CLOUD_WORLD.height) * 100)).toFixed(3)}%`; }
+
+  function applyCloudMapTheme(host, theme) {
+    host.style.setProperty('--cm-ground', theme.ground);
+    host.style.setProperty('--cm-block', theme.block);
+    host.style.setProperty('--cm-lawn', theme.lawn);
+    host.style.setProperty('--cm-road', theme.road);
+    host.style.setProperty('--cm-lane', theme.lane);
+    host.style.setProperty('--cm-accent', theme.accent);
+    host.style.setProperty('--cm-ink', theme.ink);
+    host.style.setProperty('--cm-label-bg', theme.labelBg);
+  }
+
+  function buildCloudMinimap(floor) {
+    const host = els.cloudMinimapMap;
+    if (!host) return;
+    const f = Math.max(1, Math.min(5, Number(floor) || 1));
+    const theme = cloudFloorTheme(f);
+    cloudMapPeerDots.mini.clear();
+    host.textContent = '';
+    host.dataset.floor = String(f);
+    host.dataset.theme = theme.id;
+    applyCloudMapTheme(host, theme);
+    const span = (cls, styles) => {
+      const el = document.createElement('span');
+      el.className = cls;
+      if (styles) for (const k of Object.keys(styles)) el.style[k] = styles[k];
+      return el;
+    };
+    for (const r of CLOUD_CITY_ROADS.horizontal) {
+      host.appendChild(span('cloud-minimap-road h', { left: cloudMapPctX(0), top: cloudMapPctY(r.y - r.w / 2), width: cloudMapPctX(CLOUD_WORLD.width), height: cloudMapPctY(r.w) }));
+    }
+    for (const r of CLOUD_CITY_ROADS.vertical) {
+      host.appendChild(span('cloud-minimap-road v', { left: cloudMapPctX(r.x - r.w / 2), top: cloudMapPctY(0), width: cloudMapPctX(r.w), height: cloudMapPctY(CLOUD_WORLD.height) }));
+    }
+    for (const b of CLOUD_CITY_BLOCKS) {
+      const el = span(`cloud-minimap-block kind-${b.kind}`, {
+        left: cloudMapPctX(b.wx - b.w / 2), top: cloudMapPctY(b.wy - b.d / 2),
+        width: cloudMapPctX(b.w), height: cloudMapPctY(b.d)
+      });
+      const name = cloudPlaceName(b, f);
+      el.dataset.place = b.id;
+      el.dataset.name = name;
+      el.title = name;
+      const lb = document.createElement('span');
+      lb.className = 'cloud-minimap-label';
+      lb.textContent = cloudPlaceShort(b, f);
+      el.appendChild(lb);
+      host.appendChild(el);
+    }
+    const plaza = span('cloud-minimap-plaza', { left: cloudMapPctX(2600), top: cloudMapPctY(1500), width: cloudMapPctX(800), height: cloudMapPctY(800) });
+    plaza.dataset.place = 'plaza';
+    plaza.title = '중앙 광장';
+    const pl = document.createElement('span');
+    pl.className = 'cloud-minimap-plaza-label';
+    pl.textContent = '광장';
+    plaza.appendChild(pl);
+    host.appendChild(plaza);
+    const elev = span('cloud-minimap-elevator', { left: cloudMapPctX(3000), top: cloudMapPctY(1900) });
+    elev.dataset.place = 'elevator';
+    elev.title = '층 이동 엘리베이터';
+    host.appendChild(elev);
+    const pins = span('cloud-minimap-pins');
+    pins.appendChild(span('cloud-map-peers'));
+    const tg = span('cloud-minimap-target cloud-map-target');
+    tg.id = 'cloud-minimap-target';
+    tg.hidden = true;
+    pins.appendChild(tg);
+    const me = span('cloud-minimap-me cloud-map-me');
+    me.id = 'cloud-minimap-me';
+    me.appendChild(span('cloud-map-me-ping'));
+    me.appendChild(span('cloud-map-me-core'));
+    pins.appendChild(me);
+    host.appendChild(pins);
+  }
+
+  function buildCloudFullMap(floor) {
+    const host = els.cloudFullmapMap;
+    const list = els.cloudFullmapList;
+    if (!host) return;
+    const f = Math.max(1, Math.min(5, Number(floor) || 1));
+    const theme = cloudFloorTheme(f);
+    cloudMapPeerDots.full.clear();
+    host.textContent = '';
+    host.dataset.floor = String(f);
+    host.dataset.theme = theme.id;
+    applyCloudMapTheme(host, theme);
+    if (els.cloudFullmapSub) {
+      els.cloudFullmapSub.textContent = `${theme.name} · 장소를 누르면 그곳까지 자동으로 걸어가요`;
+    }
+    const span = (cls, styles) => {
+      const el = document.createElement('span');
+      el.className = cls;
+      if (styles) for (const k of Object.keys(styles)) el.style[k] = styles[k];
+      return el;
+    };
+    for (const r of CLOUD_CITY_ROADS.horizontal) {
+      host.appendChild(span('cloud-fm-road h', { left: cloudMapPctX(0), top: cloudMapPctY(r.y - r.w / 2), width: cloudMapPctX(CLOUD_WORLD.width), height: cloudMapPctY(r.w) }));
+      host.appendChild(span('cloud-fm-lane h', { left: cloudMapPctX(0), top: cloudMapPctY(r.y - 4), width: cloudMapPctX(CLOUD_WORLD.width), height: cloudMapPctY(8) }));
+    }
+    for (const r of CLOUD_CITY_ROADS.vertical) {
+      host.appendChild(span('cloud-fm-road v', { left: cloudMapPctX(r.x - r.w / 2), top: cloudMapPctY(0), width: cloudMapPctX(r.w), height: cloudMapPctY(CLOUD_WORLD.height) }));
+      host.appendChild(span('cloud-fm-lane v', { left: cloudMapPctX(r.x - 4), top: cloudMapPctY(0), width: cloudMapPctX(8), height: cloudMapPctY(CLOUD_WORLD.height) }));
+    }
+    const mkPlaceBtn = (cls, id, name, tag, style) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cloud-fm-place ${cls}`;
+      btn.dataset.place = id;
+      btn.dataset.name = name;
+      btn.title = `${name}까지 걸어가기`;
+      btn.setAttribute('aria-label', `${name}까지 걸어가기`);
+      for (const k of Object.keys(style)) btn.style[k] = style[k];
+      const nm = document.createElement('span');
+      nm.className = 'cloud-fm-name';
+      nm.textContent = name;
+      btn.appendChild(nm);
+      if (tag) {
+        const tg = document.createElement('span');
+        tg.className = 'cloud-fm-tag';
+        tg.textContent = tag;
+        btn.appendChild(tg);
+      }
+      btn.addEventListener('click', (event) => { event.stopPropagation(); cloudGoToPlace(id); });
+      host.appendChild(btn);
+      return btn;
+    };
+    for (const b of CLOUD_CITY_BLOCKS) {
+      const meta = CLOUD_PLACE_META[b.id] || {};
+      mkPlaceBtn(`kind-${b.kind}`, b.id, cloudPlaceName(b, f), meta.tag || '', {
+        left: cloudMapPctX(b.wx - b.w / 2), top: cloudMapPctY(b.wy - b.d / 2),
+        width: cloudMapPctX(b.w), height: cloudMapPctY(b.d)
+      });
+    }
+    mkPlaceBtn('cloud-fm-plaza', 'plaza', '중앙 광장', '분수대', {
+      left: cloudMapPctX(2600), top: cloudMapPctY(1500), width: cloudMapPctX(800), height: cloudMapPctY(800)
+    });
+    mkPlaceBtn('cloud-fm-elevator', 'elevator', '엘리베이터', '', { left: cloudMapPctX(3000), top: cloudMapPctY(1900) });
+    const pins = span('cloud-fullmap-pins');
+    pins.appendChild(span('cloud-map-peers'));
+    const tg = span('cloud-fullmap-target cloud-map-target');
+    tg.id = 'cloud-fullmap-target';
+    tg.hidden = true;
+    pins.appendChild(tg);
+    const me = span('cloud-fullmap-me cloud-map-me');
+    me.id = 'cloud-fullmap-me';
+    me.appendChild(span('cloud-map-me-ping'));
+    me.appendChild(span('cloud-map-me-core'));
+    pins.appendChild(me);
+    host.appendChild(pins);
+    if (list) {
+      list.textContent = '';
+      const rows = [];
+      for (const b of CLOUD_CITY_BLOCKS) {
+        const meta = CLOUD_PLACE_META[b.id] || {};
+        rows.push({ id: b.id, name: cloudPlaceName(b, f), tag: meta.tag || '', desc: meta.desc || '' });
+      }
+      rows.push({ id: 'plaza', name: '중앙 광장', tag: '분수대', desc: (CLOUD_PLACE_META.plaza || {}).desc || '' });
+      rows.push({ id: 'elevator', name: '엘리베이터', tag: '층 이동', desc: (CLOUD_PLACE_META.elevator || {}).desc || '' });
+      for (const row of rows) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cloud-fm-row';
+        btn.dataset.place = row.id;
+        btn.dataset.name = row.name;
+        btn.title = `${row.name}까지 걸어가기`;
+        const pin = document.createElement('span');
+        pin.className = 'cloud-fm-row-pin';
+        if (window.SUDA && typeof window.SUDA.icon === 'function') pin.innerHTML = window.SUDA.icon('pin', 13);
+        const main = document.createElement('span');
+        main.className = 'cloud-fm-row-main';
+        const nm = document.createElement('span');
+        nm.className = 'cloud-fm-row-name';
+        const nmText = document.createElement('span');
+        nmText.textContent = row.name;
+        const here = document.createElement('span');
+        here.className = 'cloud-fm-here-badge';
+        here.textContent = '지금 여기';
+        nm.appendChild(nmText);
+        nm.appendChild(here);
+        const ds = document.createElement('span');
+        ds.className = 'cloud-fm-row-desc';
+        ds.textContent = row.desc;
+        main.appendChild(nm);
+        main.appendChild(ds);
+        const tag = document.createElement('span');
+        tag.className = 'cloud-fm-row-tag';
+        tag.textContent = row.tag;
+        btn.appendChild(pin);
+        btn.appendChild(main);
+        btn.appendChild(tag);
+        btn.addEventListener('click', (event) => { event.stopPropagation(); cloudGoToPlace(row.id); });
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+    }
+  }
+
+  function openCloudFullMap() {
+    const c = state.cloud;
+    if (!c.open || !els.cloudFullmap) return;
+    ensureCloudMapsForFloor();
+    if (c.popoverId) closeCloudPopover();
+    els.cloudFullmap.hidden = false;
+    if (els.cloudMinimap) els.cloudMinimap.setAttribute('aria-expanded', 'true');
+    updateCloudZone(true);
+    updateCloudMapMarkers();
+    syncCloudMapPeers('full');
+  }
+
+  function closeCloudFullMap() {
+    if (!els.cloudFullmap || els.cloudFullmap.hidden) return;
+    els.cloudFullmap.hidden = true;
+    if (els.cloudMinimap) els.cloudMinimap.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleCloudFullMap() {
+    if (els.cloudFullmap && !els.cloudFullmap.hidden) closeCloudFullMap();
+    else openCloudFullMap();
+  }
+
+  function ensureCloudMapsForFloor() {
+    const c = state.cloud;
+    const f = Math.max(1, Math.min(5, Number(c.floor) || 1));
+    if (c.mapBuilt && c.mapFloor === f) return;
+    c.mapBuilt = true;
+    c.mapFloor = f;
+    buildCloudMinimap(f);
+    buildCloudFullMap(f);
+    updateCloudZone(true);
+    updateCloudMapMarkers();
+    syncCloudMapPeers('mini');
+    if (els.cloudFullmap && !els.cloudFullmap.hidden) syncCloudMapPeers('full');
+  }
+
+  function cloudGoToPlace(id) {
+    const c = state.cloud;
+    if (!c.open || !c.joined) return false;
+    const target = cloudPlaceTarget(id);
+    if (!target) return false;
+    const name = cloudPlaceNameForId(id, c.floor);
+    if (c.sitting) standUpFromSeat();
+    c.keys.clear();
+    c.view.panX = 0;
+    c.view.panY = 0;
+    c.myTarget = { x: target.x, y: target.y, placeId: id, label: name };
+    closeCloudFullMap();
+    showToast(`${name}까지 걸어가요.`);
+    updateCloudZone(true);
+    updateCloudMapMarkers();
+    return true;
+  }
+
+  function updateCloudZone(force) {
+    const c = state.cloud;
+    const z = cloudZoneAt(c.myPos.x, c.myPos.y);
+    if (!force && z.id === c.zoneId && z.name === c.zoneName) return z;
+    c.zoneId = z.id;
+    c.zoneName = z.name;
+    if (els.cloudMinimapZone) els.cloudMinimapZone.textContent = z.name;
+    if (els.cloudMinimap) {
+      els.cloudMinimap.dataset.zone = z.id;
+      els.cloudMinimap.setAttribute('aria-label', `도시 지도 열기 · 현재 위치 ${z.name}`);
+    }
+    if (els.cloudFullmapList) {
+      for (const row of els.cloudFullmapList.querySelectorAll('.cloud-fm-row')) {
+        const here = Boolean(z.id) && row.dataset.place === z.id;
+        row.classList.toggle('is-here', here);
+        if (here) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
+      }
+    }
+    return z;
+  }
+
+  function setCloudMapPos(el, x, y) {
+    const lx = cloudMapPctX(x);
+    const ly = cloudMapPctY(y);
+    if (el.dataset.mpx !== lx) { el.dataset.mpx = lx; el.style.left = lx; }
+    if (el.dataset.mpy !== ly) { el.dataset.mpy = ly; el.style.top = ly; }
+  }
+
+  function updateCloudMapMarkers() {
+    const c = state.cloud;
+    if (!c.open) return;
+    for (const id of ['cloud-minimap-me', 'cloud-fullmap-me']) {
+      const el = document.getElementById(id);
+      if (el) setCloudMapPos(el, c.myPos.x, c.myPos.y);
+    }
+    const target = c.myTarget;
+    for (const id of ['cloud-minimap-target', 'cloud-fullmap-target']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.hidden = !target;
+      if (target) setCloudMapPos(el, target.x, target.y);
+    }
+  }
+
+  function syncCloudMapPeers(kind) {
+    const host = kind === 'full' ? els.cloudFullmapMap : els.cloudMinimapMap;
+    if (!host) return;
+    const layer = host.querySelector('.cloud-map-peers');
+    if (!layer) return;
+    const dots = cloudMapPeerDots[kind];
+    const c = state.cloud;
+    const seen = new Set();
+    for (const p of c.participants.values()) {
+      if (cloudIsMe(p.id)) continue;
+      const x = Number.isFinite(Number(p.dx)) ? Number(p.dx) : Number(p.x);
+      const y = Number.isFinite(Number(p.dy)) ? Number(p.dy) : Number(p.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      seen.add(p.id);
+      let dot = dots.get(p.id);
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.className = `cloud-map-peer cloud-map-peer-${kind}${kind === 'mini' ? ' cloud-minimap-peer' : ''}`;
+        layer.appendChild(dot);
+        dots.set(p.id, dot);
+      }
+      setCloudMapPos(dot, x, y);
+    }
+    for (const [id, dot] of Array.from(dots.entries())) {
+      if (!seen.has(id)) { dot.remove(); dots.delete(id); }
+    }
+  }
+
+  function tickCloudMaps(ts) {
+    const c = state.cloud;
+    const now = ts || 0;
+    if (now - (c.lastMapUpdate || 0) < 90) return;
+    c.lastMapUpdate = now;
+    if (!c.mapBuilt) ensureCloudMapsForFloor();
+    updateCloudZone(false);
+    updateCloudMapMarkers();
+    syncCloudMapPeers('mini');
+    if (els.cloudFullmap && !els.cloudFullmap.hidden) syncCloudMapPeers('full');
+  }
+
+  function positionCloudMinimap() {
+    const mini = els.cloudMinimap;
+    const vp = els.cloudViewport;
+    const hud = els.cloudHud;
+    if (!mini || !vp || !hud || !state.cloud.open) return;
+    const vpr = vp.getBoundingClientRect();
+    const hr = hud.getBoundingClientRect();
+    if (!vpr.width || !vpr.height || !hr.height) return;
+    const compact = vpr.width <= 720;
+    mini.style.left = compact ? '6px' : '10px';
+    mini.style.top = `${Math.max(6, Math.round(hr.bottom - vpr.top + 6))}px`;
+  }
+
   function buildCloudSky() {
     const c = state.cloud;
     if (c.skyBuilt || !els.cloudLayerFar) return;
@@ -6142,6 +6608,7 @@
     const { vw, vh } = cloudViewportSize();
     c.view.vw = vw;
     c.view.vh = vh;
+    positionCloudMinimap();
     if (c.mode3d && c.three) {
       c.three.resize(vw, vh);
       if (c.you) c.three.setFocus(c.myPos.x, c.myPos.y);
@@ -6246,9 +6713,11 @@
         const ddy = c.myTarget.y - my.y;
         const dist = Math.hypot(ddx, ddy);
         if (dist < 3) {
-          my.x = c.myTarget.x;
-          my.y = c.myTarget.y;
+          const dest = c.myTarget;
+          my.x = dest.x;
+          my.y = dest.y;
           c.myTarget = null;
+          if (dest && dest.placeId) showToast(`${dest.label || cloudPlaceNameForId(dest.placeId, c.floor)}에 도착했어요.`);
         } else {
           const stepLen = Math.min(dist, moveSpeed * 1.06 * dt);
           my.x += (ddx / dist) * stepLen;
@@ -6318,6 +6787,7 @@
       updateCloudBubbleDistances(false);
       if (c.popoverId) positionCloudPopover();
       if ((ts || 0) - (c.lastPromptCheck || 0) > 140) { c.lastPromptCheck = ts || 0; updateCloudPrompt(); }
+      tickCloudMaps(ts || 0);
       return;
     }
 
@@ -6326,6 +6796,7 @@
     updateCloudBubbleDistances(false);
     if (c.popoverId) positionCloudPopover();
     if ((ts || 0) - (c.lastPromptCheck || 0) > 140) { c.lastPromptCheck = ts || 0; updateCloudPrompt(); }
+    tickCloudMaps(ts || 0);
   }
 
   function cloudKeyName(event) {
@@ -6348,6 +6819,7 @@
   function cloudModalOpen() {
     return Boolean(
       (els.cloudAvatarModal && !els.cloudAvatarModal.hidden) ||
+      (els.cloudFullmap && !els.cloudFullmap.hidden) ||
       (els.authModal && !els.authModal.hidden) ||
       (els.adminModal && !els.adminModal.hidden) ||
       (els.createModal && !els.createModal.hidden) ||
@@ -6400,7 +6872,7 @@
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
@@ -6879,6 +7351,15 @@
     c.promptKey = '';
     c.floorSwitching = false;
     if (els.cloudPanel) els.cloudPanel.hidden = true;
+    if (els.cloudFullmap) els.cloudFullmap.hidden = true;
+    if (els.cloudMinimap) els.cloudMinimap.setAttribute('aria-expanded', 'false');
+    c.mapBuilt = false;
+    c.mapFloor = 0;
+    c.zoneId = '';
+    c.zoneName = '';
+    c.lastMapUpdate = 0;
+    cloudMapPeerDots.mini.clear();
+    cloudMapPeerDots.full.clear();
     if (els.cloudPrompt) els.cloudPrompt.hidden = true;
     if (els.cloudWorkFx) { els.cloudWorkFx.hidden = true; els.cloudWorkFx.classList.remove('show'); }
     if (els.cloudLogToggle) els.cloudLogToggle.setAttribute('aria-pressed', 'false');
@@ -7401,6 +7882,9 @@
       const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
       els.cloudSubtitle.textContent = `${nm} · 걷기 이동 · 의자에 앉고 시설을 이용해 돈을 벌어요`;
     }
+    // v4.0.2: 현재 층의 미니맵·확장 지도 갱신 + 미니맵을 HUD 바로 아래에 배치
+    ensureCloudMapsForFloor();
+    positionCloudMinimap();
   }
 
   function renderCloudFloorBar() {
@@ -8336,6 +8820,10 @@
   if (els.cloudTierUpBtn) els.cloudTierUpBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudTierUp(); });
   if (els.cloudLoginBtn) els.cloudLoginBtn.addEventListener('click', (event) => { event.stopPropagation(); needCloudLogin(); });
   if (els.cloudPanelClose) els.cloudPanelClose.addEventListener('click', (event) => { event.stopPropagation(); closeCityPanel(); });
+  // v4.0.2: 미니맵 탭 → 확장 도시 지도 · 닫기 · 바깥(배경) 탭 닫기
+  if (els.cloudMinimap) els.cloudMinimap.addEventListener('click', (event) => { event.stopPropagation(); openCloudFullMap(); });
+  if (els.cloudFullmapClose) els.cloudFullmapClose.addEventListener('click', (event) => { event.stopPropagation(); closeCloudFullMap(); });
+  if (els.cloudFullmap) els.cloudFullmap.addEventListener('click', (event) => { if (event.target === els.cloudFullmap) closeCloudFullMap(); });
   if (els.cloudStatus) {
     els.cloudStatus.addEventListener('click', (event) => {
       if (event.target && event.target.id === 'cloud-reconnect-btn' && state.cloud.open) connectCloud();
@@ -8344,7 +8832,7 @@
   if (els.cloudViewport) {
     els.cloudViewport.addEventListener('pointerdown', (event) => {
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx'))) return;
+      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap'))) return;
       if (state.cloud.popoverId) closeCloudPopover();
     }, true);
   }
@@ -8490,6 +8978,10 @@
       closeCloudAvatarModal();
       return;
     }
+    if (els.cloudFullmap && !els.cloudFullmap.hidden) {
+      closeCloudFullMap();
+      return;
+    }
     if (state.cloud && state.cloud.popoverId) {
       closeCloudPopover();
       return;
@@ -8591,6 +9083,66 @@
         };
       })(),
       spots: (c.three && c.three.spots) || (mod && mod.SPOTS) || null,
+      // v4.0.2: 실시간 미니맵 · 확장 도시 지도 · 현재 위치(가장 가까운 장소)
+      minimap: (() => {
+        const m = els.cloudMinimap;
+        const map = els.cloudMinimapMap;
+        if (!m || !map) return null;
+        const r = m.getBoundingClientRect();
+        const mr = map.getBoundingClientRect();
+        const meEl = document.getElementById('cloud-minimap-me');
+        const mer = meEl ? meEl.getBoundingClientRect() : null;
+        const blocks = [...map.querySelectorAll('.cloud-minimap-block')];
+        const tEl = document.getElementById('cloud-minimap-target');
+        return {
+          visible: !m.hidden && r.width > 0 && r.height > 0 && getComputedStyle(m).display !== 'none',
+          floor: Number(map.dataset.floor) || 0, theme: map.dataset.theme || '',
+          blocks: blocks.length,
+          names: blocks.map((e) => e.dataset.name || ''),
+          labels: blocks.map((e) => { const l = e.querySelector('.cloud-minimap-label'); return l ? l.textContent : ''; }),
+          roads: map.querySelectorAll('.cloud-minimap-road').length,
+          plaza: Boolean(map.querySelector('.cloud-minimap-plaza')),
+          elevator: Boolean(map.querySelector('.cloud-minimap-elevator')),
+          peers: map.querySelectorAll('.cloud-map-peer').length,
+          hasPing: Boolean(map.querySelector('.cloud-map-me-ping')),
+          me: meEl ? { left: meEl.style.left, top: meEl.style.top } : null,
+          target: tEl && !tEl.hidden ? { left: tEl.style.left, top: tEl.style.top } : null,
+          zone: els.cloudMinimapZone ? els.cloudMinimapZone.textContent : '',
+          zoneId: m.dataset.zone || '',
+          rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom) },
+          mapRect: { left: Math.round(mr.left), top: Math.round(mr.top), width: Math.round(mr.width), height: Math.round(mr.height), right: Math.round(mr.right), bottom: Math.round(mr.bottom) },
+          mePos: mer ? { left: Math.round(mer.left + mer.width / 2), top: Math.round(mer.top + mer.height / 2) } : null
+        };
+      })(),
+      fullmap: (() => {
+        const fm = els.cloudFullmap;
+        const map = els.cloudFullmapMap;
+        const list = els.cloudFullmapList;
+        if (!fm || !map) return null;
+        const card = fm.querySelector('.cloud-fullmap-card');
+        const cr = card ? card.getBoundingClientRect() : null;
+        const mr = map.getBoundingClientRect();
+        const places = [...map.querySelectorAll('.cloud-fm-place')];
+        const rows = list ? [...list.querySelectorAll('.cloud-fm-row')] : [];
+        return {
+          open: !fm.hidden,
+          floor: Number(map.dataset.floor) || 0, theme: map.dataset.theme || '',
+          places: places.length,
+          names: places.map((e) => e.dataset.name || ''),
+          rows: rows.length,
+          rowNames: rows.map((e) => e.dataset.name || ''),
+          descriptions: list ? [...list.querySelectorAll('.cloud-fm-row-desc')].map((e) => e.textContent) : [],
+          tags: places.map((e) => { const t = e.querySelector('.cloud-fm-tag'); return t ? t.textContent : ''; }),
+          here: rows.filter((r) => r.classList.contains('is-here')).map((r) => r.dataset.place || ''),
+          me: (() => { const e = document.getElementById('cloud-fullmap-me'); return e ? { left: e.style.left, top: e.style.top } : null; })(),
+          zone: c.zoneName || '', zoneId: c.zoneId || '',
+          cardRect: cr && !fm.hidden ? { left: Math.round(cr.left), top: Math.round(cr.top), width: Math.round(cr.width), height: Math.round(cr.height), right: Math.round(cr.right), bottom: Math.round(cr.bottom) } : null,
+          mapRect: { left: Math.round(mr.left), top: Math.round(mr.top), width: Math.round(mr.width), height: Math.round(mr.height), right: Math.round(mr.right), bottom: Math.round(mr.bottom) }
+        };
+      })(),
+      myTarget: c.myTarget ? { x: Math.round(c.myTarget.x), y: Math.round(c.myTarget.y), placeId: c.myTarget.placeId || null, label: c.myTarget.label || '' } : null,
+      zone: c.zoneName || '', zoneId: c.zoneId || '',
+      mapFloor: c.mapFloor || 0,
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
       viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()
     };
@@ -8609,6 +9161,7 @@
     if (c.ws && c.ws.readyState === WebSocket.OPEN) {
       try { c.ws.send(JSON.stringify({ type: 'cloud-move', x: Math.round(wx), y: Math.round(wy), floor: c.floor })); } catch (_) {}
     }
+    if (c.mapBuilt) { updateCloudZone(true); updateCloudMapMarkers(); }
     updateCloudPrompt(true);
     return true;
   };

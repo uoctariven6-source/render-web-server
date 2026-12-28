@@ -21,7 +21,7 @@
     } catch (e) { /* default light */ }
   </script>
   <link rel="stylesheet" href="/styles.css" />
-  <!-- v4.0.1: 3D 구름 도시 ES 모듈 병렬 프리로드 (모바일 느린 네트워크에서도 2D 폴백 방지) -->
+  <!-- v4.0.2: 3D 구름 도시 ES 모듈 병렬 프리로드 (모바일 느린 네트워크에서도 2D 폴백 방지) + 미니맵/도시 지도 -->
   <link rel="modulepreload" href="/vendor/three.module.min.js" />
   <link rel="modulepreload" href="/cloud-kit.js" />
   <link rel="modulepreload" href="/cloud-avatar.js" />
@@ -470,6 +470,35 @@
           </div>
         </div>
         <div id="cloud-floor-bar" class="cloud-floor-bar" role="group" aria-label="층 이동 엘리베이터 (1층~5층)"></div>
+        <!-- v4.0.2: 실시간 미니맵 + 현재 위치(가장 가까운 장소) — 누르면 확장 도시 지도 -->
+        <button type="button" id="cloud-minimap" class="cloud-minimap" aria-label="도시 지도 열기" aria-expanded="false" title="눌러서 전체 도시 지도 보기">
+          <span class="cloud-minimap-map" id="cloud-minimap-map" aria-hidden="true"></span>
+          <span class="cloud-minimap-zone">
+            <span class="cloud-minimap-pin ico-slot" data-icon="pin" data-size="11" aria-hidden="true"></span>
+            <span class="cloud-minimap-zone-name" id="cloud-minimap-zone">중앙 광장</span>
+          </span>
+        </button>
+        <div id="cloud-fullmap" class="cloud-fullmap" hidden role="dialog" aria-modal="true" aria-labelledby="cloud-fullmap-title">
+          <div class="cloud-fullmap-card">
+            <header class="cloud-fullmap-head">
+              <span class="cloud-fullmap-ico ico-slot" data-icon="map" data-size="17" aria-hidden="true"></span>
+              <div class="cloud-fullmap-title-wrap">
+                <h3 id="cloud-fullmap-title">도시 지도</h3>
+                <p id="cloud-fullmap-sub">1층 · 구름 광장</p>
+              </div>
+              <button type="button" class="icon-btn small" id="cloud-fullmap-close" aria-label="도시 지도 닫기">
+                <span class="ico-slot" data-icon="close" data-size="14" aria-hidden="true"></span>
+              </button>
+            </header>
+            <div class="cloud-fullmap-body">
+              <div class="cloud-fullmap-mapwrap">
+                <div id="cloud-fullmap-map" class="cloud-fullmap-map"></div>
+              </div>
+              <ul id="cloud-fullmap-list" class="cloud-fullmap-list" aria-label="장소 목록"></ul>
+            </div>
+            <p class="cloud-fullmap-hint">장소를 누르면 그곳까지 자동으로 걸어가요 · 미니맵이나 Esc로 닫기</p>
+          </div>
+        </div>
         <div id="cloud-prompt" class="cloud-prompt" hidden></div>
         <aside id="cloud-panel" class="cloud-panel" hidden aria-label="도시 시설 패널">
           <header class="cloud-panel-head">
@@ -498,7 +527,7 @@
             <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 드래그 회전 · 휠/핀치 줌 · 엘리베이터로 층 이동</p>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
       </div>
     </main>
   </div>

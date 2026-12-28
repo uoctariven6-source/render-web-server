@@ -144,45 +144,77 @@ export function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// v4.0.2: 장소명 가독성 강화 — 논리 크기의 2배 해상도(2x DPI) 캔버스에 굵은 폰트와
+// 높은 대비의 판(불투명 배경 + 두꺼운 테두리 + 은은한 그림자)을 그립니다.
 export function labelTexture(text, opts = {}) {
-  const bg = opts.bg || 'rgba(255,255,255,0.96)';
-  const fg = opts.fg || '#333c5c';
-  const border = opts.border || '#a9bbe6';
-  const font = opts.font || `800 36px ${KOREAN_FONT}`;
-  const w = opts.w || 360;
-  const h = opts.h || 96;
-  const key = `label|${text}|${bg}|${fg}|${border}|${font}|${w}|${h}`;
+  const bg = opts.bg || 'rgba(255,255,255,0.98)';
+  const fg = opts.fg || '#17224d';
+  const border = opts.border || '#8ea2e0';
+  const w = opts.w || 420;
+  const h = opts.h || 112;
+  const dpr = opts.dpr || 2;
+  const weight = opts.weight || 900;
+  const maxFontPx = opts.fontPx || Math.round(h * 0.52);
+  const key = `label|${text}|${bg}|${fg}|${border}|${weight}|${maxFontPx}|${w}|${h}|${dpr}`;
   if (texCache.has(key)) return texCache.get(key);
-  const c = makeCanvas(w, h);
+  const c = makeCanvas(Math.round(w * dpr), Math.round(h * dpr));
   const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, w, h);
-  roundRectPath(ctx, 6, 8, w - 12, h - 16, (h - 16) / 2);
+  const pad = Math.max(4, Math.round(h * 0.055));
+  const radius = Math.max(8, Math.round(h * 0.14));
+  // 판 그림자 + 본체
+  ctx.save();
+  ctx.shadowColor = 'rgba(14, 22, 60, 0.32)';
+  ctx.shadowBlur = Math.round(h * 0.09);
+  ctx.shadowOffsetY = Math.round(h * 0.035);
+  roundRectPath(ctx, pad, pad, w - pad * 2, h - pad * 2, radius);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = 4;
+  ctx.restore();
+  // 두꺼운 테두리 + 안쪽 얇은 헤어라인
+  const borderW = Math.max(4, Math.round(h * 0.07));
+  roundRectPath(ctx, pad, pad, w - pad * 2, h - pad * 2, radius);
+  ctx.lineWidth = borderW;
   ctx.strokeStyle = border;
   ctx.stroke();
-  ctx.font = font;
+  roundRectPath(ctx, pad + borderW + 2, pad + borderW + 2, w - (pad + borderW + 2) * 2, h - (pad + borderW + 2) * 2, Math.max(4, radius - 4));
+  ctx.lineWidth = Math.max(1, Math.round(h * 0.012));
+  ctx.strokeStyle = 'rgba(23, 34, 77, 0.12)';
+  ctx.stroke();
+  // 글자가 판 안에 꽉 차도록 크기를 맞춥니다 (굵은 폰트 · 외곽선)
+  let fontPx = maxFontPx;
+  const maxTextW = w - pad * 2 - borderW * 2 - Math.round(h * 0.34);
+  const setFont = () => { ctx.font = `${weight} ${fontPx}px ${KOREAN_FONT}`; };
+  setFont();
+  while (fontPx > 14 && ctx.measureText(text).width > maxTextW) {
+    fontPx -= 2;
+    setFont();
+  }
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, w / 2, h / 2 + 2, w - 28);
+  ctx.fillText(text, w / 2, h / 2 + Math.round(h * 0.02), maxTextW);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
   texCache.set(key, tex);
   return tex;
 }
 
 export function makeLabelSprite(text, opts = {}) {
   const tex = labelTexture(text, opts);
-  const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false });
+  const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: opts.depthTest === undefined ? false : Boolean(opts.depthTest), fog: false });
   const s = new THREE.Sprite(m);
-  s.renderOrder = 20;
+  s.renderOrder = opts.renderOrder || 20;
   const h = opts.scaleH || 34;
-  const w = opts.w || 360;
-  const hh = opts.h || 96;
+  const w = opts.w || 420;
+  const hh = opts.h || 112;
   s.scale.set(h * (w / hh), h, 1);
+  s.userData.label = { text, scaleH: h, w, h: hh, texW: tex.image ? tex.image.width : 0, texH: tex.image ? tex.image.height : 0 };
   return s;
 }
 

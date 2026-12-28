@@ -128,12 +128,13 @@ export function buildFloorCity(floor = 1) {
   const pickables = [];
   const seats = [];
   const interactives = [];
+  const labels = []; // v4.0.2: 16개 장소 + 광장·엘리베이터 공중 장소명 표지판
   const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null };
   const stats = {
     floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
-    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0
   };
 
   const M = {
@@ -298,13 +299,11 @@ export function buildFloorCity(floor = 1) {
       batch.cyl(M.dark, 0.8, 26, px, roofY - 13, wy);
       batch.sph(M.lampGlow, 9, px, roofY - 30, wy, 1, 0.7, 1);
     }
-    // sign above the entrance (front/south edge)
+    // v4.0.2: 큰 공중 장소명 표지판 — 지붕 위 충분한 높이(roofY + 88) · scaleH 70 · 2x DPI
     const label = opts.label || b.name;
-    const sign = makeLabelSprite(label, {
-      scaleH: 46, w: 460, h: 104, bg: 'rgba(255,255,255,0.96)', fg: '#2f3a66', border: P.accent
+    addAirSign(`sign-${b.id}`, label, wx, wy + d / 2 + 8, roofY + 88, {
+      scaleH: opts.signScaleH || 70, baseY: roofY, poleGap: 18, blockId: b.id
     });
-    sign.position.set(wx, roofY + 42, wy + d / 2 + 8);
-    root.add(sign);
     // glowing entrance mat
     box(root, M.accent, 150, 1.2, 26, wx, 0.9, wy + d / 2 + 22, {});
     stats.buildings += 1;
@@ -315,6 +314,33 @@ export function buildFloorCity(floor = 1) {
     const ring = torus(root, mat(color, { roughness: 0.4, emissive: color, emissiveDay: 0.5, emissiveNight: 1.6 }), r, 2.6, wx, baseY + 0.9, wy, { rx: Math.PI / 2, radial: 6, tubular: 28 });
     ring.renderOrder = 2;
     return ring;
+  }
+
+  // v4.0.2: 공중 장소명 표지판 — 2x DPI 캔버스 · 굵은 폰트 · 높은 대비 · 큰 scaleH(64~78)
+  // 16개 장소 + 중앙 광장·엘리베이터 모두에 지붕/구조물보다 높이 뜨는 큰 간판을 답니다.
+  function addAirSign(id, text, wx, wy, y, opts = {}) {
+    const scaleH = opts.scaleH || 70;
+    const h = opts.h || 112;
+    const chars = Array.from(String(text)).length;
+    const w = opts.w || Math.max(300, Math.min(620, Math.round(120 + chars * 56)));
+    const sprite = makeLabelSprite(text, {
+      scaleH, w, h,
+      bg: opts.bg || 'rgba(255,255,255,0.98)',
+      fg: opts.fg || '#17224d',
+      border: opts.border || P.accent,
+      fontPx: opts.fontPx || Math.round(h * 0.52)
+    });
+    sprite.position.set(wx, y, wy);
+    sprite.name = id;
+    root.add(sprite);
+    // 표지판을 받치는 기둥 (지붕~표지판 또는 지면~표지판)
+    const baseY = opts.baseY != null ? opts.baseY : 0;
+    if (y - baseY > 26) {
+      const poleH = Math.max(18, y - baseY - (opts.poleGap == null ? 22 : opts.poleGap));
+      batch.cyl(M.metal, opts.poleR || 4.5, poleH, wx, baseY + poleH / 2, wy);
+    }
+    labels.push({ id, blockId: opts.blockId || id.replace(/^sign-/, ''), text, scaleH, x: wx, y, z: wy, sprite });
+    return sprite;
   }
 
   // ---- ground platform + cloud sea ------------------------------------------
@@ -434,6 +460,9 @@ export function buildFloorCity(floor = 1) {
     // crown + spire with beacon
     cone(root, M.roof, 62, 40, cx, 342, cy, { cast: true });
     sph(root, M.lampGlow, 12, cx, 372, cy, 1, 1, 1);
+    // v4.0.2: 중앙 광장 · 엘리베이터 공중 장소명
+    addAirSign('sign-plaza', '중앙 광장', cx, cy + 300, 330, { scaleH: 76, baseY: 0 });
+    addAirSign('sign-elevator', '엘리베이터', cx, cy, 462, { scaleH: 64, baseY: 386, poleGap: 16 });
     addInteract(towerBase, towerBase, { type: 'elevator', label: '층 이동 엘리베이터', x: cx, y: cy, marker: false });
     addSpotRing(cx + 100, cy + 66, '#ffe066', 30);
     // fountain ring around the tower base
@@ -731,7 +760,7 @@ export function buildFloorCity(floor = 1) {
       }
       // door + label
       box(root, M.wood, 40, 64, 8, hx, 34, hy + hk.d / 2 + 3, { cast: true });
-      const label = makeLabelSprite(hk.name, { scaleH: 30, w: 300, h: 84, bg: 'rgba(255,255,255,0.95)', fg: '#2f3a66', border: P.accent });
+      const label = makeLabelSprite(hk.name, { scaleH: 34, w: 300, h: 84, bg: 'rgba(255,255,255,0.97)', fg: '#17224d', border: P.accent });
       label.position.set(hx, 2.5 + hk.h + (hk.id === 'townhouse' ? 104 : 44), hy + hk.d / 2 - 20);
       root.add(label);
       // front door hotspot
@@ -750,6 +779,7 @@ export function buildFloorCity(floor = 1) {
     }
     // fences & trees around the district
     for (let i = 0; i < 6; i += 1) addTree(wx - 560 + i * 224, wy + 320, 0.8);
+    addAirSign('sign-housing', '주거 단지', wx, wy - 185, 425, { scaleH: 72, baseY: 155 });
   }
 
   // ---- 9) 구름 공원 ---------------------------------------------------------------
@@ -805,6 +835,7 @@ export function buildFloorCity(floor = 1) {
     });
     addBench('park-pavilion-bench-0', px - 60, py + 40, Math.PI);
     addBench('park-pavilion-bench-1', px + 60, py + 40, Math.PI);
+    addAirSign('sign-park', '구름 공원', wx, wy + 40, 285, { scaleH: 70, baseY: 0 });
   }
 
   // ---- 10) 구름 운동장 ----------------------------------------------------------------
@@ -857,6 +888,7 @@ export function buildFloorCity(floor = 1) {
     addTree(wx - 590, wy - 300, 0.8);
     addTree(wx + 590, wy + 250, 0.8);
     addTree(wx - 590, wy + 250, 0.8);
+    addAirSign('sign-sports', '구름 운동장', wx - 60, wy, 255, { scaleH: 70, baseY: 0 });
   }
 
   // ---- 11) 구름 도서관 & 라운지 -----------------------------------------------------------
@@ -909,9 +941,7 @@ export function buildFloorCity(floor = 1) {
       }
       stats.towers += 1;
     });
-    const sign = makeLabelSprite('구름 타워', { scaleH: 40, w: 320, h: 96, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
-    sign.position.set(wx, 610, wy);
-    root.add(sign);
+    addAirSign('sign-towers', '구름 타워', wx, wy - 140, 670, { scaleH: 74, baseY: 585, blockId: 'towers' });
   }
 
   // ---- 13) 구름 호텔 (스카이라인) -----------------------------------------------------------
@@ -928,9 +958,7 @@ export function buildFloorCity(floor = 1) {
         stats.windows += 1;
       }
     }
-    const sign = makeLabelSprite('구름 호텔', { scaleH: 40, w: 320, h: 96, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
-    sign.position.set(wx, 540, wy - 60);
-    root.add(sign);
+    addAirSign('sign-hotel', '구름 호텔', wx, wy - 60, 600, { scaleH: 74, baseY: 508, blockId: 'hotel' });
     stats.towers += 1;
   }
 
@@ -973,6 +1001,7 @@ export function buildFloorCity(floor = 1) {
       }
       stats.flowerBeds += 1;
     }
+    addAirSign('sign-garden', '구름 정원', wx, wy + 40, 275, { scaleH: 70, baseY: 0 });
   }
 
   // ---- 15) 구름 농장 ---------------------------------------------------------------------------
@@ -1016,6 +1045,7 @@ export function buildFloorCity(floor = 1) {
     addTree(wx - 560, wy + 300, 0.9);
     addTree(wx + 560, wy + 280, 0.9);
     addTree(wx + 580, wy - 300, 0.9);
+    addAirSign('sign-farm', '구름 농장', wx, wy + 60, 305, { scaleH: 70, baseY: 0 });
   }
 
   // ---- 16) 구름 주차장 (구경용 차고) -------------------------------------------------------------
@@ -1040,9 +1070,7 @@ export function buildFloorCity(floor = 1) {
       animated.cars.push(car);
       stats.parkedCars += 1;
     });
-    const sign = makeLabelSprite('구름 주차장 · 내 차를 타고 달려요', { scaleH: 34, w: 520, h: 90, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
-    sign.position.set(wx, 90, wy - 260);
-    root.add(sign);
+    addAirSign('sign-parking', '구름 주차장', wx, wy, 205, { scaleH: 70, baseY: 0 });
   }
 
   // ---- what the world needs ------------------------------------------------------
@@ -1072,6 +1100,7 @@ export function buildFloorCity(floor = 1) {
   stats.seats = seats.length;
   stats.interactives = interactives.length;
   stats.pickables = pickables.length;
+  stats.airSigns = labels.length;
 
-  return { group: root, pickables, seats, interactives, floorAt, tick, stats, spots: CITY_SPOTS, palette: P };
+  return { group: root, pickables, seats, interactives, labels, floorAt, tick, stats, spots: CITY_SPOTS, palette: P };
 }

@@ -6961,6 +6961,20 @@
     }
   }
 
+  // v4.4.1: 화면 기준 이동 입력(오른쪽 +x · 아래 +y)을 현재 3D 카메라 기준 월드 (dx, dy)로 변환.
+  //   forward = camera -> target 의 XZ 정규화 · right = forward × up 기준 (cloud-3d.js cameraBasis/screenDirToWorld).
+  //   2D 폴백에서는 기존처럼 화면 = 월드 축 그대로 사용합니다.
+  function cloudMoveInputToWorld(sx, sy) {
+    const c = state.cloud;
+    if (c.mode3d && c.three && typeof c.three.screenDirToWorld === 'function') {
+      try {
+        const w = c.three.screenDirToWorld(sx, sy);
+        if (w && Number.isFinite(w.x) && Number.isFinite(w.y)) return w;
+      } catch (_) {}
+    }
+    return { x: sx, y: sy };
+  }
+
   function cloudFrame(dt, ts) {
     const c = state.cloud;
     if (!c.open || !els.cloudViewport) return;
@@ -6982,19 +6996,25 @@
     if (cloudFightKnockedOut()) { c.myTarget = null; c.keys.clear(); }
     if (!c.sitting && !cloudFightKnockedOut()) {
       if (c.keys.size || joyActive) {
-        let dx = 0;
-        let dy = 0;
-        if (c.keys.has('left')) dx -= 1;
-        if (c.keys.has('right')) dx += 1;
-        if (c.keys.has('up')) dy -= 1;
-        if (c.keys.has('down')) dy += 1;
-        if (joyActive) { dx += joyX; dy += joyY; }
-        if (dx || dy) {
-          const len = Math.hypot(dx, dy) || 1;
-          const sp = len > 1 ? 1 : len;
+        // v4.4.1: 입력은 화면 기준(오른쪽 +x · 아래 +y)으로 모은 뒤, 3D 카메라의 수평 전방/우측 벡터로 월드 (dx, dy) 변환
+        let sx = 0;
+        let sy = 0;
+        if (c.keys.has('left')) sx -= 1;
+        if (c.keys.has('right')) sx += 1;
+        if (c.keys.has('up')) sy -= 1;
+        if (c.keys.has('down')) sy += 1;
+        if (joyActive) { sx += joyX; sy += joyY; }
+        if (sx || sy) {
+          const inputLen = Math.hypot(sx, sy) || 1;
+          const world = cloudMoveInputToWorld(sx, sy);
+          const dx = world.x;
+          const dy = world.y;
+          const len = Math.hypot(dx, dy) || 1; // 회전은 길이를 보존하므로 inputLen 과 같은 정규화 크기
+          const sp = inputLen > 1 ? 1 : inputLen;
           my.x += (dx / len) * moveSpeed * sp * dt;
           my.y += (dy / len) * moveSpeed * sp * dt;
           c.myTarget = null;
+          c.lastMoveInput = { sx, sy, wx: dx, wy: dy };
           movedNow = true;
         }
       } else if (c.myTarget) {
@@ -11255,13 +11275,24 @@
         if (!el) return null;
         const r = el.getBoundingClientRect();
         const k = els.cloudJoystickKnob;
+        const world = (c.joy && c.joy.active) ? cloudMoveInputToWorld(c.joy.x, c.joy.y) : null;
         return {
           hidden: Boolean(el.hidden), visible: !el.hidden && r.width > 0,
           active: Boolean(c.joy && c.joy.active), x: c.joy ? c.joy.x : 0, y: c.joy ? c.joy.y : 0,
+          world: world ? { x: Math.round(world.x * 10000) / 10000, y: Math.round(world.y * 10000) / 10000 } : null,
           knob: k ? k.style.transform : '',
           rect: { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }
         };
       })(),
+      // v4.4.1: 화면 기준 이동 변환 상태 — 현재 카메라 수평 전방/우측 벡터(월드 dx, dy) · 마지막 이동 입력
+      moveBasis: (() => {
+        const b = (c.mode3d && c.three && typeof c.three.cameraBasis === 'function') ? c.three.cameraBasis() : { fx: 0, fz: -1, rx: 1, rz: 0 };
+        return {
+          forward: { x: Math.round(b.fx * 1000) / 1000, y: Math.round(b.fz * 1000) / 1000 },
+          right: { x: Math.round(b.rx * 1000) / 1000, y: Math.round(b.rz * 1000) / 1000 }
+        };
+      })(),
+      lastMoveInput: c.lastMoveInput ? { ...c.lastMoveInput } : null,
       jump: (() => {
         const btn = els.cloudJumpBtn;
         const r = btn ? btn.getBoundingClientRect() : null;

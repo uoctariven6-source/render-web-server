@@ -1,4 +1,6 @@
-// 수다방 v4.4.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.4.1 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// - v4.4.1: 화면 기준 조이스틱/WASD 이동 — 현재 3D 카메라의 수평 전방(forward = camera -> target XZ 정규화)과
+//   우측(right = forward × up) 벡터로 화면 입력을 월드 (dx, dz)로 변환 (cameraBasis · screenDirToWorld · debug.camera.forward/right)
 // - v4.4.0: 6층 천상 궁전 · 6층 전용 스킨 3D(황금 기사 갑옷·다이아몬드 프리즘·은하수 황제 로브) · 귀족 금고/경찰 NPC(레벨·HP 바)
 //   포물선 점프 애니메이션 · 방향(회전) 지정 setFacing · 차량 모델별 속도 버프(440/540/720/920)
 // ---------------------------------------------------------------------------
@@ -29,7 +31,7 @@ const VEHICLE_SPEEDS = { compact: 440, sedan: 540, sports: 720, cloud_convertibl
 const JUMP_MS = 650;
 const JUMP_HEIGHT = 58;
 
-const VERSION = '4.4.0';
+const VERSION = '4.4.1';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -818,6 +820,39 @@ function createWorld(container) {
     cam.tz = cam.ttz;
   }
 
+  // v4.4.1: 화면 기준 이동 — 현재 3D 카메라의 수평 전방(forward = camera -> target 의 XZ 평면 정규화 벡터)과
+  //   우측(right = forward × up) 벡터. 월드 X = wx - WORLD_W/2, Z = wy - WORLD_H/2 이므로
+  //   방향 성분(fx, fz)·(rx, rz)은 app.js 월드 좌표의 (dx, dy) 성분과 그대로 같습니다.
+  const _moveBasis = { fx: 0, fz: -1, rx: 1, rz: 0 };
+  function cameraBasis() {
+    let fx = cam.tx - camera.position.x;
+    let fz = cam.tz - camera.position.z;
+    let fl = Math.hypot(fx, fz);
+    if (!(fl > 1e-6)) {
+      // 카메라가 아직 배치되기 전(초기) 등 퇴화한 경우: orbit yaw(theta) 기준으로 계산
+      fx = -Math.sin(cam.theta);
+      fz = -Math.cos(cam.theta);
+      fl = Math.hypot(fx, fz) || 1;
+    }
+    fx /= fl; fz /= fl;
+    // right = forward × up (up = (0, 1, 0)) → 3D (X, Z) 에서 (-fz, fx)
+    _moveBasis.fx = fx; _moveBasis.fz = fz;
+    _moveBasis.rx = -fz; _moveBasis.rz = fx;
+    return _moveBasis;
+  }
+
+  // 화면 기준 입력(screenX: 오른쪽 +, screenY: 아래 + · 조이스틱 joyX/joyY 와 같은 부호)을
+  // 현재 카메라 기준 월드 이동 벡터 { x: dx, y: dz } 로 변환합니다.
+  //   위로(screenY < 0) → +forward · 아래로(screenY > 0) → -forward
+  //   오른쪽(screenX > 0) → +right · 왼쪽(screenX < 0) → -right
+  function screenDirToWorld(screenX, screenY) {
+    const sx = Number(screenX) || 0;
+    const sy = Number(screenY) || 0;
+    const b = cameraBasis();
+    const fwd = -sy; // 위로 밀기 = 화면 앞쪽(+forward)
+    return { x: fwd * b.fx + sx * b.rx, y: fwd * b.fz + sx * b.rz };
+  }
+
   // ---- picking (ground / seat / interactive) -----------------------------------
   // v4.3.0: 의자·시설 상호작용을 바닥보다 우선합니다. 아바타는 pickables 에 포함되지 않으므로
   // 내 아바타(또는 다른 아바타)가 의자·벤치·시설 클릭을 가리지 않습니다.
@@ -1310,7 +1345,10 @@ function createWorld(container) {
         theta: cam.theta, phi: cam.phi, radius: cam.radius,
         tTheta: cam.tTheta, tPhi: cam.tPhi, tRadius: cam.tRadius,
         pos: camera.position.toArray().map((v) => Math.round(v * 10) / 10),
-        target: [Math.round(cam.tx), Math.round(cam.ty), Math.round(cam.tz)]
+        target: [Math.round(cam.tx), Math.round(cam.ty), Math.round(cam.tz)],
+        // v4.4.1: 화면 기준 이동 변환에 쓰는 수평 전방/우측 벡터 (월드 dx, dy 성분)
+        forward: (() => { const b = cameraBasis(); return [Math.round(b.fx * 1000) / 1000, Math.round(b.fz * 1000) / 1000]; })(),
+        right: (() => { const b = cameraBasis(); return [Math.round(b.rx * 1000) / 1000, Math.round(b.rz * 1000) / 1000]; })()
       },
       cameraChanged: Math.abs(cam.theta - cam.tTheta) + Math.abs(cam.phi - cam.tPhi) + Math.abs(cam.radius - cam.tRadius),
       stats: {
@@ -1432,6 +1470,8 @@ function createWorld(container) {
     playAttackFx,
     // v4.4.0: 6층 금고/경찰 · 방향 지정 · 포물선 점프
     setVaults, playVaultFx, vaultsDebug, setFacing, startJump, jump: startJump,
+    // v4.4.1: 화면 기준 이동 — 카메라 수평 전방/우측 벡터와 화면 입력 → 월드 이동 벡터 변환
+    cameraBasis, screenDirToWorld,
     enterHouse, exitHouse, HOUSE_ROOM,
     WEAPON_SHOP, VAULT_SLOTS, SIX_BLOCKS: CITY_BLOCKS_6F,
     // v4.1.0: 돌림판 휠 각도(시계 방향, 꼭대기 기준 라디안)를 3D 휠에 반영

@@ -6,6 +6,10 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v4.4.1 — 화면 기준 조이스틱/WASD 이동**
+  - 3D 카메라를 드래그로 회전(Orbit yaw)한 상태에서 조이스틱을 밀면 월드 고정 축(X/Y)이 아니라 **현재 화면에서 바라보는 방향**으로 이동합니다. `cloud-3d.js`의 `cameraBasis()`가 수평 전방(`forward = camera -> target`의 XZ 정규화 벡터)과 우측(`right = forward × up`) 벡터를 계산하고, `screenDirToWorld(sx, sy)`가 화면 기준 입력(오른쪽 +x · 아래 +y)을 월드 `(dx, dz)`로 변환합니다 — 조이스틱 위/아래 = `±forward`, 오른쪽/왼쪽 = `±right`. `app.js`는 조이스틱과 WASD(방향키) 입력을 `cloudMoveInputToWorld()`로 함께 변환하며, 2D 폴백에서는 기존처럼 화면 = 월드 축을 그대로 사용합니다.
+  - 미니맵/확장 도시 지도 클릭 자동 이동(`myTarget`), 집 실내 이동, 캐릭터 회전(이동 방향 기준 `yaw`), 화면 클릭 방향 자동 공격은 모두 월드 좌표 기준 그대로라 카메라 회전과 충돌하지 않습니다. 검증용으로 `debug.camera.forward/right`, `__sudabangCloud3d().moveBasis/joystick.world/lastMoveInput`을 노출하고, `cloud-verify.mjs`에서 카메라 90°/180° 회전 후 조이스틱 위·오른쪽 및 WASD 이동이 실제 카메라 전방/우측으로 가는지 확인합니다.
+  - `APP_VERSION` · `package.json` · `sw.js` `SW_VERSION` · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 모두 `4.4.1`로 올렸습니다.
 - **v4.4.0 — 6층 천상 궁전 · 귀족 금고/경찰 · 강도 약탈 · 코인 거래소 · 화려한 스킨 · 하단 인벤토리/조이스틱/점프 · 집 초대 전용 입장 · 기운 자동 회복 안정화**
   - **6층 「천상 궁전」 신설 (1 ≤ floor ≤ 6)**: 하늘·황금 대리석·네온·크리스탈 랜드마크 분위기의 3D 층(`celestial`)으로 확장했습니다. **진입 규칙**: 1층 새내기(`tier 1`)는 예외적으로 **6층 진입 불가**(`403 / floor_restricted`, WS `cloud-error floor_restricted`, UI 잠금 표시), 2~4층 주민(`tier 2~4`)은 **강도(robber)**, 5층 귀족(`tier 5`)은 **귀족(금고 주인 · noble)** 역할입니다. 6층 블록 7곳: 천상 레스토랑 · 천상 부티크 · 천상 주거 · 귀족 금고(8개 금고 슬롯) · 구름 코인 거래소 · 황금 궁전 · 크리스탈 정원 (미니맵 6층 7블록 · 확장 지도 · 2D 폴백 · 엘리베이터 6색 링 · `6F` 버튼).
   - **6층 초고가 물가**: 음식/음료 4종(트러플 캐비어 1,000,000 · 황금 스테이크 2,500,000 · 다이아 샴페인 1,500,000 · 천상 디저트 3,000,000원), 6층 저택 3종(스카이 펜트하우스 100,000,000 · 로열 팰리스 300,000,000 · 황금 궁전 1,000,000,000원), 6층 전용 화려한 스킨 3종(황금 기사 갑옷 50,000,000 · 다이아몬드 프리즘 슈트 150,000,000 · 은하수 황제 로브 500,000,000원). 모두 `minFloor: 6`·`shop: sky_*` 로 6층에서만 구매할 수 있고, 스킨은 3D 아바타에 **갑옷/로브 + 날개 + 오라 + 궤도 파티클**로 눈에 띄게 화려하게 렌더링됩니다(`cloud-avatar.js`).
@@ -189,7 +193,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.4.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.4.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -373,6 +377,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 4.4.1 — 화면 기준 조이스틱/WASD 이동: 3D 카메라 수평 전방(forward = camera -> target XZ 정규화)·우측(right = forward × up) 벡터 기준으로 조이스틱 `(joyX, joyY)`·WASD 입력을 월드 `(dx, dz)`로 변환 (`cloud-3d.js` `cameraBasis()`·`screenDirToWorld()`·`debug.camera.forward/right`, `app.js` `cloudMoveInputToWorld()`·`moveBasis`·`joystick.world`·`lastMoveInput`) · 2D 폴백은 기존 화면=월드 축 유지 · 미니맵/전체 지도 자동 이동·집 실내 이동·캐릭터 회전·화면 클릭 방향 자동 공격 유지 · `server.js`/`package.json`/`sw.js`/`cloud-3d.js`/테스트 4.4.1 (격리 테스트 478체크 · cloud-verify 159+82+29체크)
 - 4.4.0 — 6층 천상 궁전(진입: tier 1 불가 · 2~4층 강도 · 5층 귀족/금고 주인) · 6층 초고가 음식 100만~300만 · 저택 1억/3억/10억 · 스킨 5천만/1억 5천만/5억(3D 갑옷·날개·오라·파티클) · 귀족 금고 8슬롯·경찰 고용(현금 20%)/추가 1,000만/레벨업 100만·최대 10Lv(HP 120→660·공격 12→57)·강도 전투 후 20% 약탈·120초 쿨다운 · 구름 코인 거래소 4종목 5초 시세 변동·매수/매도·DB 영속 · 자동차 속도 440/540/720/920 · 하단 인벤토리 퀵슬롯 · 조이스틱 360도 · 점프 버튼/Space 포물선 점프 · 무기 장착 중 화면 클릭 방향 자동 공격 · 집 소유자 전용 프라이빗 실내·초대/취소/내보내기 · 기운 자동 회복(NULL/미래 regen_at 보정·5초 sync·게스트 로컬 회복) 수정, `server.js`/`package.json`/`sw.js`/`cloud-3d.js`/`cloud-avatar.js`/`cloud-city.js`/`app.js`/`styles.css`/`index.html` 4.4.0
 - 4.3.0 — 2층 이상 무기 매장·자유 전투·시급 1만원·현실 물가·자연 기운 회복: 시급 10,000원(오피스 10,000·물류센터 12,000)×층 배율(1.0/1.5/2.2/3.0/4.2), 시간당 기운 2~5로 대폭 완화, **5초마다 +1 자연 회복**(근무 중 정지 · `energy_regen_at` 컬럼 무손실 추가 · `cloud-energy` 푸시), 현실 한국 가격 전면 적용(식당 8,000~35,000·카페 4,500~14,000·마트 2,500~30,000·악세서리 15,000~350,000·자동차 300,000~5,000,000·집 350,000~10,000,000원), 승급 기준 `100,000/400,000/1,500,000/5,000,000`, 도박장 프리셋 `1,000/5,000/10,000/50,000`, 19번째 장소 **무기 매장**(공원 블록 분할 2630,1425 · 3D 진열대 5 · 공중 표지 `무기 매장 (2F+)` · 1층 잠금 안내 · 미니맵 19블록 `무기` · 확장 지도 21곳 · 2D 폴백), 무기 5종(전술 단검 35,000 · 권총 120,000 · 돌격 소총 280,000 · 수류탄 65,000 · 구름 전투기 1,500,000원)과 3D 모델(손 장착·전투기 탑승 속도 620)·공격 이펙트(근접 섬광·총알 궤적·폭발 구체·미사일), **1층 무효**(구매·장착·무기 공격 `floor_restricted` · 결투장 밖 `outside_arena`), **2층 이상 어디서나 자유 전투**(무기/맨손 · 전투 HUD 상시 + 무기 이름/공격력/사거리 · 근무 중·착석 중 제외 · AOE `hits[]`), 결투장 입구 아치 표지 축소, 내 아바타 3D 클릭으로 꾸미기 모달 금지(전용 버튼만 · 피킹 의자 우선), `cloud-3d.js` `VERSION` 4.3.0
 - 4.2.0 — 구름 결투장·전투 시스템: 18번째 블록 **구름 결투장**(사각 링 무대·코너 기둥 4·3단 로프·입구 아치·관람석 벤치 6·공중 장소명 `sign-arena` `구름 결투장` · 호텔 블록 분할 배치), 미니맵 18블록(`결투`)·확장 도시 지도 20곳(`결투장 · 이곳에서만 대결 가능`)·2D 폴백, 서버·클라이언트 **결투장 안에서만 공격 가능**(무대 밖 `cloud-error outside_arena`·HP 변화 0·HUD/F 키 차단), HP 100 · `공격` 버튼(F) · 사거리 140 · 피해 -15 · 쿨타임 650ms · 밀려남 +14 · 주먹/피격/KO 모션 · 타격 이펙트 · `-15` 데미지 표시 · 머리 위/HUD 체력 바 · `cloud-attack`/`cloud-ko`/`cloud-hp`/`cloud-respawn` 실시간 동기화 · KO 선언(`A님이 B님을 쓰러뜨렸어요!`) · 3초 자동/다시 일어나기 회복 · 무대 이탈·층 이동 시 HP 초기화, `cloud-city.js` `ARENA`·`inArena`, `cloud-3d.js` `VERSION` 4.2.0, `icons.js` 주먹(fist) 아이콘

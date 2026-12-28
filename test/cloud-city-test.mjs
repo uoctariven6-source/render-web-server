@@ -1,4 +1,4 @@
-// 수다방 v4.4.0 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
+// 수다방 v4.4.1 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
 //   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 10,000원 × 층 배율(1.0/1.5/2.2/3.0/4.2)
 //   - 현실 한국 물가(음식·카페·마트·악세서리·자동차·집)와 승급 기준(100,000/400,000/1,500,000/5,000,000)
 //   - 일하는 효율 개선: 시간당 기운 소모 2~5 · 자연 기운 회복(근무 중이 아니면 5초마다 +1, 최대 100)
@@ -1106,7 +1106,7 @@ try {
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.4.0 + db connected', health2.version === '4.4.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.4.1 + db connected', health2.version === '4.4.1' && health2.db.connected === true);
   const citAfter = await citizenOf(ckA);
   check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items incl. weapons, equipped accessories/vehicle/home/weapon and totalEarned 100,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && ['combat_knife', 'pistol', 'rifle', 'grenade', 'cloud_jet'].every((id) => citAfter.owned.some((e) => e.id === id)) && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.equipped.weapon === 'cloud_jet' && citAfter.totalEarned === 100000 && citAfter.workSession === null, JSON.stringify(citAfter));
   const rowAfter = await citizenRow(USERS.A);

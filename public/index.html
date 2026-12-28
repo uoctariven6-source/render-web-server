@@ -408,7 +408,7 @@
           <span class="cloud-title-icon ico-slot" data-icon="cloud" data-size="22" aria-hidden="true"></span>
           <div class="cloud-title-text">
             <h2>구름 도시</h2>
-            <p id="cloud-subtitle">5층 구름 도시 · 의자에 앉고, 일해서 코인을 벌고, 차와 집을 사요</p>
+            <p id="cloud-subtitle">5층 구름 도시 · 의자에 앉아 근무하고 돌림판으로 돈을 뺏고, 차와 집을 사요</p>
           </div>
         </div>
         <div class="cloud-top-actions">
@@ -459,14 +459,22 @@
         <!-- v4.0: 5층 구름 도시 HUD -->
         <div id="cloud-hud" class="cloud-hud" aria-label="구름 도시 정보">
           <div class="cloud-hud-stats">
-            <span class="cloud-stat cloud-coins-pill" title="보유 코인"><span class="cloud-stat-label">코인</span><strong id="cloud-coins">0</strong></span>
+            <span class="cloud-stat cloud-coins-pill" title="보유 금액"><span class="cloud-stat-label">보유</span><strong id="cloud-coins">0원</strong></span>
             <span class="cloud-stat cloud-tier-pill" title="내 계급"><strong id="cloud-tier">1층 새내기</strong></span>
             <span class="cloud-stat cloud-energy-pill" title="일할 때 쓰는 기운"><span class="cloud-stat-label">기운</span><span class="cloud-energy-bar"><i id="cloud-energy-fill"></i></span><span id="cloud-energy">100</span></span>
+            <span class="cloud-stat cloud-clock-pill" title="게임 시각 (실제 10초 = 게임 1시간)"><span class="cloud-stat-label">시각</span><strong id="cloud-clock">게임 00:00</strong></span>
           </div>
           <div class="cloud-hud-actions">
             <button type="button" class="btn secondary small" id="cloud-inventory-btn" title="내 가방과 자산">가방</button>
             <button type="button" class="btn primary small" id="cloud-tier-up-btn" hidden>승급하기</button>
             <button type="button" class="btn primary small" id="cloud-login-btn" hidden>로그인</button>
+          </div>
+          <!-- v4.1.0: 앉아서 하는 근무 진행 바 (남은 시간) -->
+          <div id="cloud-work-status" class="cloud-work-status" hidden aria-live="polite">
+            <span class="cloud-work-status-dot" aria-hidden="true"></span>
+            <span class="cloud-work-status-text" id="cloud-work-status-text">근무 중</span>
+            <span class="cloud-work-status-bar"><i id="cloud-work-status-fill"></i></span>
+            <strong class="cloud-work-status-time" id="cloud-work-status-time">남은 00:00</strong>
           </div>
         </div>
         <div id="cloud-floor-bar" class="cloud-floor-bar" role="group" aria-label="층 이동 엘리베이터 (1층~5층)"></div>

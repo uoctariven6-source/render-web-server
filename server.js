@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.0.2';
+const APP_VERSION = '4.1.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -52,11 +52,21 @@ const MAX_CLOUD_TEXT_LENGTH = 200;
 const MAX_CLOUD_BUBBLE_LOG = 60;
 const CLOUD_BUBBLE_TTL_MS = 10 * 60 * 1000;
 const CLOUD_ENERGY_MAX = 100;
-const CLOUD_WORK_COOLDOWN_MS = 800;
 const CLOUD_REST_COOLDOWN_MS = 30000;
-const CLOUD_GUEST_COOLDOWN_KEY = '__guest__';
-// Total earned (누적 수익) needed to reach each tier — index = target tier.
-const CLOUD_TIER_THRESHOLDS = [0, 0, 1000, 4000, 12000, 30000];
+// v4.1.0: 한국 돈(원) · 시간 기준 — 실제 10초 = 게임 1시간, 1층 일터 게임 1시간당 1,000원
+const CLOUD_GAME_HOUR_MS = 10000;
+const CLOUD_WORK_HOUR_OPTIONS = [1, 2, 3]; // 1시간(10초) / 2시간(20초) / 3시간(30초)
+const CLOUD_WORK_CLAIM_GRACE_MS = 5 * 60 * 1000; // 근무 종료 후 급여를 받을 수 있는 시간
+const CLOUD_WORK_SEAT_PATTERN = /^work(\d)-chair-(\d)(\d)$/;
+// v4.1.0: 2인 이상 돌림판 도박장
+const CLOUD_CASINO_SEATS = ['casino-seat-0', 'casino-seat-1', 'casino-seat-2', 'casino-seat-3', 'casino-seat-4', 'casino-seat-5'];
+const CLOUD_CASINO_MIN_PLAYERS = 2;
+const CLOUD_CASINO_SPIN_MS = 4200;
+const CLOUD_CASINO_BET_PRESETS = [100, 500, 1000, 5000];
+const CLOUD_CASINO_MAX_BET = 10000000;
+const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
+// Total earned (누적 수익, 원) needed to reach each tier — index = target tier.
+const CLOUD_TIER_THRESHOLDS = [0, 0, 15000, 55000, 160000, 400000];
 const CLOUD_TIER_LABELS = ['', '1층 새내기', '2층 주민', '3층 시민', '4층 명사', '5층 귀족'];
 const CLOUD_FLOORS = [
   { floor: 1, name: '1층 · 구름 광장', theme: 'day', payMult: 1.0 },
@@ -68,56 +78,57 @@ const CLOUD_FLOORS = [
 const CLOUD_LUCK_TIERS = [
   { id: 'mishap', label: '아차, 실수!', max: 0.08, mult: 0.65, bonus: 0, message: '일이 살짝 꼬였어요. 그래도 내일은 잘될 거예요.' },
   { id: 'normal', label: '평범한 하루', max: 0.38, mult: 1.0, bonus: 0, message: '무난하게 일을 마쳤어요.' },
-  { id: 'good', label: '기분 좋은 성과', max: 0.68, mult: 1.25, bonus: 10, message: '능률이 좋았어요! 보너스를 받았어요.' },
-  { id: 'great', label: '대성공!', max: 0.88, mult: 1.6, bonus: 30, message: '대성공! 팀이 박수를 보내요.' },
-  { id: 'jackpot', label: '잭팟!', max: 0.97, mult: 2.5, bonus: 120, message: '잭팟! 뜻밖의 큰 보너스가 터졌어요!' },
-  { id: 'fever', label: '피버 타임!!', max: 1.0, mult: 3.5, bonus: 300, message: '피버 타임!! 오늘 운이 하늘을 뚫었어요!' }
+  { id: 'good', label: '기분 좋은 성과', max: 0.68, mult: 1.25, bonus: 100, message: '능률이 좋았어요! 보너스를 받았어요.' },
+  { id: 'great', label: '대성공!', max: 0.88, mult: 1.6, bonus: 300, message: '대성공! 팀이 박수를 보내요.' },
+  { id: 'jackpot', label: '잭팟!', max: 0.97, mult: 2.5, bonus: 1000, message: '잭팟! 뜻밖의 큰 보너스가 터졌어요!' },
+  { id: 'fever', label: '피버 타임!!', max: 1.0, mult: 3.5, bonus: 2500, message: '피버 타임!! 오늘 운이 하늘을 뚫었어요!' }
 ];
-// Authoritative item catalog. kind: food | cafe | mart | accessory | vehicle | home
+// Authoritative item catalog (v4.1.0 — 원 단위 물가: 시간당 1,000원 기준). kind: food | cafe | mart | accessory | vehicle | home
 const CLOUD_ITEMS = {
-  cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 120, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 일 2번 보상 1.1배' },
-  cloud_burger: { id: 'cloud_burger', name: '구름 버거', kind: 'food', shop: 'restaurant', price: 200, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 일 2번 보상 1.15배' },
-  pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 320, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 일 3번 보상 1.25배' },
-  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 600, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 일 3번 보상 1.4배' },
-  americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 80, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 일 1번 보상 1.1배' },
-  latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 120, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 일 2번 보상 1.15배' },
-  cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 150, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 일 2번 보상 1.1배' },
-  dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 280, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 일 2번 보상 1.3배' },
-  energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 100, energy: 40, desc: '기운 +40' },
-  snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 60, energy: 15, desc: '기운 +15' },
-  picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 250, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 일 2번 보상 1.2배' },
-  lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 400, charm: 0.3, charmUses: 4, desc: '다음 일 4번 운 판정에 행운 보정 +0.3' },
-  cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 500, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
-  cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 300, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
-  beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 350, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
-  sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 450, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
-  headphones: { id: 'headphones', name: '구름 헤드폰', kind: 'accessory', shop: 'accessory', price: 550, slot: 'head', desc: '음악이 들릴 것 같은 헤드폰' },
-  ribbon: { id: 'ribbon', name: '리본 머리핀', kind: 'accessory', shop: 'accessory', price: 400, slot: 'head', desc: '사랑스러운 리본 장식' },
-  flower: { id: 'flower', name: '들꽃 머리장식', kind: 'accessory', shop: 'accessory', price: 380, slot: 'head', desc: '머리 옆에 피는 작은 꽃' },
-  crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 1500, slot: 'head', desc: '당당한 황금 왕관' },
-  halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 1800, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
-  wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 2500, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
-  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 1200, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
-  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 3000, speed: 440, desc: '편안한 승차감의 세단' },
-  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 8000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
-  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 15000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
-  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 800, desc: '아늑한 첫 보금자리' },
-  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 2500, desc: '정겨운 연립주택' },
-  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 6000, minTier: 2, desc: '테라스가 있는 빌라' },
-  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 12000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
-  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 30000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' }
+  cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 1200, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 근무 1번 보상 1.1배' },
+  cloud_burger: { id: 'cloud_burger', name: '구름 버거', kind: 'food', shop: 'restaurant', price: 1800, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.15배' },
+  pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 2800, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 근무 1번 보상 1.25배' },
+  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 4500, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
+  americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 700, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 근무 1번 보상 1.1배' },
+  latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 900, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.15배' },
+  cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 1300, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.1배' },
+  dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 2200, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 근무 1번 보상 1.3배' },
+  energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 800, energy: 40, desc: '기운 +40' },
+  snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 600, energy: 15, desc: '기운 +15' },
+  picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 2000, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.2배' },
+  lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 3000, charm: 0.3, charmUses: 4, desc: '다음 근무 4번 운 판정에 행운 보정 +0.3' },
+  cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 4000, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
+  cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 3000, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
+  beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 3500, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
+  sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 4000, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
+  headphones: { id: 'headphones', name: '구름 헤드폰', kind: 'accessory', shop: 'accessory', price: 5000, slot: 'head', desc: '음악이 들릴 것 같은 헤드폰' },
+  ribbon: { id: 'ribbon', name: '리본 머리핀', kind: 'accessory', shop: 'accessory', price: 3200, slot: 'head', desc: '사랑스러운 리본 장식' },
+  flower: { id: 'flower', name: '들꽃 머리장식', kind: 'accessory', shop: 'accessory', price: 3000, slot: 'head', desc: '머리 옆에 피는 작은 꽃' },
+  crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 15000, slot: 'head', desc: '당당한 황금 왕관' },
+  halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 18000, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
+  wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 28000, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
+  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 15000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
+  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 40000, speed: 440, desc: '편안한 승차감의 세단' },
+  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 100000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
+  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 200000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
+  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 12000, desc: '아늑한 첫 보금자리' },
+  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 35000, desc: '정겨운 연립주택' },
+  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 80000, minTier: 2, desc: '테라스가 있는 빌라' },
+  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 160000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
+  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 400000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' }
 };
+// v4.1.0: base = 게임 1시간(실제 10초) 근무당 임금(원) — 층 배율은 별도로 곱합니다.
 const CLOUD_JOBS = {
-  office: { id: 'office', name: '구름 오피스', floor: 1, base: 45, energy: 8, desc: '서류 정리와 회의' },
-  logistics: { id: 'logistics', name: '물류센터', floor: 1, base: 55, energy: 12, desc: '소포 분류와 배송' },
-  finance: { id: 'finance', name: '클라우드 금융', floor: 2, base: 95, energy: 12, desc: '계좌와 투자 상담' },
-  boutique: { id: 'boutique', name: '부티크 매니저', floor: 2, base: 110, energy: 14, desc: '고급 상품 진열과 응대' },
-  tech: { id: 'tech', name: '테크 랩', floor: 3, base: 170, energy: 14, desc: '신제품을 개발하는 연구원' },
-  design: { id: 'design', name: '디자인 스튜디오', floor: 3, base: 190, energy: 16, desc: '도시의 간판을 디자인' },
-  gallery: { id: 'gallery', name: '아트 갤러리', floor: 4, base: 280, energy: 16, desc: '작품을 소개하는 큐레이터' },
-  law: { id: 'law', name: '하늘 법무법인', floor: 4, base: 320, energy: 18, desc: '구름 도시의 법률 자문' },
-  council: { id: 'council', name: '하늘 의회', floor: 5, base: 460, energy: 18, desc: '도시 정책을 의결하는 의원' },
-  venture: { id: 'venture', name: '벤처 캐피탈', floor: 5, base: 540, energy: 22, desc: '미래 유망 기업에 투자' }
+  office: { id: 'office', name: '구름 오피스', floor: 1, slot: 0, base: 1000, energy: 8, desc: '서류 정리와 회의' },
+  logistics: { id: 'logistics', name: '물류센터', floor: 1, slot: 1, base: 1200, energy: 12, desc: '소포 분류와 배송' },
+  finance: { id: 'finance', name: '클라우드 금융', floor: 2, slot: 0, base: 1000, energy: 12, desc: '계좌와 투자 상담' },
+  boutique: { id: 'boutique', name: '부티크 매니저', floor: 2, slot: 1, base: 1200, energy: 14, desc: '고급 상품 진열과 응대' },
+  tech: { id: 'tech', name: '테크 랩', floor: 3, slot: 0, base: 1000, energy: 14, desc: '신제품을 개발하는 연구원' },
+  design: { id: 'design', name: '디자인 스튜디오', floor: 3, slot: 1, base: 1200, energy: 16, desc: '도시의 간판을 디자인' },
+  gallery: { id: 'gallery', name: '아트 갤러리', floor: 4, slot: 0, base: 1000, energy: 16, desc: '작품을 소개하는 큐레이터' },
+  law: { id: 'law', name: '하늘 법무법인', floor: 4, slot: 1, base: 1200, energy: 18, desc: '구름 도시의 법률 자문' },
+  council: { id: 'council', name: '하늘 의회', floor: 5, slot: 0, base: 1000, energy: 18, desc: '도시 정책을 의결하는 의원' },
+  venture: { id: 'venture', name: '벤처 캐피탈', floor: 5, slot: 1, base: 1200, energy: 22, desc: '미래 유망 기업에 투자' }
 };
 const CLOUD_WORK_BUFF_MAX_USES = 10;
 const CLOUD_CHARM_MAX_USES = 12;
@@ -1125,6 +1136,7 @@ function cloudParticipantOf(client) {
     sitting: client.cloudSitting || null,
     vehicle: client.cloudVehicle || null,
     accessories: Array.isArray(client.cloudAccessories) ? client.cloudAccessories : [],
+    work: client.cloudWork || null,
     joinedAt: client.cloudJoinedAt || null
   };
 }
@@ -1219,7 +1231,7 @@ async function saveCloudAvatarFor(username, avatar) {
 // Cloud City economy (v4.0) — citizens, jobs with luck, shop, tiers & floors
 // ---------------------------------------------------------------------------
 const memoryCitizens = new Map(); // username -> citizen (memory mode)
-const cloudWorkCooldowns = new Map(); // username -> last work timestamp
+
 const cloudRestCooldowns = new Map(); // username -> last rest timestamp
 
 function citizenAccountId(username) {
@@ -1357,6 +1369,7 @@ function publicCitizen(c, username) {
     canAfford: {},
     unlockedFloors: Array.from({ length: c.tier }, (_, i) => i + 1),
     thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
+    workSession: username ? publicWorkSession(cloudWorkSessions.get(username)) : null,
     updatedAt: new Date().toISOString()
   };
 }
@@ -1397,6 +1410,138 @@ function rollCloudLuck(charm) {
   return pick;
 }
 
+// v4.1.0: 원 표기 도우미 (예: 1000 → "1,000원")
+function formatWon(n) {
+  const v = Math.round(Number(n) || 0);
+  return `${v < 0 ? '-' : ''}${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}원`;
+}
+
+// v4.1.0: 같은 시민의 코인/근무/베팅 변경을 직렬화하는 잠금 (원자적 정산)
+const cloudCitizenLocks = new Map();
+function withCitizenLock(username, fn) {
+  const key = username || '__anon__';
+  const prev = cloudCitizenLocks.get(key) || Promise.resolve();
+  const run = prev.then(() => fn());
+  const tail = run.catch(() => {});
+  cloudCitizenLocks.set(key, tail);
+  tail.then(() => { if (cloudCitizenLocks.get(key) === tail) cloudCitizenLocks.delete(key); });
+  return run;
+}
+
+// v4.1.0: 앉아서 근무하는 근무 세션 (게임 1시간 = 실제 10초)
+const cloudWorkSessions = new Map(); // username -> work session
+
+function publicWorkSession(s) {
+  if (!s) return null;
+  return {
+    id: s.id, jobId: s.jobId, jobName: s.jobName, seatId: s.seatId, hours: s.hours, floor: s.floor,
+    startedAt: s.startedAt, endsAt: s.endsAt, durationMs: s.endsAt - s.startedAt, energyCost: s.energyCost
+  };
+}
+
+function workSeatMatchesJob(job, seatId) {
+  const m = CLOUD_WORK_SEAT_PATTERN.exec(String(seatId || ''));
+  if (!m) return false;
+  return Number(m[1]) === Number(job.slot);
+}
+
+function broadcastWorkFor(username, session) {
+  const pub = publicWorkSession(session);
+  for (const client of cloudClients) {
+    if (!client.account || client.account.username !== username) continue;
+    client.cloudWork = pub;
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-work', id: client.id, work: pub }, {});
+  }
+}
+
+// 근무 취소(중간 이탈·이동·연결 종료) — 미지급
+function cancelClientWork(client, reason = 'left') {
+  if (!client || !client.cloudWork) return;
+  const username = client.account ? client.account.username : null;
+  if (username && cloudWorkSessions.get(username)) cloudWorkSessions.delete(username);
+  client.cloudWork = null;
+  cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-work', id: client.id, work: null, reason }, {});
+}
+
+// v4.1.0: 2인 이상 돌림판 도박장 (층마다 하나의 테이블)
+const cloudCasinoTables = new Map();
+function casinoTableFor(floor) {
+  let t = cloudCasinoTables.get(floor);
+  if (!t) {
+    t = { floor, roundId: crypto.randomUUID(), phase: 'betting', bets: new Map(), spin: null, lastResult: null, timer: null };
+    cloudCasinoTables.set(floor, t);
+  }
+  return t;
+}
+function casinoSeatIndex(seatId) {
+  return CLOUD_CASINO_SEATS.indexOf(String(seatId || ''));
+}
+function casinoBetsOrdered(table) {
+  return Array.from(table.bets.values()).sort((a, b) => (a.seatIndex - b.seatIndex) || String(a.id).localeCompare(String(b.id)));
+}
+function casinoBetsPublic(table) {
+  const list = casinoBetsOrdered(table);
+  const total = list.reduce((n, b) => n + b.amount, 0);
+  return {
+    list: list.map((b) => ({
+      id: b.id, nickname: b.nickname, seatId: b.seatId, seatIndex: b.seatIndex, amount: b.amount, color: b.color,
+      probability: total > 0 ? b.amount / total : 0
+    })),
+    total
+  };
+}
+function publicCasinoState(floor) {
+  const f = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(floor) || 1)));
+  const table = casinoTableFor(f);
+  const { list, total } = casinoBetsPublic(table);
+  const seated = [];
+  for (const c of cloudClients) {
+    if ((c.cloudFloor || 1) !== f) continue;
+    const sid = c.cloudSitting && c.cloudSitting.seatId;
+    const idx = casinoSeatIndex(sid);
+    if (idx >= 0) seated.push({ id: c.id, nickname: c.nickname, seatId: sid, seatIndex: idx });
+  }
+  seated.sort((a, b) => a.seatIndex - b.seatIndex);
+  return {
+    floor: f, phase: table.phase, roundId: table.roundId,
+    minPlayers: CLOUD_CASINO_MIN_PLAYERS, spinMs: CLOUD_CASINO_SPIN_MS,
+    seats: CLOUD_CASINO_SEATS.slice(), presets: CLOUD_CASINO_BET_PRESETS.slice(), maxBet: CLOUD_CASINO_MAX_BET,
+    seated, bets: list, total,
+    spin: table.spin, lastResult: table.lastResult
+  };
+}
+function broadcastCasinoState(floor) {
+  cloudBroadcastFloor(floor, { type: 'cloud-casino-state', state: publicCasinoState(floor) }, {});
+}
+function sendCitizenSnapshotToAccount(username, citizen) {
+  if (!username || !citizen) return;
+  const payload = { type: 'cloud-citizen', citizen: publicCitizen(citizen, username) };
+  for (const c of cloudClients) {
+    if (c.account && c.account.username === username) safeSend(c.ws, payload);
+  }
+}
+// 베팅 확정 전/스핀 전에 자리를 뜨면 건 돈을 돌려줍니다.
+async function dropCasinoBet(client) {
+  if (!client || !client.cloudJoined) return;
+  const floor = client.cloudFloor || 1;
+  const table = casinoTableFor(floor);
+  const bet = table.bets.get(client.id);
+  if (!bet) return;
+  if (table.phase !== 'betting') return; // 돌림판이 도는 중이면 결과를 기다립니다.
+  table.bets.delete(client.id);
+  const username = client.account ? client.account.username : null;
+  if (username) {
+    const refunded = await withCitizenLock(username, async () => {
+      const citizen = await loadCitizenFor(username);
+      citizen.coins += bet.amount;
+      await saveCitizenFor(username, citizen);
+      return citizen;
+    });
+    sendCitizenSnapshotToAccount(username, refunded);
+  }
+  broadcastCasinoState(floor);
+}
+
 function cloudCatalog() {
   return {
     world: CLOUD_WORLD,
@@ -1406,6 +1551,14 @@ function cloudCatalog() {
     thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
     tierLabels: CLOUD_TIER_LABELS.slice(1),
     energyMax: CLOUD_ENERGY_MAX,
+    currency: 'KRW',
+    gameHourMs: CLOUD_GAME_HOUR_MS,
+    payPerHour: 1000,
+    workHours: CLOUD_WORK_HOUR_OPTIONS.slice(),
+    casino: {
+      minPlayers: CLOUD_CASINO_MIN_PLAYERS, maxSeats: CLOUD_CASINO_SEATS.length, spinMs: CLOUD_CASINO_SPIN_MS,
+      seats: CLOUD_CASINO_SEATS.slice(), betPresets: CLOUD_CASINO_BET_PRESETS.slice(), maxBet: CLOUD_CASINO_MAX_BET
+    },
     luck: CLOUD_LUCK_TIERS,
     jobs: Object.values(CLOUD_JOBS),
     items: Object.values(CLOUD_ITEMS)
@@ -3030,61 +3183,152 @@ app.get('/api/cloud/citizen', async (req, res, next) => {
   }
 });
 
-app.post('/api/cloud/work', async (req, res, next) => {
+// v4.1.0 · 앉아서 근무하기 — 일터 의자에 앉아 1시간(10초) / 2시간(20초) / 3시간(30초) 근무
+// 보상 = 직업 시급(base) × 근무 시간 × 층 배율 × 운(Luck) × 음식/부적 버프 (+ 보너스 × 층 배율)
+function cloudWorkSettlement({ job, floorInfo, hours, luck, buffMult }) {
+  const base = job.base;
+  const amount = Math.round(base * hours * floorInfo.payMult * luck.mult * buffMult);
+  const bonus = Math.round(luck.bonus * floorInfo.payMult);
+  return { base, amount, bonus, total: amount + bonus };
+}
+
+app.get('/api/cloud/work/status', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const session = cloudWorkSessions.get(account.username) || null;
+    res.json({ ok: true, workSession: publicWorkSession(session), now: Date.now(), gameHourMs: CLOUD_GAME_HOUR_MS });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud work status', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/work/start', async (req, res, next) => {
   try {
     const account = await requireCloudAccount(req, res);
     if (!account) return;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const job = typeof body.job === 'string' ? CLOUD_JOBS[body.job] : null;
     if (!job) return res.status(404).json({ ok: false, code: 'unknown_job', error: '그런 일터는 없어요.' });
+    const hours = Number(body.hours);
+    if (!Number.isInteger(hours) || !CLOUD_WORK_HOUR_OPTIONS.includes(hours)) {
+      return res.status(400).json({ ok: false, code: 'invalid_hours', error: '근무 시간은 1시간(10초) / 2시간(20초) / 3시간(30초) 중에서 골라 주세요.' });
+    }
+    const seatId = typeof body.seatId === 'string' ? body.seatId.slice(0, 48) : '';
+    if (!workSeatMatchesJob(job, seatId)) {
+      return res.status(400).json({ ok: false, code: 'invalid_work_seat', error: '그 일터의 업무용 의자에 앉아서 시작해야 해요.' });
+    }
     const now = Date.now();
-    const last = cloudWorkCooldowns.get(account.username) || 0;
-    if (now - last < CLOUD_WORK_COOLDOWN_MS) {
-      return res.status(429).json({ ok: false, code: 'work_cooldown', retryAfterMs: CLOUD_WORK_COOLDOWN_MS - (now - last), error: '숨을 살짝 고르고 다시 시작해요.' });
-    }
-    const citizen = await loadCitizenFor(account.username);
-    if (citizen.currentFloor !== job.floor) {
-      return res.status(400).json({ ok: false, code: 'job_wrong_floor', error: `${job.name}은(는) ${job.floor}층에 있어요. ${job.floor}층으로 이동해 주세요.`, requiredFloor: job.floor });
-    }
-    if (citizen.energy < job.energy) {
-      return res.status(400).json({ ok: false, code: 'insufficient_energy', error: `기운이 부족해요. (필요 ${job.energy}, 지금 ${citizen.energy}) 음식을 먹거나 집에서 쉬어요.`, energy: citizen.energy, required: job.energy });
-    }
-    const floorInfo = floorConfigOf(citizen.currentFloor);
-    const buffs = citizen.equipped.buffs;
-    const charmActive = buffs.charmUses > 0 && buffs.charm > 0;
-    const luck = rollCloudLuck(charmActive ? buffs.charm : 0);
-    if (charmActive) {
-      buffs.charmUses = Math.max(0, buffs.charmUses - 1);
-      if (buffs.charmUses === 0) buffs.charm = 0;
-    }
-    const buffActive = buffs.workUses > 0 && buffs.workMult > 1;
-    const buffMult = buffActive ? buffs.workMult : 1;
-    if (buffActive) {
-      buffs.workUses = Math.max(0, buffs.workUses - 1);
-      if (buffs.workUses === 0) buffs.workMult = 1;
-    }
-    const base = job.base;
-    const amount = Math.round(base * floorInfo.payMult * luck.mult * buffMult);
-    const bonus = Math.round(luck.bonus * floorInfo.payMult);
-    const total = amount + bonus;
-    citizen.coins += total;
-    citizen.totalEarned += total;
-    citizen.energy = Math.max(0, citizen.energy - job.energy);
-    await saveCitizenFor(account.username, citizen);
-    cloudWorkCooldowns.set(account.username, now);
-    res.json({
-      ok: true,
-      result: {
-        job: job.id, jobName: job.name, floor: citizen.currentFloor, floorMult: floorInfo.payMult,
-        base, luck: { id: luck.id, label: luck.label, mult: luck.mult, bonus: luck.bonus, message: luck.message },
-        buffMult, buffUsed: buffActive, charmUsed: charmActive,
-        amount, bonus, total, energyCost: job.energy
-      },
-      citizen: publicCitizen(citizen, account.username)
+    const out = await withCitizenLock(account.username, async () => {
+      const existing = cloudWorkSessions.get(account.username);
+      if (existing) {
+        if (now < existing.endsAt) {
+          return { status: 409, body: { ok: false, code: 'work_in_progress', error: `이미 ${existing.jobName}에서 근무 중이에요. 근무가 끝나면 급여를 받아요.`, workSession: publicWorkSession(existing), remainingMs: existing.endsAt - now } };
+        }
+        return { status: 400, body: { ok: false, code: 'work_claim_first', error: '끝난 근무의 급여를 먼저 받아 주세요.', workSession: publicWorkSession(existing) } };
+      }
+      const citizen = await loadCitizenFor(account.username);
+      if (citizen.currentFloor !== job.floor) {
+        return { status: 400, body: { ok: false, code: 'job_wrong_floor', error: `${job.name}은(는) ${job.floor}층에 있어요. ${job.floor}층으로 이동해 주세요.`, requiredFloor: job.floor } };
+      }
+      const energyCost = job.energy * hours;
+      if (citizen.energy < energyCost) {
+        return { status: 400, body: { ok: false, code: 'insufficient_energy', error: `기운이 부족해요. (필요 ${energyCost}, 지금 ${citizen.energy}) 음식을 먹거나 집에서 쉬어요.`, energy: citizen.energy, required: energyCost } };
+      }
+      citizen.energy = Math.max(0, citizen.energy - energyCost);
+      await saveCitizenFor(account.username, citizen);
+      const session = {
+        id: crypto.randomUUID(), username: account.username, jobId: job.id, jobName: job.name, seatId,
+        hours, floor: job.floor, startedAt: now, endsAt: now + hours * CLOUD_GAME_HOUR_MS, energyCost
+      };
+      cloudWorkSessions.set(account.username, session);
+      return { status: 200, body: { ok: true, workSession: publicWorkSession(session), citizen: publicCitizen(citizen, account.username), now, gameHourMs: CLOUD_GAME_HOUR_MS } };
     });
+    if (out.status === 200) broadcastWorkFor(account.username, cloudWorkSessions.get(account.username));
+    res.status(out.status).json(out.body);
   } catch (err) {
     if (res.headersSent) return;
-    if (db.pool) return storageUnavailable(res, 'cloud work', err);
+    if (db.pool) return storageUnavailable(res, 'cloud work start', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/work/finish', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const now = Date.now();
+    const out = await withCitizenLock(account.username, async () => {
+      const session = cloudWorkSessions.get(account.username);
+      if (!session) return { status: 404, body: { ok: false, code: 'no_work_session', error: '진행 중인 근무가 없어요.' } };
+      if (now < session.endsAt) {
+        return { status: 400, body: { ok: false, code: 'work_not_done', error: `아직 근무 중이에요. ${Math.ceil((session.endsAt - now) / 1000)}초 남았어요.`, remainingMs: session.endsAt - now, workSession: publicWorkSession(session) } };
+      }
+      if (now > session.endsAt + CLOUD_WORK_CLAIM_GRACE_MS) {
+        cloudWorkSessions.delete(account.username);
+        return { status: 410, body: { ok: false, code: 'work_expired', error: '근무가 끝난 지 너무 오래되어 급여를 받을 수 없어요.' } };
+      }
+      const job = CLOUD_JOBS[session.jobId];
+      const citizen = await loadCitizenFor(account.username);
+      const floorInfo = floorConfigOf(session.floor);
+      const buffs = citizen.equipped.buffs;
+      const charmActive = buffs.charmUses > 0 && buffs.charm > 0;
+      const luck = rollCloudLuck(charmActive ? buffs.charm : 0);
+      if (charmActive) {
+        buffs.charmUses = Math.max(0, buffs.charmUses - 1);
+        if (buffs.charmUses === 0) buffs.charm = 0;
+      }
+      const buffActive = buffs.workUses > 0 && buffs.workMult > 1;
+      const buffMult = buffActive ? buffs.workMult : 1;
+      if (buffActive) {
+        buffs.workUses = Math.max(0, buffs.workUses - 1);
+        if (buffs.workUses === 0) buffs.workMult = 1;
+      }
+      const settled = cloudWorkSettlement({ job, floorInfo, hours: session.hours, luck, buffMult });
+      citizen.coins += settled.total;
+      citizen.totalEarned += settled.total;
+      await saveCitizenFor(account.username, citizen);
+      cloudWorkSessions.delete(account.username);
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          result: {
+            sessionId: session.id, job: job.id, jobName: job.name, floor: session.floor, floorMult: floorInfo.payMult, hours: session.hours,
+            base: settled.base, luck: { id: luck.id, label: luck.label, mult: luck.mult, bonus: luck.bonus, message: luck.message },
+            buffMult, buffUsed: buffActive, charmUsed: charmActive,
+            amount: settled.amount, bonus: settled.bonus, total: settled.total,
+            energyCost: session.energyCost, workedMs: session.endsAt - session.startedAt
+          },
+          citizen: publicCitizen(citizen, account.username)
+        }
+      };
+    });
+    if (out.status === 200) broadcastWorkFor(account.username, null);
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud work finish', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/work/cancel', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const out = await withCitizenLock(account.username, async () => {
+      const session = cloudWorkSessions.get(account.username) || null;
+      if (session) cloudWorkSessions.delete(account.username);
+      return { canceled: Boolean(session), jobId: session ? session.jobId : null };
+    });
+    broadcastWorkFor(account.username, null);
+    res.json({ ok: true, canceled: out.canceled, jobId: out.jobId, paid: 0, workSession: null });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud work cancel', err);
     next(err);
   }
 });
@@ -3107,7 +3351,7 @@ app.post('/api/cloud/buy', async (req, res, next) => {
     }
     const cost = item.price * qty;
     if (citizen.coins < cost) {
-      return res.status(400).json({ ok: false, code: 'insufficient_coins', error: `코인이 부족해요. (필요 ${cost}, 보유 ${citizen.coins})`, coins: citizen.coins, cost });
+      return res.status(400).json({ ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost });
     }
     citizen.coins -= cost;
     addOwned(citizen, item.id, qty);
@@ -3225,7 +3469,7 @@ app.post('/api/cloud/tier-up', async (req, res, next) => {
     }
     const need = CLOUD_TIER_THRESHOLDS[citizen.tier + 1];
     if (citizen.totalEarned < need) {
-      return res.status(400).json({ ok: false, code: 'not_enough_earned', error: `${citizen.tier + 1}층으로 승급하려면 누적 수익 ${need}코인이 필요해요. (지금 ${citizen.totalEarned}코인)`, required: need, totalEarned: citizen.totalEarned });
+      return res.status(400).json({ ok: false, code: 'not_enough_earned', error: `${citizen.tier + 1}층으로 승급하려면 누적 수익 ${formatWon(need)}이 필요해요. (지금 ${formatWon(citizen.totalEarned)})`, required: need, totalEarned: citizen.totalEarned });
     }
     const prevTier = citizen.tier;
     citizen.tier += 1;
@@ -3252,7 +3496,7 @@ app.post('/api/cloud/floor', async (req, res, next) => {
     }
     const citizen = await loadCitizenFor(account.username);
     if (floor > citizen.tier) {
-      return res.status(403).json({ ok: false, code: 'floor_locked', error: `${floor}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층 · ${floor}층 해금 누적 수익 ${CLOUD_TIER_THRESHOLDS[floor]}코인)`, requiredTier: floor, tier: citizen.tier });
+      return res.status(403).json({ ok: false, code: 'floor_locked', error: `${floor}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층 · ${floor}층 해금 누적 수익 ${formatWon(CLOUD_TIER_THRESHOLDS[floor])})`, requiredTier: floor, tier: citizen.tier });
     }
     citizen.currentFloor = floor;
     await saveCitizenFor(account.username, citizen);
@@ -4237,6 +4481,9 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
   if (!client.cloudJoined) return;
   const oldFloor = client.cloudFloor || 1;
   const f = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(floor) || 1)));
+  // v4.1.0: 층을 이동하면 진행 중인 근무는 취소(미지급)되고 베팅도 돌려받습니다.
+  cancelClientWork(client, 'floor');
+  if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
   client.cloudFloor = f;
   client.cloudSitting = null;
   const spawn = cloudFloorSpawn(f);
@@ -4258,6 +4505,8 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
       participants: cloudParticipantsList(f),
       recent: cloudBubbles.filter((b) => (b.floor || 1) === f).slice(-20),
       floorInfo: floorConfigOf(f),
+      casino: publicCasinoState(f),
+      work: client.cloudWork || null,
       serverTime: new Date().toISOString()
     });
   }
@@ -4339,6 +4588,7 @@ async function handleCloudJoin(client, msg) {
     client.cloudFloor = joinFloor;
     client.cloudTier = account ? citizen.tier : 1;
     client.cloudSitting = null;
+    client.cloudWork = null;
     client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
     client.cloudVehicle = account ? citizen.equipped.vehicle : null;
     if (account && joinFloor !== citizen.currentFloor) {
@@ -4369,11 +4619,13 @@ async function handleCloudJoin(client, msg) {
         sitting: null,
         vehicle: client.cloudVehicle,
         accessories: client.cloudAccessories,
+        work: client.cloudWork || null,
         account: account ? publicAccount(account) : null
       },
       floor: joinFloor,
       floorInfo: floorConfigOf(joinFloor),
       citizen: account ? publicCitizen(citizen, account.username) : { ...publicCitizen(citizen, null), accountId: null, guest: true },
+      casino: publicCasinoState(joinFloor),
       world: CLOUD_WORLD,
       center: CLOUD_CITY_CENTER,
       maxFloor: CLOUD_CITY_FLOORS,
@@ -4403,6 +4655,13 @@ function handleCloudMove(client, msg) {
   const x = Number(msg.x);
   const y = Number(msg.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  // v4.1.0: 앉아 있는 채로 이동하는 요청이 오면 기립으로 간주 — 근무 취소 · 베팅 환불
+  if (client.cloudSitting) {
+    cancelClientWork(client, 'move');
+    if (casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
+    client.cloudSitting = null;
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-pose', id: client.id, sitting: null }, { except: client });
+  }
   const now = Date.now();
   if (client.cloudLastMoveAt && now - client.cloudLastMoveAt < 25) return; // flood guard
   client.cloudLastMoveAt = now;
@@ -4414,6 +4673,7 @@ function handleCloudMove(client, msg) {
 function handleCloudPose(client, msg) {
   if (!client.cloudJoined) return;
   const raw = msg.sitting;
+  const prevSitting = client.cloudSitting;
   if (raw === null || raw === undefined || raw === false) {
     client.cloudSitting = null;
   } else if (raw && typeof raw === 'object') {
@@ -4422,13 +4682,184 @@ function handleCloudPose(client, msg) {
     const y = Number(raw.y);
     const yaw = Number(raw.yaw);
     if (!seatId || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    // v4.1.0: 업무용 의자 · 도박장 의자는 같은 층에 이미 앉아 있는 사람이 있으면 거절
+    const reserved = CLOUD_WORK_SEAT_PATTERN.test(seatId) || casinoSeatIndex(seatId) >= 0;
+    if (reserved) {
+      for (const other of cloudClients) {
+        if (other === client) continue;
+        if ((other.cloudFloor || 1) !== (client.cloudFloor || 1)) continue;
+        if (other.cloudSitting && other.cloudSitting.seatId === seatId) {
+          safeSend(client.ws, { type: 'cloud-error', code: 'seat_taken', message: '그 의자에는 이미 다른 사람이 앉아 있어요. 다른 의자를 골라 주세요.' });
+          return;
+        }
+      }
+    }
     client.cloudSitting = { seatId, x: clampCloudX(x), y: clampCloudY(y), yaw: Number.isFinite(yaw) ? yaw : 0 };
     client.cloudX = clampCloudX(x);
     client.cloudY = clampCloudY(y);
   } else {
     return;
   }
+  // v4.1.0: 자리를 옮기거나 일어나면 근무는 취소(미지급), 베팅은 돌려받습니다.
+  if (client.cloudWork && (!client.cloudSitting || client.cloudSitting.seatId !== (client.cloudWork.seatId || ''))) {
+    cancelClientWork(client, 'stand');
+  }
+  if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
+    dropCasinoBet(client).catch(() => {});
+  }
   cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-pose', id: client.id, sitting: client.cloudSitting }, { except: client });
+  if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
+    broadcastCasinoState(client.cloudFloor || 1);
+  }
+  if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0 && (!prevSitting || prevSitting.seatId !== client.cloudSitting.seatId)) {
+    broadcastCasinoState(client.cloudFloor || 1);
+  }
+}
+
+// v4.1.0 · 돌림판 도박장 WebSocket 핸들러 — 베팅 확정 · 베팅 취소 · 돌림판 돌리기
+async function handleCloudCasinoBet(client, msg) {
+  if (!client.cloudJoined) return;
+  if (!client.account) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'login_required', message: '로그인하면 돌림판 도박에 참여해 돈을 걸 수 있어요.' });
+    return;
+  }
+  if (client.account.is_banned) return;
+  const seated = client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0;
+  if (!seated) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'not_seated', message: '도박장 테이블 의자에 앉아야 베팅할 수 있어요.' });
+    return;
+  }
+  const floor = client.cloudFloor || 1;
+  const table = casinoTableFor(floor);
+  if (table.phase !== 'betting') {
+    safeSend(client.ws, { type: 'cloud-error', code: 'casino_spinning', message: '돌림판이 돌아가는 중이에요. 끝나면 다시 베팅하세요.' });
+    return;
+  }
+  const amount = Math.floor(Number(msg.amount));
+  if (!Number.isFinite(amount) || amount < 1 || amount > CLOUD_CASINO_MAX_BET) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'invalid_bet', message: `판돈은 1원부터 ${formatWon(CLOUD_CASINO_MAX_BET)}까지 걸 수 있어요.` });
+    return;
+  }
+  const seatId = client.cloudSitting.seatId;
+  const seatIndex = casinoSeatIndex(seatId);
+  const username = client.account.username;
+  const outcome = await withCitizenLock(username, async () => {
+    const citizen = await loadCitizenFor(username);
+    const existing = table.bets.get(client.id);
+    const prev = existing ? existing.amount : 0;
+    const delta = amount - prev;
+    if (delta > 0 && citizen.coins < delta) {
+      return { ok: false, code: 'insufficient_coins', message: `원이 부족해요. (필요 ${formatWon(delta)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins };
+    }
+    citizen.coins -= delta;
+    await saveCitizenFor(username, citizen);
+    table.bets.set(client.id, {
+      id: client.id, nickname: client.nickname, seatId, seatIndex, amount,
+      color: CLOUD_CASINO_COLORS[seatIndex % CLOUD_CASINO_COLORS.length]
+    });
+    return { ok: true, citizen };
+  });
+  if (!outcome.ok) {
+    safeSend(client.ws, { type: 'cloud-error', code: outcome.code, message: outcome.message, coins: outcome.coins });
+    return;
+  }
+  safeSend(client.ws, { type: 'cloud-citizen', citizen: publicCitizen(outcome.citizen, username) });
+  broadcastCasinoState(floor);
+}
+
+async function handleCloudCasinoCancel(client) {
+  if (!client.cloudJoined) return;
+  const floor = client.cloudFloor || 1;
+  const table = casinoTableFor(floor);
+  if (!table.bets.has(client.id)) return;
+  if (table.phase !== 'betting') {
+    safeSend(client.ws, { type: 'cloud-error', code: 'casino_spinning', message: '돌림판이 돌아가는 중에는 베팅을 취소할 수 없어요.' });
+    return;
+  }
+  await dropCasinoBet(client);
+}
+
+function handleCloudCasinoSpin(client, msg) {
+  if (!client.cloudJoined) return;
+  if (!client.account) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'login_required', message: '로그인해야 돌림판을 돌릴 수 있어요.' });
+    return;
+  }
+  const seated = client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0;
+  if (!seated) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'not_seated', message: '도박장 테이블 의자에 앉아야 돌림판을 돌릴 수 있어요.' });
+    return;
+  }
+  const floor = client.cloudFloor || 1;
+  const table = casinoTableFor(floor);
+  if (table.phase !== 'betting') {
+    safeSend(client.ws, { type: 'cloud-error', code: 'casino_spinning', message: '돌림판이 이미 돌아가고 있어요.' });
+    return;
+  }
+  const ordered = casinoBetsOrdered(table);
+  const total = ordered.reduce((n, b) => n + b.amount, 0);
+  if (ordered.length < CLOUD_CASINO_MIN_PLAYERS) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'casino_need_players', message: `2명 이상 앉아서 베팅을 확정해야 돌림판을 돌릴 수 있어요. (지금 ${ordered.length}명)` });
+    return;
+  }
+  // 공정 난수: 건 금액 비율만큼의 가중 추첨으로 승자를 정하고, 승자 섹터 안의 임의 지점에 멈춥니다.
+  const roll = crypto.randomInt(0, total);
+  let acc = 0;
+  let winner = ordered[ordered.length - 1];
+  let sectorStartFrac = 0;
+  let sectorEndFrac = 1;
+  for (const bet of ordered) {
+    const start = acc;
+    acc += bet.amount;
+    if (roll < acc) { winner = bet; sectorStartFrac = start / total; sectorEndFrac = acc / total; break; }
+  }
+  const pickMilli = crypto.randomInt(0, 1000000) / 1000000;
+  const point = (sectorStartFrac + pickMilli * (sectorEndFrac - sectorStartFrac)) * Math.PI * 2;
+  const stopAngle = (Math.PI * 2 - point) % (Math.PI * 2);
+  const now = Date.now();
+  const snapshot = ordered.map((b) => ({ id: b.id, nickname: b.nickname, seatId: b.seatId, seatIndex: b.seatIndex, amount: b.amount, color: b.color, probability: b.amount / total }));
+  const spin = {
+    roundId: table.roundId, winnerId: winner.id, winnerNickname: winner.nickname, winnerSeatId: winner.seatId, winnerColor: winner.color,
+    total, bets: snapshot, stopAngle, durationMs: CLOUD_CASINO_SPIN_MS, startedAt: now, endsAt: now + CLOUD_CASINO_SPIN_MS
+  };
+  table.phase = 'spinning';
+  table.spin = spin;
+  const roundId = table.roundId;
+  // 원자적 정산: 승자에게 팟 전체(다른 사람이 건 돈 포함) 지급 — 패자의 판돈은 이미 베팅 확정 시 차감됨
+  const winnerUsername = winner.id.startsWith('acct:') ? winner.id.slice(5) : null;
+  if (winnerUsername) {
+    withCitizenLock(winnerUsername, async () => {
+      const citizen = await loadCitizenFor(winnerUsername);
+      citizen.coins += total;
+      await saveCitizenFor(winnerUsername, citizen);
+      return citizen;
+    }).then((citizen) => sendCitizenSnapshotToAccount(winnerUsername, citizen)).catch((err) => reportDbError('casino settle', err));
+  }
+  // 돌림판이 멈출 때(약 4.2초 뒤) 승자 말풍선으로 결과를 알립니다 — 바퀴가 도는 동안에는 승자를 미리 보여 주지 않습니다.
+  const winnerClient = Array.from(cloudClients).find((c) => c.id === winner.id && (c.cloudFloor || 1) === floor);
+  const winnerCoords = winnerClient ? { x: winnerClient.cloudX, y: winnerClient.cloudY, cloudAvatar: winnerClient.cloudAvatar || null } : (winner.x != null ? { x: winner.x, y: winner.y, cloudAvatar: null } : { x: client.cloudX, y: client.cloudY, cloudAvatar: null });
+  cloudBroadcastFloor(floor, { type: 'cloud-casino-spin', spin, state: publicCasinoState(floor) }, {});
+  if (table.timer) clearTimeout(table.timer);
+  table.timer = setTimeout(() => {
+    if (table.spin !== spin) return;
+    table.lastResult = {
+      roundId, winnerId: winner.id, winnerNickname: winner.nickname, winnerSeatId: winner.seatId, winnerColor: winner.color,
+      total, bets: snapshot, endedAt: new Date().toISOString()
+    };
+    table.bets = new Map();
+    table.spin = null;
+    table.phase = 'betting';
+    table.roundId = crypto.randomUUID();
+    const bubble = {
+      id: crypto.randomUUID(), senderId: winner.id, nickname: winner.nickname, cloudAvatar: winnerCoords.cloudAvatar,
+      mode: 'talk', text: `돌림판에서 ${formatWon(total)}을(를) 땄어요!`, x: winnerCoords.x, y: winnerCoords.y,
+      floor, createdAt: new Date().toISOString()
+    };
+    cloudBubbles.push(bubble);
+    pruneCloudBubbles();
+    cloudBroadcastFloor(floor, { type: 'cloud-say', bubble });
+    cloudBroadcastFloor(floor, { type: 'cloud-casino-end', result: table.lastResult, state: publicCasinoState(floor) }, {});
+  }, CLOUD_CASINO_SPIN_MS + 150);
 }
 
 async function handleCloudFloor(client, msg) {
@@ -4538,6 +4969,8 @@ function handleCloudInvite(client, msg) {
 
 function leaveCloud(client) {
   if (!client.cloudJoined) return;
+  cancelClientWork(client, 'leave');
+  if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
   client.cloudJoined = false;
   cloudClients.delete(client);
   // Only announce the departure when this user has no other live cloud socket
@@ -4575,6 +5008,7 @@ wss.on('connection', (ws, req) => {
     cloudFloor: 1,
     cloudTier: 1,
     cloudSitting: null,
+    cloudWork: null,
     cloudVehicle: null,
     cloudAccessories: [],
     cloudJoinedAt: null,
@@ -4663,6 +5097,19 @@ wss.on('connection', (ws, req) => {
         break;
       case 'cloud-pose':
         handleCloudPose(client, msg);
+        break;
+      case 'cloud-casino-bet':
+        handleCloudCasinoBet(client, msg).catch((err) => {
+          console.error('[cloud] casino bet failed:', redactError(err));
+        });
+        break;
+      case 'cloud-casino-cancel':
+        handleCloudCasinoCancel(client).catch((err) => {
+          console.error('[cloud] casino cancel failed:', redactError(err));
+        });
+        break;
+      case 'cloud-casino-spin':
+        try { handleCloudCasinoSpin(client, msg); } catch (err) { console.error('[cloud] casino spin failed:', redactError(err)); }
         break;
       case 'cloud-floor':
         handleCloudFloor(client, msg).catch((err) => {

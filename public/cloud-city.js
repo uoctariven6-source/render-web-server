@@ -87,7 +87,8 @@ export const CITY_BLOCKS = [
   { id: 'towers', name: '구름 타워', wx: 5265, wy: 2375, w: 1200, d: 700, kind: 'towers' },
   { id: 'garden', name: '구름 정원', wx: 735, wy: 3340, w: 1300, d: 740, kind: 'garden' },
   { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
-  { id: 'parking', name: '구름 주차장', wx: 3750, wy: 3340, w: 1300, d: 740, kind: 'parking' },
+  { id: 'casino', name: '구름 도박장', wx: 3460, wy: 3340, w: 620, d: 700, h: 218, kind: 'casino' },
+  { id: 'parking', name: '구름 주차장', wx: 4130, wy: 3340, w: 560, d: 700, kind: 'parking' },
   { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
 ];
 
@@ -111,6 +112,40 @@ export const HOUSE_KINDS = [
 ];
 
 const ELEVATOR_COLORS = ['#6b8cff', '#34c39b', '#ff9b54', '#f26aa0', '#ffd76a'];
+// v4.1.0: 돌림판 도박장 — 색 섹터가 그려진 원형 휠 텍스처 (서버 CLOUD_CASINO_COLORS와 같은 색)
+export const ROULETTE_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
+function makeRouletteTexture() {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const cv = document.createElement('canvas');
+  cv.width = size; cv.height = size;
+  const ctx = cv.getContext('2d');
+  const cx = size / 2, cy = size / 2, r = size / 2 - 6;
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = '#2c3352'; ctx.fill();
+  const n = ROULETTE_COLORS.length;
+  for (let i = 0; i < n; i += 1) {
+    const a0 = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r - 4, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = ROULETTE_COLORS[i];
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f0c44a'; ctx.lineWidth = 8; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r * 0.22, 0, Math.PI * 2);
+  ctx.fillStyle = '#f7e6a8'; ctx.fill(); ctx.strokeStyle = '#8a6a12'; ctx.lineWidth = 3; ctx.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
 
 // ---------------------------------------------------------------------------
 // buildFloorCity(floor) → { group, pickables, seats, interactives, floorAt, tick, stats, spots }
@@ -129,12 +164,12 @@ export function buildFloorCity(floor = 1) {
   const seats = [];
   const interactives = [];
   const labels = []; // v4.0.2: 16개 장소 + 광장·엘리베이터 공중 장소명 표지판
-  const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null };
+  const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null, roulette: null };
   const stats = {
     floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
-    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false
   };
 
   const M = {
@@ -670,11 +705,15 @@ export function buildFloorCity(floor = 1) {
     const podium = cyl(root, M.accent, 30, 34, 46, wx, FLOOR_Y + 23, wy + d / 2 - 90, { cast: true });
     const screen = box(root, M.glassSolid, 70, 44, 5, wx, FLOOR_Y + 66, wy + d / 2 - 90, {});
     cyl(root, M.dark, 5, 5, 30, wx, FLOOR_Y + 46, wy + d / 2 - 90, {});
-    addInteract(podium, screen, { type: 'work', job: job.id, jobName: job.name, label: `${job.name}에서 일하기`, x: wx, y: wy + d / 2 - 90 });
+    addInteract(podium, screen, { type: 'work', job: job.id, jobName: job.name, label: `${job.name} 안내판`, x: wx, y: wy + d / 2 - 90 });
     addSpotRing(wx, wy + d / 2 - 44, P.accent, 26, FLOOR_Y);
     const sign = makeLabelSprite(`${job.name} · 일터`, { scaleH: 26, w: 420, h: 78, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
     sign.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 46);
     root.add(sign);
+    // v4.1.0: 안내판 — 업무용 의자에 앉아 근무하면 급여 지급
+    const howto = makeLabelSprite('업무용 의자에 앉아 근무 · 1시간(10초) / 2시간(20초) / 3시간(30초)', { scaleH: 20, w: 560, h: 54, bg: 'rgba(255,255,255,0.94)', fg: '#2f3a66', border: P.accent });
+    howto.position.set(wx, FLOOR_Y + 104, wy + d / 2 - 24);
+    root.add(howto);
     // tall office tower floors above the hall (visual high-rise)
     for (let k = 1; k <= 3; k += 1) {
       box(root, M.glass, w - 80, 4, d - 80, wx, b.h + 34 + k * 44, wy, {});
@@ -1048,29 +1087,86 @@ export function buildFloorCity(floor = 1) {
     addAirSign('sign-farm', '구름 농장', wx, wy + 60, 305, { scaleH: 70, baseY: 0 });
   }
 
-  // ---- 16) 구름 주차장 (구경용 차고) -------------------------------------------------------------
+  // ---- 16) 구름 도박장 (돌림판 라운지 · v4.1.0) -------------------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'casino');
+    if (b) {
+      buildHall(b, { label: '구름 도박장', wallMat: M.wall, wallMat2: M.wall3, roofMat: M.roof, signScaleH: 62 });
+      const { wx, wy, w, d } = b;
+      const tx = wx, ty = wy + 16;
+      // v4.1.0: 조명·금장을 절제한 따뜻한 카지노 톤 (네온 없음)
+      const gold = mat('#d9a827', { roughness: 0.35, metalness: 0.3, emissive: '#d9a827', emissiveDay: 0.18, emissiveNight: 0.9 });
+      const felt = mat('#1f6b4f', { roughness: 0.85 });
+      // 중앙 돌림판 테이블 (원형)
+      cyl(root, M.wood, 62, 62, 9, tx, FLOOR_Y + 27, ty, { cast: true });
+      cyl(root, M.counter, 58, 58, 6, tx, FLOOR_Y + 34.5, ty, {});
+      torus(root, gold, 58, 3.6, tx, FLOOR_Y + 38, ty, { rx: Math.PI / 2, radial: 8, tubular: 40 });
+      cyl(root, M.dark, 18, 24, 28, tx, FLOOR_Y + 14, ty, {});
+      // 회전하는 3D 돌림판 (색 섹터 텍스처 원판 + 중앙 금장 허브)
+      const wheelTex = makeRouletteTexture();
+      const wheelMat = wheelTex
+        ? new THREE.MeshBasicMaterial({ map: wheelTex, transparent: false })
+        : mat('#3b5bdb', { roughness: 0.4 });
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(46, 46, 4, 48), wheelMat);
+      wheel.position.set(tx, FLOOR_Y + 40.5, ty);
+      wheel.castShadow = true;
+      root.add(wheel);
+      sph(root, gold, 7, tx, FLOOR_Y + 43.5, ty, 1, 0.7, 1);
+      animated.roulette = { wheel, angle: 0 };
+      stats.roulette = true;
+      // 판돈 칩 더미 (장식)
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + 0.55;
+        const px = tx + Math.sin(a) * 50, pz = ty + Math.cos(a) * 50;
+        cyl(root, i % 2 ? M.red : M.green, 6, 6, 5, px, FLOOR_Y + 40.5, pz, {});
+      }
+      // 돌림판 테이블 의자 6석 (casino-seat-0..5 — 서버 CLOUD_CASINO_SEATS와 같은 id)
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        const sx = tx + Math.sin(a) * 86;
+        const sy = ty + Math.cos(a) * 86;
+        const yaw = Math.atan2(tx - sx, ty - sy);
+        const seat = addSeat(`casino-seat-${i}`, sx, sy, yaw, { top: 20, kind: 'casino', baseY: FLOOR_Y, color: '#e0b13a', backH: 30, backMat: M.dark });
+        seat.table = { x: tx, y: ty };
+        stats.chairs += 1;
+      }
+      // 벽쪽 안내판 · 펠트 카펫 · 칩 카운터 · 슬롯 머신 장식
+      box(root, felt, w - 180, 1.2, 120, wx, FLOOR_Y + 0.7, ty, { receive: true });
+      box(root, M.dark, 54, 84, 30, wx - 210, FLOOR_Y + 42, wy - d / 2 + 60, { cast: true });
+      box(root, M.lampGlow, 30, 34, 4, wx - 210, FLOOR_Y + 58, wy - d / 2 + 76, {});
+      box(root, M.dark, 54, 84, 30, wx + 210, FLOOR_Y + 42, wy - d / 2 + 60, { cast: true });
+      box(root, M.lampGlow, 30, 34, 4, wx + 210, FLOOR_Y + 58, wy - d / 2 + 76, {});
+      box(root, M.counter, 120, 50, 44, wx, FLOOR_Y + 25, wy - d / 2 + 84, { cast: true });
+      const board = makeLabelSprite('돌림판 · 2명 이상 앉아서 판돈을 걸어요 · 승자가 판돈을 다 가져가요', { scaleH: 22, w: 540, h: 60, bg: 'rgba(255,255,255,0.95)', fg: '#4a3200', border: '#d9a827' });
+      board.position.set(wx, FLOOR_Y + 132, wy - d / 2 + 46);
+      root.add(board);
+    }
+  }
+
+  // ---- 17) 구름 주차장 (구경용 작은 차고) ----------------------------------------------------------
   {
     const b = CITY_BLOCKS.find((x) => x.kind === 'parking');
     const { wx, wy } = b;
-    box(root, M.road, 1120, 0.8, 600, wx, 1.4, wy, { receive: true });
-    for (let r = 0; r < 2; r += 1) {
-      for (let c = 0; c < 4; c += 1) {
-        const px = wx - 420 + c * 280, py = wy - 140 + r * 280;
-        batch.box(M.white, 5, 0.7, 190, px - 120, 1.9, py);
-        batch.box(M.white, 5, 0.7, 190, px + 120, 1.9, py);
+    box(root, M.road, 520, 0.8, 640, wx, 1.4, wy, { receive: true });
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 2; c += 1) {
+        const px = wx - 130 + c * 260, py = wy - 200 + r * 200;
+        batch.box(M.white, 5, 0.7, 150, px - 105, 1.9, py);
+        batch.box(M.white, 5, 0.7, 150, px + 105, 1.9, py);
       }
     }
     const parked = ['compact', 'sedan', 'sports', 'cloud_convertible', 'sedan', 'compact'];
     parked.forEach((id, i) => {
-      const px = wx - 420 + (i % 4) * 280, py = wy - 140 + Math.floor(i / 4) * 280;
+      const px = wx - 130 + (i % 2) * 260, py = wy - 200 + Math.floor(i / 2) * 200;
       const car = buildVehicle(id);
       root.add(car.group);
       car.group.position.set(px, 1.8, py);
       car.group.rotation.y = i % 2 ? 0 : Math.PI;
+      car.group.scale.setScalar(0.86);
       animated.cars.push(car);
       stats.parkedCars += 1;
     });
-    addAirSign('sign-parking', '구름 주차장', wx, wy, 205, { scaleH: 70, baseY: 0 });
+    addAirSign('sign-parking', '구름 주차장', wx, wy, 190, { scaleH: 62, baseY: 0 });
   }
 
   // ---- what the world needs ------------------------------------------------------
@@ -1093,6 +1189,8 @@ export function buildFloorCity(floor = 1) {
     }
     if (animated.water) animated.water.scale.y = 1 + Math.sin(t * 2.2) * 0.15;
     if (animated.windmill) animated.windmill.rotation.z = t * 0.6;
+    // v4.1.0: 돌림판 휠은 app.js가 정한 각도(시계 방향, 꼭대기 기준)를 그대로 반영합니다.
+    if (animated.roulette) animated.roulette.wheel.rotation.y = -animated.roulette.angle;
     for (const m of animated.mannequins) m.tick(t + m.phase, 0, { sitting: false, dt });
     // float the far cloud puffs is intentionally subtle (static instancing cost = 0)
   }
@@ -1102,5 +1200,9 @@ export function buildFloorCity(floor = 1) {
   stats.pickables = pickables.length;
   stats.airSigns = labels.length;
 
-  return { group: root, pickables, seats, interactives, labels, floorAt, tick, stats, spots: CITY_SPOTS, palette: P };
+  return {
+    group: root, pickables, seats, interactives, labels, floorAt, tick, stats, spots: CITY_SPOTS, palette: P,
+    setRoulette(angle) { if (animated.roulette) animated.roulette.angle = Number(angle) || 0; },
+    getRouletteAngle() { return animated.roulette ? animated.roulette.angle : 0; }
+  };
 }

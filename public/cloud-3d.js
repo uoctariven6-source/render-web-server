@@ -1,5 +1,7 @@
-// 수다방 v4.0.2 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.1.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
+// - v4.1.0: 구름 도박장(돌림판 라운지) 17번째 장소 — 중앙 돌림판 테이블 · 6석 · 회전 휠
+//   + 업무용 의자에 앉았을 때 3D 타이핑(업무) 모션 + 머리 위 "업무 중" 상태 배지
 // - v4.0.2: 장소명 가독성 강화 — 16개 장소 + 중앙 광장·엘리베이터 공중 장소명 표지판
 //   (2x DPI 캔버스 · 굵은 폰트 · 높은 대비 · scaleH 64~76 · depthTest off · 지붕 위 높이) + 미니맵/확장 지도
 // - v4.0.1: 모바일 WebGL2 안정화 — 안전한 컨텍스트 속성 재시도, 모바일 안전 프로파일
@@ -15,7 +17,7 @@ import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSpr
 import { buildAvatar, buildVehicle, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
 import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H } from '/cloud-city.js';
 
-const VERSION = '4.0.2';
+const VERSION = '4.1.0';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -408,6 +410,7 @@ function createWorld(container) {
       lift: 0, yaw: p.sitting && Number.isFinite(p.sitting.yaw) ? p.sitting.yaw : 0, targetYaw: 0,
       speed: 0, isMe, phase: Math.random() * 6.28, lastMoveAt: 0,
       sitting: p.sitting || null, vehicle: p.vehicle || null,
+      work: p.work || null,
       vehicleId: null, vehicleMesh: null
     };
     rec.targetYaw = rec.yaw;
@@ -455,6 +458,7 @@ function createWorld(container) {
       if (p.floor != null) rec.floor = p.floor;
       rec.sitting = p.sitting || null;
       rec.vehicle = p.vehicle || null;
+      if (p.work !== undefined) rec.work = p.work || null;
       if (rec.vehicle !== rec.vehicleId) ensureVehicle(rec, rec.vehicle);
     }
     for (const [id, rec] of Array.from(avatars.entries())) {
@@ -663,6 +667,7 @@ function createWorld(container) {
       if (Number.isFinite(Number(p.x))) rec.wx = Number(p.x);
       if (Number.isFinite(Number(p.y))) rec.wy = Number(p.y);
       rec.sitting = p.sitting || null;
+      if (p.work !== undefined) rec.work = p.work || null;
       if (p.vehicle !== undefined) rec.vehicle = p.vehicle || null;
       if (rec.vehicle !== rec.vehicleId) ensureVehicle(rec, rec.vehicle);
     }
@@ -708,7 +713,9 @@ function createWorld(container) {
       const av = rec.avatar;
       av.group.position.set(X, baseY, Z);
       av.group.rotation.y = rec.yaw;
-      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt });
+      // v4.1.0: 업무 의자에 앉아 근무 중이면 타이핑 모션
+      rec.working = Boolean(sitting && rec.work && rec.work.seatId === sitting.seatId);
+      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt, working: rec.working });
       if (rec.vehicleMesh) {
         if (riding) {
           rec.vehicleMesh.group.visible = true;
@@ -800,7 +807,9 @@ function createWorld(container) {
           vehicleVisible: Boolean(rec.vehicleMesh && rec.vehicleMesh.group.visible),
           vehicleMeshes: rec.vehicleMesh ? rec.vehicleMesh.meshCount : 0,
           avatarY: Math.round(rec.avatar.group.position.y * 100) / 100,
-          pose: (rec.sitting ? 'sitting' : (rec.vehicle ? 'driving' : (rec.speed > 0.05 ? 'walking' : 'idle')))
+          working: Boolean(rec.working),
+          work: rec.work || null,
+          pose: (rec.sitting ? (rec.working ? 'working' : 'sitting') : (rec.vehicle ? 'driving' : (rec.speed > 0.05 ? 'walking' : 'idle')))
         };
         break;
       }
@@ -832,10 +841,15 @@ function createWorld(container) {
         avatarCount: avatars.size,
         avatarMeshes: me ? me.meshes : 0,
         me,
+        roulette: {
+          present: Boolean(st.roulette), angle: village.getRouletteAngle ? Math.round(village.getRouletteAngle() * 1000) / 1000 : 0,
+          workSeats: village.seats.filter((s) => /^work/.test(s.id)).length,
+          casinoSeats: village.seats.filter((s) => /^casino-seat-/.test(s.id)).length
+        },
         avatars: Array.from(avatars.values()).map((rec) => ({
           id: rec.id, isMe: rec.isMe, x: Math.round(rec.wx), y: Math.round(rec.wy),
           body: rec.cfg.body, theme: rec.cfg.theme, eyes: rec.cfg.eyes, hair: rec.cfg.hair,
-          accessory: rec.cfg.accessory, accessories: rec.accessories, sitting: rec.sitting, vehicle: rec.vehicle,
+          accessory: rec.cfg.accessory, accessories: rec.accessories, sitting: rec.sitting, vehicle: rec.vehicle, work: rec.work || null, working: Boolean(rec.working),
           meshes: rec.avatar.meshCount, yaw: Math.round(rec.yaw * 1000) / 1000, speed: Math.round(rec.speed * 1000) / 1000
         })),
         fov: camera.fov,
@@ -904,6 +918,9 @@ function createWorld(container) {
     resize, setFocus, syncParticipants, updateAvatar, removeAvatar, clearAvatars,
     orbitBy, zoomBy, recenter, pick, project, frame, debug, dispose, snapCamera,
     setFloor,
+    // v4.1.0: 돌림판 휠 각도(시계 방향, 꼭대기 기준 라디안)를 3D 휠에 반영
+    setRoulette(angle) { if (village && typeof village.setRoulette === 'function') village.setRoulette(angle); },
+    getRouletteAngle() { return village && typeof village.getRouletteAngle === 'function' ? village.getRouletteAngle() : 0; },
     getFloor: () => floor,
     floorAt: (wx, wy) => (village && village.floorAt ? village.floorAt(wx, wy) : 0),
     nearestSeat, nearestInteract, seatById,

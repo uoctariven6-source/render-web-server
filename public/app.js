@@ -334,6 +334,12 @@
     cloudPanelBody: $('cloud-panel-body'),
     cloudPanelClose: $('cloud-panel-close'),
     cloudWorkFx: $('cloud-work-fx'),
+    // v4.1.0: 게임 시각 · 근무 진행 바
+    cloudClock: $('cloud-clock'),
+    cloudWorkStatus: $('cloud-work-status'),
+    cloudWorkStatusText: $('cloud-work-status-text'),
+    cloudWorkStatusFill: $('cloud-work-status-fill'),
+    cloudWorkStatusTime: $('cloud-work-status-time'),
     // v4.0.2: 실시간 미니맵 · 확장 도시 지도
     cloudMinimap: $('cloud-minimap'),
     cloudMinimapMap: $('cloud-minimap-map'),
@@ -541,7 +547,11 @@
       lastWork: null, workFxTimer: null,
       floorSwitching: false,
       // v4.0.2: 미니맵 · 확장 도시 지도 · 현재 위치(장소명)
-      mapBuilt: false, mapFloor: 0, zoneId: '', zoneName: '', lastMapUpdate: 0
+      mapBuilt: false, mapFloor: 0, zoneId: '', zoneName: '', lastMapUpdate: 0,
+      // v4.1.0: 앉아서 하는 근무 · 돌림판 도박장
+      work: null, workFinishing: false, workRestoring: false,
+      casino: null, casinoBet: 100, casinoBetInput: '', casinoWheelRot: 0, casinoSpinAnim: null, casinoResult: null,
+      rouletteAngle3d: 0, lastClockTick: 0, lastClockText: ''
     }
   };
 
@@ -572,8 +582,18 @@
     { id: 'towers', name: '구름 타워', wx: 5265, wy: 2375, w: 1200, d: 700, kind: 'towers' },
     { id: 'garden', name: '구름 정원', wx: 735, wy: 3340, w: 1300, d: 740, kind: 'garden' },
     { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
-    { id: 'parking', name: '구름 주차장', wx: 3750, wy: 3340, w: 1300, d: 740, kind: 'parking' },
+    { id: 'casino', name: '구름 도박장', wx: 3460, wy: 3340, w: 620, d: 700, kind: 'casino' },
+    { id: 'parking', name: '구름 주차장', wx: 4130, wy: 3340, w: 560, d: 700, kind: 'parking' },
     { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
+  ];
+  // v4.1.0: 미니맵/지도용 직업 id (층별 cloud-city.js FLOOR_JOBS·server.js CLOUD_JOBS 순서와 같음)
+  const CLOUD_JOB_IDS = [
+    null,
+    ['office', 'logistics'],
+    ['finance', 'boutique'],
+    ['tech', 'design'],
+    ['gallery', 'law'],
+    ['council', 'venture']
   ];
   const CLOUD_FLOOR_JOBS = [
     null,
@@ -602,8 +622,8 @@
     mart: { short: '마트', tag: '장보기', desc: '장보기 · 간식·생활용품·행운의 클로버' },
     accessory: { short: '악세', tag: '쇼핑', desc: '악세서리 쇼핑 · 사면 바로 장착' },
     cafe: { short: '카페', tag: '카페', desc: '카페 · 음료와 디저트' },
-    workA: { short: '', tag: '일터', desc: '일하기 · 운(Luck)으로 코인 벌기' },
-    workB: { short: '', tag: '일터', desc: '일하기 · 운(Luck)으로 코인 벌기' },
+    workA: { short: '', tag: '일터', desc: '일터 · 업무용 의자에 앉아 근무하고 원 벌기' },
+    workB: { short: '', tag: '일터', desc: '일터 · 업무용 의자에 앉아 근무하고 원 벌기' },
     park: { short: '공원', tag: '휴식', desc: '공원 · 연못·정자·벤치 산책' },
     dealer: { short: '전시장', tag: '차량', desc: '자동차 구매 · 탑승/하차' },
     sports: { short: '운동장', tag: '운동', desc: '운동장 · 축구·농구·관중석' },
@@ -612,7 +632,8 @@
     towers: { short: '타워', tag: '전망', desc: '구름 타워 · 스카이라인 구경' },
     garden: { short: '정원', tag: '산책', desc: '정원 · 산책로·벤치 휴식' },
     farm: { short: '농장', tag: '풍경', desc: '농장 · 풍차·텃밭 구경' },
-    parking: { short: '주차장', tag: '구경', desc: '주차장 · 자동차 구경' },
+    casino: { short: '도박', tag: '돌림판', desc: '구름 도박장 · 2명 이상 앉아 돌림판으로 판돈을 뺏기' },
+    parking: { short: '주차', tag: '구경', desc: '주차장 · 자동차 구경' },
     hotel: { short: '호텔', tag: '휴식', desc: '호텔 · 휴식과 구경' },
     plaza: { short: '광장', tag: '분수대', desc: '중앙 광장 · 분수대·안내판' },
     elevator: { short: '엘리', tag: '층 이동', desc: '층 이동 · 1F~5F 엘리베이터' }
@@ -630,6 +651,7 @@
       case 'accessory': return { x: b.wx + 300, y: b.wy + b.d / 2 - 42 };
       case 'dealer': return { x: b.wx, y: b.wy + b.d / 2 - 42 };
       case 'work': return { x: b.wx, y: b.wy + b.d / 2 - 44 };
+      case 'casino': return { x: b.wx, y: b.wy + b.d / 2 - 30 };
       case 'housing': return { x: b.wx, y: b.wy - 50 };
       case 'hotel': return { x: b.wx, y: Math.min(3715, b.wy + 385) };
       case 'towers': return { x: b.wx, y: b.wy + 300 };
@@ -639,6 +661,7 @@
   const CLOUD_PLACE_FILL = {
     restaurant: '#fff0dc', cafe: '#f6e3cf', mart: '#e4f0ff', accessory: '#ffe6f2', work: '#e8ecff',
     dealer: '#e6edf7', library: '#fff6d9', towers: '#eae6ff', hotel: '#ffe9e2', parking: '#d7dcec',
+    casino: '#fbe7b8',
     housing: '#eafaf0', park: '#e2f8e8', sports: '#e3f4ff', garden: '#eefbe6', farm: '#fbf6dc'
   };
   const CLOUD_HEARING_RADIUS = 780;
@@ -649,6 +672,18 @@
   const CLOUD_INTERACT_NEAR = 160; // 시설 상호작용 프롬프트 거리
   const CLOUD_TALK_BUBBLE_MS = 9000;
   const CLOUD_THINK_BUBBLE_MS = 7600;
+  // v4.1.0: 한국 돈(원) · 게임 1시간 = 실제 10초
+  const CLOUD_GAME_HOUR_MS = 10000;
+  const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
+  const CLOUD_CASINO_PRESETS = [100, 500, 1000, 5000];
+  function formatWon(n) {
+    const v = Math.round(Number(n) || 0);
+    return `${v < 0 ? '-' : ''}${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}원`;
+  }
+  function formatMmSs(ms) {
+    const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
   const CLOUD_DEFAULT_AVATAR = (window.SUDA && window.SUDA.CLOUD_AVATAR_DEFAULT) || {
     v: 1, body: 'fairy', theme: 'sky', eyes: 'happy', hair: 'none', accessory: 'none', pedestal: 'puff', aura: 'none'
   };
@@ -6256,9 +6291,10 @@
       tier: p.tier || 1,
       sitting: p.sitting || null,
       vehicle: p.vehicle || null,
+      work: p.work || null,
       accessories: Array.isArray(p.accessories) ? p.accessories.slice() : [],
       x, y, dx: x, dy: y,
-      el: null, innerEl: null, artEl: null, bubbleSlot: null, nameEl: null,
+      el: null, innerEl: null, artEl: null, bubbleSlot: null, nameEl: null, statusEl: null,
       bubbleEl: null, lastBubble: null, lastBubbleAt: 0,
       floatDur: (4.8 + Math.random() * 1.8).toFixed(2),
       floatDelay: (-(Math.random() * 5)).toFixed(2)
@@ -6288,13 +6324,18 @@
     shadow.className = 'cloud-avatar-shadow';
     const name = document.createElement('div');
     name.className = 'cloud-avatar-name';
+    // v4.1.0: 머리 위 상태 배지 (업무 중 00:07 등)
+    const status = document.createElement('div');
+    status.className = 'cloud-avatar-status';
+    status.hidden = true;
     inner.appendChild(slot);
     inner.appendChild(art);
     inner.appendChild(shadow);
+    inner.appendChild(status);
     inner.appendChild(name);
     el.appendChild(inner);
     els.cloudAvatars.appendChild(el);
-    p.el = el; p.innerEl = inner; p.artEl = art; p.bubbleSlot = slot; p.nameEl = name;
+    p.el = el; p.innerEl = inner; p.artEl = art; p.bubbleSlot = slot; p.nameEl = name; p.statusEl = status;
     art.addEventListener('click', (event) => {
       event.stopPropagation();
       if (cloudIsMe(p.id)) {
@@ -6325,6 +6366,7 @@
         accessories: p.accessories || [],
         sitting: isMe ? (c.sitting || null) : (p.sitting || null),
         vehicle: isMe ? (c.vehicle || null) : (p.vehicle || null),
+        work: isMe ? (c.work || null) : (p.work || null),
         floor: c.floor,
         isMe
       });
@@ -6364,6 +6406,22 @@
     const y = isMe ? c.myPos.y : p.dy;
     p.el.dataset.wx = x.toFixed(1);
     p.el.dataset.wy = y.toFixed(1);
+    // v4.1.0: 머리 위 상태 배지 — 업무 중 00:07
+    if (p.statusEl) {
+      const w = isMe ? (c.work || null) : (p.work || null);
+      const sitting = isMe ? c.sitting : p.sitting;
+      const working = Boolean(w && sitting && sitting.seatId === w.seatId);
+      if (working) {
+        const remain = isMe && c.work ? workRemainingMs(c.work) : (Number(w.endsAt) - Date.now());
+        const label = remain > 0 ? `업무 중 ${formatMmSs(remain)}` : '업무 완료';
+        if (p.statusEl.textContent !== label) p.statusEl.textContent = label;
+        if (p.statusEl.hidden) p.statusEl.hidden = false;
+        p.el.classList.add('is-working');
+      } else {
+        if (!p.statusEl.hidden) p.statusEl.hidden = true;
+        p.el.classList.remove('is-working');
+      }
+    }
     if (c.mode3d && c.three) {
       // 3D 좌표를 화면 픽셀로 투영(Project): 발밑 → 왼쪽/위, 키 → --av-h
       const foot = c.three.project(x, y, 0);
@@ -6688,6 +6746,7 @@
   function cloudFrame(dt, ts) {
     const c = state.cloud;
     if (!c.open || !els.cloudViewport) return;
+    tickCloudLive(ts);
     const my = c.myPos;
     const moveSpeed = c.vehicle ? CLOUD_VEHICLE_SPEED : CLOUD_MOVE_SPEED;
     let movedNow = false;
@@ -7350,6 +7409,14 @@
     c.prompt = null;
     c.promptKey = '';
     c.floorSwitching = false;
+    // v4.1.0: 화면을 떠나면 근무·도박장 상태 초기화 (서버는 cloud-leave에서 자동 취소·환불)
+    c.work = null;
+    c.workFinishing = false;
+    c.casino = null;
+    c.casinoSpinAnim = null;
+    c.casinoSpinAnimSpin = null;
+    c.roulette3dSpin = null;
+    updateCloudWorkStatus();
     if (els.cloudPanel) els.cloudPanel.hidden = true;
     if (els.cloudFullmap) els.cloudFullmap.hidden = true;
     if (els.cloudMinimap) els.cloudMinimap.setAttribute('aria-expanded', 'false');
@@ -7548,6 +7615,13 @@
         c.view.cy = c.myPos.y;
         clampCloudCamera(true);
         applyCloudCamera();
+        // v4.1.0: 도박장 상태 · 진행 중인 근무 복원
+        c.casino = msg.casino || null;
+        c.casinoResult = c.casino ? c.casino.lastResult : null;
+        c.casinoSpinAnim = null;
+        c.work = null;
+        if (msg.you && msg.you.work) setMyWorkSession(msg.you.work, Date.parse(msg.serverTime) || Date.now());
+        refreshCloudWork();
         updateCloudHud();
         updateCloudPrompt(true);
         startCloudLoop();
@@ -7559,6 +7633,37 @@
       }
       case 'cloud-citizen': {
         if (msg.citizen) applyCitizenSnapshot(msg.citizen);
+        break;
+      }
+      case 'cloud-work': {
+        // v4.1.0: 같은 층 참가자의 근무 상태(타이핑 모션 · 업무 중 배지) 동기화
+        const p = msg.id ? c.participants.get(msg.id) : null;
+        if (p) p.work = msg.work || null;
+        if (msg.id && cloudIsMe(msg.id) && !msg.work && c.work) setMyWorkSession(null);
+        if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+        break;
+      }
+      case 'cloud-casino-state': {
+        c.casino = msg.state || null;
+        if (c.panel && c.panel.kind === 'casino' && !c.casinoSpinAnim) renderCityPanel();
+        break;
+      }
+      case 'cloud-casino-spin': {
+        if (msg.state) c.casino = msg.state;
+        const spin = msg.spin || (msg.state && msg.state.spin) || null;
+        c.casinoSpinAnim = null;
+        if (spin) startCasinoSpin(spin);
+        break;
+      }
+      case 'cloud-casino-end': {
+        if (msg.state) c.casino = msg.state;
+        c.casinoResult = msg.result || (msg.state && msg.state.lastResult) || null;
+        c.casinoSpinAnim = null;
+        if (c.casinoResult) {
+          const mine = c.you && c.casinoResult.winnerId === c.you.id;
+          showToast(mine ? `돌림판 승리! +${formatWon(c.casinoResult.total)}을(를) 땄어요!` : `돌림판 결과: ${c.casinoResult.winnerNickname}님이 ${formatWon(c.casinoResult.total)}을(를) 가져갔어요.`);
+        }
+        if (c.panel && c.panel.kind === 'casino') renderCityPanel();
         break;
       }
       case 'cloud-pose': {
@@ -7776,8 +7881,8 @@
   const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집' };
   const CLOUD_PANEL_TITLES = {
     restaurant: '구름 식당', cafe: '구름 카페', mart: '구름 마트', accessory: '악세서리 상점',
-    dealer: '자동차 전시장', housing: '주거 단지 · 내 집', work: '구름 일터',
-    inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내'
+    dealer: '자동차 전시장', housing: '주거 단지 · 내 집', work: '구름 일터 · 근무',
+    inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내', casino: '구름 도박장 · 돌림판'
   };
 
   function cloudDefaultCitizen() {
@@ -7785,7 +7890,7 @@
       accountId: null, guest: true, coins: 0, totalEarned: 0, tier: 1, tierLabel: '1층 새내기', maxTier: 5,
       currentFloor: 1, energy: 100, maxEnergy: 100, owned: [],
       equipped: { accessories: [], vehicle: null, home: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
-      nextTierAt: 1000, canTierUp: false, thresholds: [1000, 4000, 12000, 30000], unlockedFloors: [1]
+      nextTierAt: 15000, canTierUp: false, thresholds: [15000, 55000, 160000, 400000], unlockedFloors: [1], workSession: null
     };
   }
   function cloudCitizen() { return state.cloud.citizen || cloudDefaultCitizen(); }
@@ -7859,11 +7964,11 @@
   function updateCloudHud() {
     const c = state.cloud;
     const cit = cloudCitizen();
-    if (els.cloudCoins) els.cloudCoins.textContent = Number(cit.coins || 0).toLocaleString('ko-KR');
+    if (els.cloudCoins) els.cloudCoins.textContent = formatWon(cit.coins);
     if (els.cloudTier) {
       const next = cit.nextTierAt;
       els.cloudTier.textContent = cit.tierLabel || `${cit.tier}층`;
-      els.cloudTier.title = cit.tier >= 5 ? '최고 계급이에요' : `다음 승급: 누적 수익 ${next ? Number(next).toLocaleString('ko-KR') : '?'}코인 (지금 ${Number(cit.totalEarned || 0).toLocaleString('ko-KR')}코인)`;
+      els.cloudTier.title = cit.tier >= 5 ? '최고 계급이에요' : `다음 승급: 누적 수익 ${next ? formatWon(next) : '?'} (지금 ${formatWon(cit.totalEarned)})`;
     }
     if (els.cloudEnergy) els.cloudEnergy.textContent = String(cit.energy == null ? 100 : cit.energy);
     if (els.cloudEnergyFill) els.cloudEnergyFill.style.width = `${Math.max(0, Math.min(100, Number(cit.energy) || 0))}%`;
@@ -7880,7 +7985,7 @@
     if (els.cloudSubtitle) {
       const fi = c.floorInfo || cloudFloorList().find((x) => Number(x.floor) === c.floor);
       const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
-      els.cloudSubtitle.textContent = `${nm} · 걷기 이동 · 의자에 앉고 시설을 이용해 돈을 벌어요`;
+      els.cloudSubtitle.textContent = `${nm} · 의자에 앉아 근무하고, 돌림판으로 돈을 뺏어요`;
     }
     // v4.0.2: 현재 층의 미니맵·확장 지도 갱신 + 미니맵을 HUD 바로 아래에 배치
     ensureCloudMapsForFloor();
@@ -7922,7 +8027,7 @@
       btn.setAttribute('aria-label', `${cloudFloorLabel(n)}${locked ? ' (잠김)' : ''}`);
       const f = floors.find((x) => Number(x.floor) === n);
       btn.title = locked
-        ? `${n}층 · 잠김 (${n}층 계급 필요 · 누적 수익 ${f && f.unlockAt ? Number(f.unlockAt).toLocaleString('ko-KR') : '?'}코인)`
+        ? `${n}층 · 잠금 (${n}층 계급 필요 · 누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})`
         : `${cloudFloorLabel(n)}${f && f.payMult ? ` · 보상 ×${f.payMult}` : ''}`;
     }
   }
@@ -7934,7 +8039,7 @@
     if (c.citizenGuest) { needCloudLogin(); return; }
     if (n > (c.tier || 1)) {
       const f = cloudFloorList().find((x) => Number(x.floor) === n);
-      showToast(`${n}층은 아직 잠겨 있어요. ${n}층 계급(누적 수익 ${f && f.unlockAt ? Number(f.unlockAt).toLocaleString('ko-KR') : '?'}코인)이 필요해요.`);
+      showToast(`${n}층은 아직 잠겨 있어요. ${n}층 계급(누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})이 필요해요.`);
       const btn = els.cloudFloorBar && els.cloudFloorBar.querySelector(`.cloud-floor-btn[data-floor="${n}"]`);
       if (btn) { btn.classList.add('shake'); window.setTimeout(() => btn.classList.remove('shake'), 450); }
       return;
@@ -7973,6 +8078,12 @@
     c.sitting = null;
     c.myTarget = null;
     c.keys.clear();
+    // v4.1.0: 층을 옮기면 진행 중인 근무는 서버에서 취소됨 · 새 층의 돌림판 상태로 교체
+    c.work = null;
+    updateCloudWorkStatus();
+    c.casino = (data && data.casino) || null;
+    c.casinoResult = c.casino ? c.casino.lastResult : null;
+    c.casinoSpinAnim = null;
     if (data && Number.isFinite(Number(data.x))) c.myPos.x = Number(data.x);
     if (data && Number.isFinite(Number(data.y))) c.myPos.y = Number(data.y);
     c.lastSent.x = c.myPos.x;
@@ -8002,10 +8113,23 @@
     updateCloudHud();
     updateCloudPrompt(true);
     if (c.popoverId) closeCloudPopover();
+    refreshCloudWork();
     showToast(`${(c.floorInfo && c.floorInfo.name) || cloudFloorLabel(floor)}으로 이동했어요.`);
   }
 
   // ---- 좌석 앉기 / 일어나기 ----
+  // v4.1.0: 업무용 의자(work0-chair-00 …)와 도박장 의자(casino-seat-0…5) 구분
+  function cloudWorkChairInfo(seatId) {
+    const m = /^work(\d)-chair-(\d)(\d)$/.exec(String(seatId || ''));
+    if (!m) return null;
+    const f = Math.max(1, Math.min(5, Number(state.cloud.floor) || 1));
+    const slot = Number(m[1]);
+    const ids = CLOUD_JOB_IDS[f] || CLOUD_JOB_IDS[1];
+    const names = CLOUD_FLOOR_JOBS[f] || CLOUD_FLOOR_JOBS[1];
+    return { slot, jobId: ids[slot] || null, jobName: names[slot] || '구름 일터', row: Number(m[2]), col: Number(m[3]) };
+  }
+  function isCloudWorkSeat(seatId) { return Boolean(cloudWorkChairInfo(seatId)); }
+  function isCloudCasinoSeat(seatId) { return /^casino-seat-\d$/.test(String(seatId || '')); }
   function sitOnSeat(seat) {
     const c = state.cloud;
     if (!c.joined || !seat) return;
@@ -8025,10 +8149,19 @@
     }
     if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
     updateCloudPrompt(true);
+    // v4.1.0: 업무용 의자 → 근무 패널 / 도박장 의자 → 돌림판 패널
+    if (seat.kind === 'office-chair' || isCloudWorkSeat(seat.id)) {
+      const info = cloudWorkChairInfo(seat.id);
+      if (info) openCityPanel('work', { job: info.jobId, jobName: info.jobName, seatId: seat.id });
+    } else if (seat.kind === 'casino' || isCloudCasinoSeat(seat.id)) {
+      openCityPanel('casino', { seatId: seat.id });
+    }
   }
   function standUpFromSeat() {
     const c = state.cloud;
     if (!c.sitting) return;
+    // v4.1.0: 근무 중에 일어나면 취소(미지급)
+    if (c.work) cancelCloudWork({ silent: true });
     c.sitting = null;
     const me = c.you ? c.participants.get(c.you.id) : null;
     if (me) me.sitting = null;
@@ -8037,6 +8170,7 @@
     }
     if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
     updateCloudPrompt(true);
+    if (c.panel && (c.panel.kind === 'work' || c.panel.kind === 'casino')) rerenderPanel();
   }
 
   // ---- 근접 프롬프트 (앉기 / 시설 이용 / 일어나기) ----
@@ -8101,7 +8235,7 @@
     if (it.type === 'elevator') { openCityPanel('elevator'); return; }
     if (it.type === 'info') { openCityPanel('info'); return; }
     if (it.type === 'rest') { doCloudRest(); return; }
-    if (it.type === 'work') { openCityPanel('work', { job: it.job, jobName: it.jobName }); return; }
+    if (it.type === 'work') { openCityPanel('work', { job: it.job, jobName: it.jobName, seatId: null }); return; }
     if (it.type === 'shop') { openCityPanel(it.shop, it.shop === 'housing' ? { homeId: it.homeId } : null); return; }
   }
 
@@ -8158,7 +8292,7 @@
     const add = (el) => { body.appendChild(el); return el; };
 
     if (c.citizenGuest) {
-      const notice = add(mkEl('div', 'cloud-panel-notice', '게스트로 구경 중이에요. 로그인하면 일해서 코인을 벌고 상점·자동차·집을 살 수 있어요.'));
+      const notice = add(mkEl('div', 'cloud-panel-notice', '게스트로 구경 중이에요. 로그인하면 근무해서 원을 벌고 상점·자동차·집을 살 수 있어요.'));
       const lb = mkEl('button', 'btn primary small', '로그인 / 회원가입');
       lb.type = 'button';
       lb.addEventListener('click', () => needCloudLogin());
@@ -8168,11 +8302,12 @@
 
     if (panel.kind === 'elevator' || panel.kind === 'info') {
       if (panel.kind === 'info') {
-        add(mkEl('p', 'cloud-panel-desc', '구름 도시는 5개 층으로 이루어져 있어요. 1층에서 일을 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요.'));
+        add(mkEl('p', 'cloud-panel-desc', '구름 도시는 5개 층으로 이루어져 있어요. 1층에서 근무를 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요. 실제 10초가 게임 1시간이고, 1층 시급은 1,000원이에요.'));
         const list = add(mkEl('ul', 'cloud-info-list'));
-        list.appendChild(mkEl('li', '', '일터에서 일하면 기운을 쓰고 코인을 벌어요. 운이 좋으면 대성공·잭팟·피버 보너스!'
+        list.appendChild(mkEl('li', '', '일터의 업무용 의자에 앉아 1·2·3시간 근무하면 기운을 쓰고 원을 벌어요. 운이 좋으면 대성공·잭팟·피버 보너스!'
         ));
-        list.appendChild(mkEl('li', '', '식당·카페 음식은 기운과 일 보상 버프를, 마트의 네잎클로버는 운 보정을 줘요.'));
+        list.appendChild(mkEl('li', '', '구름 도박장의 돌림판 테이블에 2명 이상 앉아 서로 판돈을 걸면, 승자가 판돈 전체를 가져가요.'));
+        list.appendChild(mkEl('li', '', '식당·카페 음식은 기운과 근무 보상 버프를, 마트의 네잎클로버는 운 보정을 줘요.'));
         list.appendChild(mkEl('li', '', '악세서리는 내 아바타에 즉시 장착되고, 자동차를 타면 440 속도로 도로를 달려요.'));
         list.appendChild(mkEl('li', '', '집을 사면 주거 단지의 내 집에서 쉬어 기운을 100까지 회복할 수 있어요.'));
       }
@@ -8183,7 +8318,7 @@
         const row = mkEl('div', 'cloud-floor-row' + (n === c.floor ? ' current' : '') + (locked ? ' locked' : ''));
         const info = mkEl('div', 'cloud-floor-row-info');
         info.appendChild(mkEl('strong', '', f.name));
-        info.appendChild(mkEl('span', '', locked ? `잠김 · ${n}층 계급 필요 (누적 수익 ${Number(f.unlockAt || 0).toLocaleString('ko-KR')}코인)` : `일 보상 ×${f.payMult}${n === c.floor ? ' · 지금 여기' : ''}`));
+        info.appendChild(mkEl('span', '', locked ? `잠금 · ${n}층 계급 필요 (누적 수익 ${formatWon(f.unlockAt || 0)})` : `근무 보상 ×${f.payMult}${n === c.floor ? ' · 지금 여기' : ''}`));
         row.appendChild(info);
         const btn = mkEl('button', 'btn small ' + (locked ? 'ghost' : (n === c.floor ? 'secondary' : 'primary')), locked ? '잠김' : (n === c.floor ? '현재 층' : '이동'));
         btn.type = 'button';
@@ -8198,51 +8333,227 @@
 
     if (panel.kind === 'work') {
       const jobs = (cat && cat.jobs) || [];
-      const job = jobs.find((j) => j.id === panel.job) || jobs.find((j) => j.floor === c.floor) || null;
+      const seatInfo = panel.seatId ? cloudWorkChairInfo(panel.seatId) : null;
+      const wantJobId = panel.job || (seatInfo && seatInfo.jobId) || null;
+      const job = jobs.find((j) => j.id === wantJobId) || jobs.find((j) => j.floor === c.floor) || null;
       const fi = cloudFloorList().find((f) => Number(f.floor) === c.floor);
       if (!job) { add(mkEl('p', 'cloud-panel-desc', '이 층의 일터 정보를 불러오는 중이에요…')); return; }
+      const myWork = c.work;
+      const seatedInfo = c.sitting ? cloudWorkChairInfo(c.sitting.seatId) : null;
+      const seatedHere = Boolean(c.sitting && isCloudWorkSeat(c.sitting.seatId) && seatedInfo && seatedInfo.jobId === job.id);
       const card = add(mkEl('div', 'cloud-work-card'));
       card.appendChild(mkEl('h4', '', job.name));
       card.appendChild(mkEl('p', 'cloud-panel-desc', job.desc || ''));
       const meta = mkEl('div', 'cloud-work-meta');
-      meta.appendChild(mkEl('span', 'cloud-chip', `기본 일당 ${job.base}코인`));
-      meta.appendChild(mkEl('span', 'cloud-chip', `기력 -${job.energy}`));
-      meta.appendChild(mkEl('span', 'cloud-chip', `${job.floor}층 · 보상 ×${fi ? fi.payMult : 1}`));
+      meta.appendChild(mkEl('span', 'cloud-chip', `시급 ${formatWon(job.base)} (게임 1시간 = 10초)`));
+      meta.appendChild(mkEl('span', 'cloud-chip', `기운 -${job.energy}/시간`));
+      meta.appendChild(mkEl('span', 'cloud-chip', `${job.floor}층 · 시급 ×${fi ? fi.payMult : 1} → ${formatWon(Math.round(job.base * (fi ? fi.payMult : 1)))}/시간`));
       card.appendChild(meta);
       const buffs = cit.equipped && cit.equipped.buffs ? cit.equipped.buffs : null;
       if (buffs && ((buffs.workUses > 0) || (buffs.charmUses > 0))) {
-        const b = mkEl('div', 'cloud-buff-line', `적용 중인 버프: ${buffs.workUses > 0 ? `일 보상 ×${buffs.workMult} (${buffs.workUses}회 남음) ` : ''}${buffs.charmUses > 0 ? `· 행운 보정 +${buffs.charm} (${buffs.charmUses}회 남음)` : ''}`);
+        const b = mkEl('div', 'cloud-buff-line', `적용 중인 버프: ${buffs.workUses > 0 ? `근무 보상 ×${buffs.workMult} (${buffs.workUses}회 남음) ` : ''}${buffs.charmUses > 0 ? `· 행운 보정 +${buffs.charm} (${buffs.charmUses}회 남음)` : ''}`);
         card.appendChild(b);
       }
-      const workBtn = mkEl('button', 'btn primary cloud-work-btn', c.panelBusy ? '일하는 중…' : `일하기 (기운 ${job.energy} 소모)`);
-      workBtn.type = 'button';
-      workBtn.id = 'cloud-work-btn';
-      workBtn.disabled = Boolean(c.panelBusy) || Number(cit.energy) < Number(job.energy);
-      if (!c.panelBusy && Number(cit.energy) < Number(job.energy)) workBtn.textContent = `기운이 부족해요 (${cit.energy}/${job.energy}) — 음식을 먹어요`;
-      workBtn.addEventListener('click', () => doCloudWork(job.id));
-      card.appendChild(workBtn);
+
+      if (myWork && myWork.jobId === job.id) {
+        // v4.1.0: 근무 중 — 진행 바·남은 시간 (실시간은 tick에서 갱신)
+        const box = add(mkEl('div', 'cloud-work-session'));
+        box.id = 'cloud-work-session';
+        box.appendChild(mkEl('strong', '', `${myWork.jobName} · ${myWork.hours}시간 근무 중`));
+        const bar = mkEl('div', 'cloud-work-bar');
+        const fill = mkEl('i', '');
+        fill.id = 'cloud-work-session-fill';
+        bar.appendChild(fill);
+        box.appendChild(bar);
+        const time = mkEl('span', 'cloud-work-time', '00:00');
+        time.id = 'cloud-work-session-time';
+        box.appendChild(time);
+        box.appendChild(mkEl('span', 'cloud-panel-hint', '의자에 앉은 채 끝까지 근무하면 급여가 지급돼요. 중간에 일어나면 취소되어 미지급!'));
+        card.appendChild(box);
+        updateWorkPanelLive();
+      } else if (myWork) {
+        add(mkEl('div', 'cloud-panel-notice', `${myWork.jobName}에서 ${myWork.hours}시간 근무 중이에요. 지금 근무를 먼저 마쳐 주세요.`));
+      } else {
+        add(mkEl('h5', 'cloud-panel-sub', '근무 시간 선택'));
+        const optWrap = add(mkEl('div', 'cloud-work-hours'));
+        if (!Number.isInteger(c.panelHours) || ![1, 2, 3].includes(c.panelHours)) c.panelHours = 1;
+        for (const h of [1, 2, 3]) {
+          const b = mkEl('button', 'cloud-work-hour' + (c.panelHours === h ? ' active' : ''), `${h}시간 (${h * 10}초)`);
+          b.type = 'button';
+          b.dataset.hours = String(h);
+          b.setAttribute('aria-pressed', c.panelHours === h ? 'true' : 'false');
+          b.addEventListener('click', () => { state.cloud.panelHours = h; rerenderPanel(); });
+          optWrap.appendChild(b);
+        }
+        const hours = c.panelHours || 1;
+        const payMult = fi ? fi.payMult : 1;
+        const expect = Math.round(job.base * hours * payMult);
+        add(mkEl('p', 'cloud-work-estimate', `예상 급여: ${formatWon(job.base)} × ${hours}시간 × 층 ${payMult} = ${formatWon(expect)}~ (운(Luck)·버프에 따라 달라져요) · 기운 -${job.energy * hours}`));
+        const energyNeed = job.energy * hours;
+        const workBtn = mkEl('button', 'btn primary cloud-work-btn', '');
+        workBtn.type = 'button';
+        workBtn.id = 'cloud-work-btn';
+        let label;
+        if (!seatedHere) label = '업무용 의자에 앉아야 시작할 수 있어요';
+        else if (c.panelBusy) label = '근무 시작하는 중…';
+        else if (Number(cit.energy) < energyNeed) label = `기운이 부족해요 (${cit.energy}/${energyNeed}) — 음식을 먹어요`;
+        else label = `근무 시작 (${hours}시간 · ${hours * 10}초 · 기운 -${energyNeed})`;
+        workBtn.textContent = label;
+        workBtn.disabled = Boolean(c.panelBusy) || !seatedHere || Number(cit.energy) < energyNeed;
+        workBtn.addEventListener('click', () => doCloudWorkStart(job.id, c.sitting ? c.sitting.seatId : null, hours));
+        card.appendChild(workBtn);
+        if (!seatedHere) add(mkEl('p', 'cloud-panel-hint', '일터 안 책상 앞 업무용 의자를 눌러 앉으면 근무를 시작할 수 있어요. 의자에 앉으면 이 패널이 열려요.'));
+      }
+
       if (c.lastWork && c.lastWork.job === job.id) {
         const lw = add(mkEl('div', 'cloud-last-work' + (c.lastWork.luck.id === 'mishap' ? ' bad' : ''), ''));
         lw.appendChild(mkEl('strong', '', `최근 결과 · ${c.lastWork.luck.label}`));
-        lw.appendChild(mkEl('span', '', `${c.lastWork.jobName}: 기본 ${c.lastWork.base} × 층 ${c.lastWork.floorMult} × 운 ${c.lastWork.luck.mult}${c.lastWork.buffMult > 1 ? ` × 버프 ${c.lastWork.buffMult}` : ''} = ${c.lastWork.amount}${c.lastWork.bonus ? ` + 보너스 ${c.lastWork.bonus}` : ''} → +${c.lastWork.total}코인`));
+        lw.appendChild(mkEl('span', '', `${c.lastWork.jobName}: 시급 ${formatWon(c.lastWork.base)} × ${c.lastWork.hours}시간 × 층 ${c.lastWork.floorMult} × 운 ${c.lastWork.luck.mult}${c.lastWork.buffMult > 1 ? ` × 버프 ${c.lastWork.buffMult}` : ''} = ${formatWon(c.lastWork.amount)}${c.lastWork.bonus ? ` + 보너스 ${formatWon(c.lastWork.bonus)}` : ''} → +${formatWon(c.lastWork.total)}`));
       }
       add(mkEl('h5', 'cloud-panel-sub', '운(Luck) 확률'));
       const luckList = add(mkEl('div', 'cloud-luck-list'));
       for (const l of ((cat && cat.luck) || [])) {
         const row = mkEl('div', 'cloud-luck-row luck-' + l.id);
         row.appendChild(mkEl('strong', '', l.label));
-        row.appendChild(mkEl('span', '', `×${l.mult}${l.bonus ? ` + ${l.bonus}` : ''}`));
+        row.appendChild(mkEl('span', '', `×${l.mult}${l.bonus ? ` + ${formatWon(l.bonus)} ×층` : ''}`));
         luckList.appendChild(row);
       }
-      add(mkEl('p', 'cloud-panel-hint', '일 사이에는 잠깐 숨을 고르는 쿨다운이 있어요. 기운은 음식·음료로 회복! (E 키로도 바로 일할 수 있어요)'));
+      add(mkEl('p', 'cloud-panel-hint', '근무 중에는 의자에 앉아 타이핑하는 모습과 머리 위 "업무 중" 배지가 보여요. 게임 1시간 = 실제 10초! 기운은 음식·음료로 회복!'));
+      return;
+    }
+
+    if (panel.kind === 'casino') {
+      // v4.1.0: 2인 이상 돌림판 도박장 패널
+      const st = c.casino || null;
+      const mySeatId = c.sitting && isCloudCasinoSeat(c.sitting.seatId) ? c.sitting.seatId : null;
+      const myId = c.you ? c.you.id : null;
+      const minPlayers = (st && st.minPlayers) || 2;
+      if (!st) { add(mkEl('p', 'cloud-panel-desc', '도박장 테이블 정보를 불러오는 중이에요…')); return; }
+      const phase = st.phase || 'betting';
+      const bets = Array.isArray(st.bets) ? st.bets : [];
+      const total = Number(st.total) || 0;
+      const presets = Array.isArray(st.presets) && st.presets.length ? st.presets : CLOUD_CASINO_PRESETS;
+      const seated = Array.isArray(st.seated) ? st.seated : [];
+      add(mkEl('p', 'cloud-panel-desc', '같은 테이블 의자에 2명 이상 앉아 판돈을 걸면 돌림판을 돌릴 수 있어요. 건 금액 비율만큼 섹터(당첨 확률)가 정해지고, 승자가 판돈 전체를 가져가요.'));
+      const seatLine = add(mkEl('div', 'casino-seat-line'));
+      seatLine.appendChild(mkEl('span', 'cloud-chip', `테이블 ${seated.length}명 착석`));
+      if (seated.length < minPlayers) seatLine.appendChild(mkEl('span', 'cloud-chip warn', '2명 이상 앉아야 돌림판을 돌릴 수 있어요'));
+      if (!mySeatId) seatLine.appendChild(mkEl('span', 'cloud-chip', '도박장 의자에 앉으면 참여'));
+
+      const wheelWrap = add(mkEl('div', 'casino-wheel-wrap'));
+      wheelWrap.id = 'casino-wheel-wrap';
+      wheelWrap.appendChild(buildCasinoWheel(bets, total, myId));
+      const rotor = wheelWrap.querySelector('.casino-wheel-rotor');
+      if (rotor) {
+        if (c.casinoSpinAnim) {
+          const remain = Math.max(200, c.casinoSpinAnim.absEnd - Date.now());
+          setCasinoRotor(rotor, c.casinoWheelRot, remain);
+        } else {
+          setCasinoRotor(rotor, c.casinoWheelRot, 0);
+        }
+      }
+      const legend = add(mkEl('div', 'casino-legend'));
+      if (!bets.length) {
+        legend.appendChild(mkEl('p', 'cloud-panel-hint', phase === 'spinning' ? '돌림판이 돌아가는 중…' : '아직 판돈을 건 사람이 없어요. 아래에서 판돈을 걸어 보세요.'));
+      } else {
+        for (const b of bets) {
+          const row = mkEl('div', 'casino-legend-row' + (b.id === myId ? ' me' : ''));
+          const dot = mkEl('span', 'casino-dot');
+          dot.style.background = b.color || '#3b5bdb';
+          row.appendChild(dot);
+          row.appendChild(mkEl('strong', 'casino-legend-name', b.nickname || '참가자'));
+          row.appendChild(mkEl('span', 'casino-legend-amount', formatWon(b.amount)));
+          row.appendChild(mkEl('span', 'casino-legend-prob', `${Math.round((Number(b.probability) || 0) * 1000) / 10}%`));
+          legend.appendChild(row);
+        }
+        const sum = mkEl('div', 'casino-legend-total');
+        sum.appendChild(mkEl('span', '', `총 판돈 ${bets.length}명`));
+        sum.appendChild(mkEl('strong', '', formatWon(total)));
+        legend.appendChild(sum);
+      }
+
+      if (phase === 'spinning' && st.spin) {
+        const box = add(mkEl('div', 'casino-result spinning'));
+        box.id = 'casino-result-box';
+        const remainS = Math.max(0, Math.ceil((Number(st.spin.endsAt) - Date.now()) / 1000));
+        box.appendChild(mkEl('span', 'casino-result-text', `돌림판이 돌아가는 중… ${remainS}초`));
+      } else if (st.lastResult) {
+        const res = st.lastResult;
+        const meWon = res.winnerId === myId;
+        const box = add(mkEl('div', 'casino-result' + (meWon ? ' won' : '')));
+        box.id = 'casino-result-box';
+        box.appendChild(mkEl('strong', '', meWon ? `내가 이겼어요! +${formatWon(res.total)}` : `${res.winnerNickname}님 승리 · 팟 ${formatWon(res.total)}`));
+        box.appendChild(mkEl('span', '', meWon ? '다른 사람이 건 판돈까지 전부 가져갔어요.' : '건 판돈은 사라졌어요. 다음 판에 다시 도전!'));
+      }
+
+      if (phase === 'betting' && mySeatId && !c.citizenGuest) {
+        const mine = bets.find((b) => b.id === myId) || null;
+        if (mine) {
+          const box = add(mkEl('div', 'casino-mine'));
+          box.id = 'casino-mine';
+          box.appendChild(mkEl('strong', '', `내 베팅: ${formatWon(mine.amount)} 확정`));
+          box.appendChild(mkEl('span', '', `당첨 확률 ${Math.round((Number(mine.probability) || 0) * 1000) / 10}%`));
+          const cancelBtn = mkEl('button', 'btn secondary small', '베팅 취소');
+          cancelBtn.type = 'button';
+          cancelBtn.id = 'casino-bet-cancel';
+          cancelBtn.addEventListener('click', () => cancelCasinoBet());
+          box.appendChild(cancelBtn);
+          body.appendChild(box);
+        }
+        add(mkEl('h5', 'cloud-panel-sub', '판돈 걸기'));
+        const betRow = add(mkEl('div', 'casino-bet-row'));
+        for (const p of presets) {
+          const b = mkEl('button', 'casino-bet-preset' + (c.casinoBet === p ? ' active' : ''), formatWon(p));
+          b.type = 'button';
+          b.dataset.bet = String(p);
+          b.setAttribute('aria-pressed', c.casinoBet === p ? 'true' : 'false');
+          b.addEventListener('click', () => { state.cloud.casinoBet = p; state.cloud.casinoBetInput = ''; rerenderPanel(); });
+          betRow.appendChild(b);
+        }
+        const input = mkEl('input', 'casino-bet-input');
+        input.type = 'number';
+        input.min = '1';
+        input.step = '100';
+        input.inputMode = 'numeric';
+        input.id = 'casino-bet-input';
+        input.placeholder = '직접 입력';
+        input.setAttribute('aria-label', '직접 판돈 입력');
+        input.value = c.casinoBetInput || '';
+        input.addEventListener('input', () => { state.cloud.casinoBetInput = input.value; const btn = document.getElementById('casino-bet-confirm'); if (btn) updateCasinoBetButton(btn); });
+        betRow.appendChild(input);
+        const confirmBtn = mkEl('button', 'btn primary small casino-bet-confirm', '');
+        confirmBtn.type = 'button';
+        confirmBtn.id = 'casino-bet-confirm';
+        updateCasinoBetButton(confirmBtn);
+        confirmBtn.addEventListener('click', () => placeCasinoBet(casinoBetAmount()));
+        betRow.appendChild(confirmBtn);
+      } else if (!mySeatId) {
+        add(mkEl('p', 'cloud-panel-hint', '도박장 중앙 테이블 주위 의자(6석)에 앉으면 판돈을 걸고 돌림판을 돌릴 수 있어요.'));
+      }
+
+      const spinBtn = add(mkEl('button', 'btn primary casino-spin-btn', ''));
+      spinBtn.type = 'button';
+      spinBtn.id = 'casino-spin-btn';
+      if (phase === 'spinning') {
+        spinBtn.textContent = '돌림판이 돌아가는 중…';
+        spinBtn.disabled = true;
+      } else {
+        const ready = Boolean(mySeatId) && bets.length >= minPlayers;
+        spinBtn.textContent = ready ? `돌림판 돌리기 (팟 ${formatWon(total)})` : '돌림판 돌리기';
+        spinBtn.disabled = !ready;
+      }
+      spinBtn.addEventListener('click', () => requestCasinoSpin());
+      if (phase !== 'spinning' && bets.length < minPlayers) {
+        add(mkEl('p', 'cloud-panel-hint', `2명 이상 앉아야 돌림판을 돌릴 수 있어요. (베팅 확정 ${bets.length}명 · 앉은 사람 ${seated.length}명)`));
+      }
       return;
     }
 
     if (panel.kind === 'inventory') {
       const buffs = cit.equipped && cit.equipped.buffs ? cit.equipped.buffs : null;
       const summary = add(mkEl('div', 'cloud-inv-summary'));
-      summary.appendChild(mkEl('span', 'cloud-chip', `보유 코인 ${Number(cit.coins).toLocaleString('ko-KR')}`));
-      summary.appendChild(mkEl('span', 'cloud-chip', `누적 수익 ${Number(cit.totalEarned).toLocaleString('ko-KR')}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `보유 ${formatWon(cit.coins)}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `누적 수익 ${formatWon(cit.totalEarned)}`));
       summary.appendChild(mkEl('span', 'cloud-chip', `기운 ${cit.energy}/${cit.maxEnergy}`));
       if (buffs && (buffs.workUses > 0 || buffs.charmUses > 0)) {
         add(mkEl('div', 'cloud-buff-line', `버프: ${buffs.workUses > 0 ? `일 보상 ×${buffs.workMult} (${buffs.workUses}회) ` : ''}${buffs.charmUses > 0 ? `행운 +${buffs.charm} (${buffs.charmUses}회)` : ''}`));
@@ -8333,12 +8644,12 @@
         right.appendChild(b);
       }
     } else {
-      const priceBtn = mkEl('button', 'btn small primary cloud-buy-btn', `${Number(item.price).toLocaleString('ko-KR')}코인 · 구매`);
+      const priceBtn = mkEl('button', 'btn small primary cloud-buy-btn', `${formatWon(item.price)} · 구매`);
       priceBtn.type = 'button';
       priceBtn.dataset.buy = item.id;
       priceBtn.disabled = locked || cit.coins < item.price;
       if (locked) priceBtn.textContent = `${item.minTier}층 계급 필요`;
-      else if (cit.coins < item.price) priceBtn.textContent = `${Number(item.price).toLocaleString('ko-KR')}코인 (코인 부족)`;
+      else if (cit.coins < item.price) priceBtn.textContent = `${formatWon(item.price)} (원 부족)`;
       priceBtn.addEventListener('click', () => doCloudBuy(item.id));
       right.appendChild(priceBtn);
       if (!unique && owned > 0) right.insertBefore(mkEl('span', 'cloud-owned-badge', `${owned}개 보유`), priceBtn);
@@ -8390,24 +8701,172 @@
     if (c.panel) renderCityPanel();
   }
 
-  async function doCloudWork(jobId) {
+  // ---- v4.1.0: 앉아서 하는 근무 (게임 1시간 = 실제 10초) ----
+  function workRemainingMs(work) {
+    if (!work) return 0;
+    if (work.endsAtLocal != null) return work.endsAtLocal - Date.now();
+    return Number(work.endsAt || 0) - Date.now();
+  }
+  function setMyWorkSession(session, serverNow) {
+    const c = state.cloud;
+    if (!session) {
+      c.work = null;
+      const me = c.you ? c.participants.get(c.you.id) : null;
+      if (me) me.work = null;
+      updateCloudWorkStatus();
+      if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+      return;
+    }
+    const nowSrv = Number(serverNow) || Date.now();
+    const remaining = Math.max(0, Number(session.endsAt) - nowSrv);
+    c.work = { ...session, endsAtLocal: Date.now() + remaining };
+    const me = c.you ? c.participants.get(c.you.id) : null;
+    if (me) me.work = session;
+    updateCloudWorkStatus();
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+  }
+  function updateCloudWorkStatus() {
+    const c = state.cloud;
+    const el = els.cloudWorkStatus;
+    if (!el) return;
+    const wasHidden = el.hidden;
+    if (!c.work) {
+      if (!el.hidden) el.hidden = true;
+    } else {
+      const w = c.work;
+      const remain = Math.max(0, workRemainingMs(w));
+      const dur = Math.max(1, Number(w.durationMs) || (Number(w.hours) || 1) * CLOUD_GAME_HOUR_MS);
+      el.hidden = false;
+      if (els.cloudWorkStatusText) els.cloudWorkStatusText.textContent = `${w.jobName} · ${w.hours}시간 근무 중`;
+      if (els.cloudWorkStatusTime) els.cloudWorkStatusTime.textContent = remain > 0 ? `남은 ${formatMmSs(remain)}` : '완료!';
+      if (els.cloudWorkStatusFill) els.cloudWorkStatusFill.style.width = `${Math.max(0, Math.min(100, (1 - remain / dur) * 100)).toFixed(1)}%`;
+    }
+    // HUD 높이가 바뀌면 바로 아래 미니맵을 다시 배치합니다.
+    if (el.hidden !== wasHidden) { try { positionCloudMinimap(); } catch (_) {} }
+  }
+  function updateWorkPanelLive() {
+    const c = state.cloud;
+    const w = c.work;
+    const fill = document.getElementById('cloud-work-session-fill');
+    const time = document.getElementById('cloud-work-session-time');
+    if (!w || !fill || !time) return;
+    const remain = Math.max(0, workRemainingMs(w));
+    const dur = Math.max(1, Number(w.durationMs) || (Number(w.hours) || 1) * CLOUD_GAME_HOUR_MS);
+    fill.style.width = `${Math.max(0, Math.min(100, (1 - remain / dur) * 100)).toFixed(1)}%`;
+    time.textContent = remain > 0 ? formatMmSs(remain) : '완료!';
+  }
+  function updateCasinoPanelLive() {
+    const c = state.cloud;
+    const st = c.casino;
+    if (!st || st.phase !== 'spinning' || !st.spin) return;
+    const el = document.querySelector('#casino-result-box .casino-result-text');
+    if (!el) return;
+    const remain = Math.max(0, Math.ceil((Number(st.spin.endsAt) - Date.now()) / 1000));
+    el.textContent = `돌림판이 돌아가는 중… ${remain}초`;
+  }
+  function cloudGameClockText() {
+    // 실제 10초 = 게임 1시간 · 하루 24시간 (자정 00:00부터 다시)
+    const gh = Math.floor(Date.now() / CLOUD_GAME_HOUR_MS) % 24;
+    return `게임 ${String(gh).padStart(2, '0')}:00`;
+  }
+  function tickCloudLive(ts) {
+    const c = state.cloud;
+    const nowMs = ts || ((window.performance && performance.now) ? performance.now() : Date.now());
+    if (nowMs - (c.lastClockTick || 0) > 120) {
+      c.lastClockTick = nowMs;
+      const text = cloudGameClockText();
+      if (text !== c.lastClockText) {
+        c.lastClockText = text;
+        if (els.cloudClock) els.cloudClock.textContent = text;
+      }
+      updateCloudWorkStatus();
+      if (c.panel) {
+        if (c.panel.kind === 'work') updateWorkPanelLive();
+        else if (c.panel.kind === 'casino') updateCasinoPanelLive();
+      }
+    }
+    // 돌림판 3D 휠을 같은 속도감(감속)으로 함께 회전시킵니다.
+    if (c.roulette3dSpin) {
+      const a = c.roulette3dSpin;
+      const t = Math.min(1, Math.max(0, (Date.now() - a.startedAt) / a.dur));
+      const ease = 1 - Math.pow(1 - t, 3);
+      c.rouletteAngle3d = a.from + (a.to - a.from) * ease;
+      if (t >= 1) c.roulette3dSpin = null;
+      if (c.mode3d && c.three && typeof c.three.setRoulette === 'function') c.three.setRoulette(c.rouletteAngle3d);
+    }
+    if (c.work) {
+      if (c.workFinishing) { /* 대기 */ }
+      else if (workRemainingMs(c.work) <= 0) {
+        const stillSeated = Boolean(c.sitting && c.sitting.seatId === c.work.seatId);
+        if (stillSeated) finishCloudWork();
+        else cancelCloudWork({ silent: true });
+      }
+    }
+  }
+
+  async function doCloudWorkStart(jobId, seatId, hours) {
     const c = state.cloud;
     if (c.citizenGuest) { needCloudLogin(); return; }
     if (c.panelBusy) return;
+    if (!seatId || !isCloudWorkSeat(seatId)) { showToast('업무용 의자에 앉아야 근무를 시작할 수 있어요.'); return; }
     c.panelBusy = true;
     rerenderPanel();
-    const r = await cloudApi('/api/cloud/work', { job: jobId });
+    const r = await cloudApi('/api/cloud/work/start', { job: jobId, seatId, hours });
     c.panelBusy = false;
     if (!r.ok) {
       if (r.json && r.json.citizen) applyCitizenSnapshot(r.json.citizen);
-      showToast(r.json.error || '일하지 못했어요.');
+      showToast(r.json.error || '근무를 시작하지 못했어요.');
+      rerenderPanel();
+      return;
+    }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    setMyWorkSession(r.json.workSession, r.json.now || Date.now());
+    showToast(`${r.json.workSession.jobName}에서 ${hours}시간 근무를 시작했어요. ${hours * 10}초 동안 의자에 앉아 있어요.`);
+    rerenderPanel();
+  }
+
+  async function finishCloudWork() {
+    const c = state.cloud;
+    if (!c.work || c.workFinishing) return;
+    c.workFinishing = true;
+    const r = await cloudApi('/api/cloud/work/finish', {});
+    c.workFinishing = false;
+    if (!r.ok) {
+      if (r.json && r.json.code === 'work_not_done') { rerenderPanel(); return; }
+      if (r.json && (r.json.code === 'no_work_session' || r.json.code === 'work_expired')) setMyWorkSession(null);
+      showToast(r.json.error || '급여를 받지 못했어요.');
       rerenderPanel();
       return;
     }
     if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
     c.lastWork = r.json.result;
+    setMyWorkSession(null);
     showCloudWorkFx(r.json.result);
+    showToast(`${r.json.result.jobName} ${r.json.result.hours}시간 근무 완료! +${formatWon(r.json.result.total)}`);
     rerenderPanel();
+  }
+
+  async function cancelCloudWork(opts = {}) {
+    const c = state.cloud;
+    if (!c.work) return;
+    setMyWorkSession(null);
+    await cloudApi('/api/cloud/work/cancel', {});
+    if (!opts.silent) { showToast('근무를 취소했어요. 급여는 지급되지 않아요.'); rerenderPanel(); }
+  }
+
+  async function refreshCloudWork() {
+    const c = state.cloud;
+    if (!c.joined || c.citizenGuest || c.workRestoring) return;
+    c.workRestoring = true;
+    try {
+      const res = await authFetch('/api/cloud/work/status', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data && data.ok) {
+        if (data.workSession) setMyWorkSession(data.workSession, data.now);
+        else if (c.work) setMyWorkSession(null);
+      }
+    } catch (_) { /* keep */ }
+    c.workRestoring = false;
   }
 
   function showCloudWorkFx(result) {
@@ -8416,9 +8875,9 @@
     el.textContent = '';
     el.className = `cloud-work-fx luck-${result.luck.id}`;
     const badge = mkEl('div', 'cloud-work-fx-badge', result.luck.label);
-    const jobline = mkEl('div', 'cloud-work-fx-job', `${result.jobName}${result.luck.id === 'mishap' ? '' : ' · 성공'}`);
-    const amount = mkEl('div', 'cloud-work-fx-amount', `+${Number(result.total).toLocaleString('ko-KR')} 코인`);
-    const detail = mkEl('div', 'cloud-work-fx-detail', `기본 ${result.base} × 층 ${result.floorMult} × 운 ${result.luck.mult}${result.buffMult > 1 ? ` × 버프 ${result.buffMult}` : ''}${result.bonus ? ` + 보너스 ${result.bonus}` : ''}`);
+    const jobline = mkEl('div', 'cloud-work-fx-job', `${result.jobName} · ${result.hours || 1}시간 근무`);
+    const amount = mkEl('div', 'cloud-work-fx-amount', `+${formatWon(result.total)}`);
+    const detail = mkEl('div', 'cloud-work-fx-detail', `시급 ${formatWon(result.base)} × ${result.hours || 1}시간 × 층 ${result.floorMult} × 운 ${result.luck.mult}${result.buffMult > 1 ? ` × 버프 ${result.buffMult}` : ''}${result.bonus ? ` + 보너스 ${formatWon(result.bonus)}` : ''}`);
     const msg = mkEl('div', 'cloud-work-fx-msg', result.luck.message || '');
     el.appendChild(badge); el.appendChild(jobline); el.appendChild(amount); el.appendChild(detail); el.appendChild(msg);
     el.hidden = false;
@@ -8430,6 +8889,145 @@
   }
   let c_workFxTimer = null;
 
+  // ---- v4.1.0: 돌림판 도박장 클라이언트 ----
+  function casinoSectorPath(cx, cy, r, a0, a1) {
+    const x0 = cx + r * Math.sin(a0), y0 = cy - r * Math.cos(a0);
+    const x1 = cx + r * Math.sin(a1), y1 = cy - r * Math.cos(a1);
+    const large = (a1 - a0) > Math.PI ? 1 : 0;
+    return `M ${cx} ${cy} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
+  }
+  function buildCasinoWheel(bets, total, myId) {
+    const wrap = mkEl('div', 'casino-wheel');
+    const pointer = mkEl('span', 'casino-wheel-pointer');
+    pointer.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(pointer);
+    const rotor = mkEl('div', 'casino-wheel-rotor');
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 200 200');
+    svg.setAttribute('class', 'casino-wheel-svg');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '돌림판');
+    const cx = 100, cy = 100, r = 92;
+    let segments;
+    if (bets && bets.length && total > 0) {
+      let acc = 0;
+      segments = bets.map((b) => {
+        const startFrac = acc / total;
+        acc += Number(b.amount) || 0;
+        return { startFrac, endFrac: acc / total, color: b.color, name: b.nickname, amount: b.amount, id: b.id };
+      });
+    } else {
+      segments = CLOUD_CASINO_COLORS.map((col, i) => ({ startFrac: i / 6, endFrac: (i + 1) / 6, color: col, name: '', amount: 0, id: '' }));
+    }
+    for (const s of segments) {
+      const a0 = s.startFrac * Math.PI * 2;
+      const a1 = s.endFrac * Math.PI * 2;
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', casinoSectorPath(cx, cy, r, a0, a1));
+      p.setAttribute('fill', s.color || '#3b5bdb');
+      p.setAttribute('stroke', '#ffffff');
+      p.setAttribute('stroke-width', '2');
+      if (s.id && s.id === myId) p.setAttribute('stroke', '#ffe066');
+      if (s.id && s.id === myId) p.setAttribute('stroke-width', '4');
+      svg.appendChild(p);
+      if (s.amount > 0 && (a1 - a0) > 0.14) {
+        const mid = (a0 + a1) / 2;
+        const lx = cx + Math.sin(mid) * 56, ly = cy - Math.cos(mid) * 56;
+        const t1 = document.createElementNS(NS, 'text');
+        t1.setAttribute('x', lx.toFixed(1));
+        t1.setAttribute('y', (ly - 2).toFixed(1));
+        t1.setAttribute('text-anchor', 'middle');
+        t1.setAttribute('class', 'casino-sector-name');
+        t1.textContent = String(s.name || '').slice(0, 5);
+        svg.appendChild(t1);
+        const t2 = document.createElementNS(NS, 'text');
+        t2.setAttribute('x', lx.toFixed(1));
+        t2.setAttribute('y', (ly + 11).toFixed(1));
+        t2.setAttribute('text-anchor', 'middle');
+        t2.setAttribute('class', 'casino-sector-amount');
+        t2.textContent = formatWon(s.amount);
+        svg.appendChild(t2);
+      }
+    }
+    const hub = document.createElementNS(NS, 'circle');
+    hub.setAttribute('cx', cx);
+    hub.setAttribute('cy', cy);
+    hub.setAttribute('r', '16');
+    hub.setAttribute('fill', '#f7e6a8');
+    hub.setAttribute('stroke', '#8a6a12');
+    hub.setAttribute('stroke-width', '3');
+    svg.appendChild(hub);
+    rotor.appendChild(svg);
+    wrap.appendChild(rotor);
+    return wrap;
+  }
+  function setCasinoRotor(rotor, rot, transitionMs) {
+    if (!rotor) return;
+    const mod = ((rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    if (transitionMs && transitionMs > 0) rotor.style.transition = `transform ${Math.round(transitionMs)}ms cubic-bezier(0.12, 0.72, 0.18, 1)`;
+    else rotor.style.transition = 'none';
+    rotor.style.transform = `rotate(${mod.toFixed(5)}rad)`;
+  }
+  function casinoBetAmount() {
+    const c = state.cloud;
+    if (c.casinoBetInput !== '' && c.casinoBetInput != null) {
+      const n = Math.floor(Number(String(c.casinoBetInput).replace(/[^0-9]/g, '')));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return Number(c.casinoBet) || 100;
+  }
+  function updateCasinoBetButton(btn) {
+    if (!btn) return;
+    const c = state.cloud;
+    const amount = casinoBetAmount();
+    const cit = cloudCitizen();
+    const st = c.casino || {};
+    const myId = c.you ? c.you.id : null;
+    const mine = (st.bets || []).find((b) => b.id === myId) || null;
+    const need = amount - (mine ? Number(mine.amount) || 0 : 0);
+    const poor = need > Number(cit.coins || 0);
+    btn.textContent = poor ? `${formatWon(amount)} (원 부족)` : `베팅 확정 (${formatWon(amount)})`;
+    btn.disabled = !Number.isFinite(amount) || amount < 1 || poor;
+  }
+  function placeCasinoBet(amount) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (!c.ws || c.ws.readyState !== WebSocket.OPEN) { showToast('연결이 끊겨 베팅하지 못했어요.'); return; }
+    if (!c.sitting || !isCloudCasinoSeat(c.sitting.seatId)) { showToast('도박장 테이블 의자에 앉아야 베팅할 수 있어요.'); return; }
+    if (!Number.isInteger(amount) || amount < 1) { showToast('판돈을 1원 이상 입력해 주세요.'); return; }
+    try { c.ws.send(JSON.stringify({ type: 'cloud-casino-bet', amount })); } catch (_) {}
+  }
+  function cancelCasinoBet() {
+    const c = state.cloud;
+    if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return;
+    try { c.ws.send(JSON.stringify({ type: 'cloud-casino-cancel' })); } catch (_) {}
+  }
+  function requestCasinoSpin() {
+    const c = state.cloud;
+    if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return;
+    if (!c.sitting || !isCloudCasinoSeat(c.sitting.seatId)) { showToast('도박장 테이블 의자에 앉아야 돌림판을 돌릴 수 있어요.'); return; }
+    try { c.ws.send(JSON.stringify({ type: 'cloud-casino-spin' })); } catch (_) {}
+  }
+  function startCasinoSpin(spin) {
+    const c = state.cloud;
+    if (!spin) return;
+    const dur = Number(spin.durationMs) || 4200;
+    const elapsed = Math.max(0, Date.now() - (Number(spin.startedAt) || Date.now()));
+    const remain = Math.max(400, dur - elapsed);
+    const from = c.casinoWheelRot;
+    const curMod = ((from % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const stop = Number(spin.stopAngle) || 0;
+    const delta = (((stop - curMod) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const turns = Math.PI * 2 * 5;
+    const to = from + turns + delta;
+    c.casinoWheelRot = to;
+    c.casinoSpinAnim = { startedAt: Date.now(), dur: remain, from, to, absEnd: Date.now() + remain, roundId: spin.roundId };
+    const from3d = c.rouletteAngle3d;
+    c.roulette3dSpin = { startedAt: Date.now(), dur: remain, from: from3d, to: from3d + turns + delta };
+    if (c.panel && c.panel.kind === 'casino') renderCityPanel();
+  }
+
   async function doCloudBuy(itemId) {
     const c = state.cloud;
     if (c.citizenGuest) { needCloudLogin(); return; }
@@ -8439,7 +9037,7 @@
     c.panelBusy = false;
     if (!r.ok) { showToast(r.json.error || '구매하지 못했어요.'); rerenderPanel(); return; }
     if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
-    showToast(`${r.json.item.name}${r.json.qty > 1 ? ` ×${r.json.qty}` : ''}을(를) 샀어요! (-${Number(r.json.cost).toLocaleString('ko-KR')}코인)`);
+    showToast(`${r.json.item.name}${r.json.qty > 1 ? ` ×${r.json.qty}` : ''}을(를) 샀어요! (-${formatWon(r.json.cost)})`);
     rerenderPanel();
   }
 
@@ -9143,6 +9741,46 @@
       myTarget: c.myTarget ? { x: Math.round(c.myTarget.x), y: Math.round(c.myTarget.y), placeId: c.myTarget.placeId || null, label: c.myTarget.label || '' } : null,
       zone: c.zoneName || '', zoneId: c.zoneId || '',
       mapFloor: c.mapFloor || 0,
+      // v4.1.0: 앉아서 하는 근무 · 돌림판 도박장 · 게임 시각 (검증용)
+      work: c.work ? {
+        jobId: c.work.jobId, jobName: c.work.jobName, seatId: c.work.seatId, hours: c.work.hours,
+        startedAt: c.work.startedAt, endsAt: c.work.endsAt, remainingMs: Math.round(workRemainingMs(c.work)), durationMs: c.work.durationMs
+      } : null,
+      workStatus: (() => {
+        const el = els.cloudWorkStatus;
+        if (!el) return null;
+        return {
+          hidden: Boolean(el.hidden),
+          text: els.cloudWorkStatusText ? els.cloudWorkStatusText.textContent : '',
+          time: els.cloudWorkStatusTime ? els.cloudWorkStatusTime.textContent : '',
+          fill: els.cloudWorkStatusFill ? els.cloudWorkStatusFill.style.width : ''
+        };
+      })(),
+      clock: els.cloudClock ? els.cloudClock.textContent : '',
+      coinsText: els.cloudCoins ? els.cloudCoins.textContent : '',
+      casino: c.casino ? JSON.parse(JSON.stringify(c.casino)) : null,
+      casinoUI: (() => {
+        const wrap = document.getElementById('casino-wheel-wrap');
+        if (!wrap) return null;
+        const rotor = wrap.querySelector('.casino-wheel-rotor');
+        const svg = wrap.querySelector('.casino-wheel-svg');
+        const spinBtn = document.getElementById('casino-spin-btn');
+        const confirmBtn = document.getElementById('casino-bet-confirm');
+        const resultBox = document.getElementById('casino-result-box');
+        return {
+          wheel: Boolean(svg), sectors: svg ? svg.querySelectorAll('path').length : 0,
+          rotorTransform: rotor ? rotor.style.transform : '', rotorTransition: rotor ? rotor.style.transition : '',
+          spinDisabled: spinBtn ? spinBtn.disabled : null, spinText: spinBtn ? spinBtn.textContent : '',
+          confirmText: confirmBtn ? confirmBtn.textContent : '', confirmDisabled: confirmBtn ? confirmBtn.disabled : null,
+          legend: [...document.querySelectorAll('#cloud-panel-body .casino-legend-row')].map((r) => r.textContent),
+          result: resultBox ? resultBox.textContent : '',
+          panelText: els.cloudPanelBody ? els.cloudPanelBody.textContent : '',
+          spinAnim: c.casinoSpinAnim ? { remaining: Math.round(c.casinoSpinAnim.absEnd - Date.now()), to: c.casinoSpinAnim.to } : null,
+          rot: c.casinoWheelRot
+        };
+      })(),
+      spinAnims: { wheelRot: c.casinoWheelRot, roulette3d: c.rouletteAngle3d, spinning: Boolean(c.roulette3dSpin) },
+      statusBadges: [...document.querySelectorAll('.cloud-avatar')].map((el) => { const s = el.querySelector('.cloud-avatar-status'); return { id: el.dataset.id, hidden: s ? s.hidden : null, text: s ? s.textContent : '' }; }),
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
       viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()
     };
@@ -9174,6 +9812,8 @@
     return true;
   };
   window.__sudabangCloudPanel = (kind) => { openCityPanel(kind); return true; };
+  // v4.1.0: 검증용 — 픽스처로 바뀐 시민 정보(보유 금액·기력·계급)를 새로고침 없이 다시 불러옵니다.
+  window.__sudabangCloudRefreshCitizen = async () => { await ensureCloudCitizen(true); return state.cloud.citizen; };
 
   // Initial state
   setupViewport();

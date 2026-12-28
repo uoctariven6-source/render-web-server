@@ -2688,3 +2688,123 @@ html.dark .cloud-fm-row-desc { color: #aeb8e0; }
   .cloud-fm-row-desc { font-size: 9.5px; }
   .cloud-fullmap-hint { padding: 5px 10px 8px; font-size: 9.5px; }
 }
+
+/* =========================================================================
+   v4.1.0 · 원화 물가 · 앉아서 하는 근무(진행 바·상태 배지) · 돌림판 도박장
+   ========================================================================= */
+.cloud-clock-pill strong { font-size: 11.5px; color: var(--ink-2, #4a5478); font-variant-numeric: tabular-nums; }
+.cloud-work-status {
+  flex-basis: 100%; display: flex; align-items: center; gap: 7px;
+  max-width: 420px; height: 28px; padding: 0 10px;
+  border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--modal-bg, rgba(255, 255, 255, 0.94)); color: var(--ink-2, #4a5478);
+  box-shadow: 0 4px 14px rgba(40, 60, 120, 0.12);
+  font-size: 11px; font-weight: 700; pointer-events: auto;
+}
+.cloud-work-status[hidden] { display: none; }
+.cloud-work-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #17997a; flex-shrink: 0; }
+.cloud-work-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.cloud-work-status-bar { flex: 1; min-width: 56px; height: 6px; border-radius: 6px; background: var(--line, #dfe5f5); overflow: hidden; }
+.cloud-work-status-bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: #17997a; transition: width 120ms linear; }
+.cloud-work-status-time { font-size: 11px; font-weight: 800; color: #17997a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.cloud-avatar-status {
+  position: absolute; left: 0; top: -104px; transform: translateX(-50%);
+  padding: 2px 8px; border-radius: 10px; border: 1px solid #128060;
+  background: #17997a; color: #ffffff; font-size: 10.5px; font-weight: 800;
+  white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 8px rgba(16, 24, 40, 0.2);
+}
+.cloud-avatar-status[hidden] { display: none; }
+.cloud-viewport.cloud-3d .cloud-avatar-status { top: calc(var(--av-h, 90px) * -1 - 30px); }
+
+.cloud-work-hours { display: flex; gap: 6px; }
+.cloud-work-hour {
+  flex: 1; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--panel-2, #f4f6fd); color: var(--ink-2, #4a5478);
+  font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+.cloud-work-hour.active { background: var(--accent, #3b5bdb); color: #ffffff; border-color: transparent; }
+.cloud-work-hour:hover { transform: translateY(-1px); }
+.cloud-work-estimate { margin: 0; font-size: 11px; font-weight: 700; line-height: 1.5; color: var(--ink-2, #4a5478); }
+.cloud-work-session {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  border-radius: 10px; border: 1px solid #17997a; background: rgba(23, 153, 122, 0.08);
+}
+.cloud-work-session strong { font-size: 12.5px; }
+.cloud-work-bar { height: 8px; border-radius: 6px; background: var(--line, #dfe5f5); overflow: hidden; }
+.cloud-work-bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: #17997a; transition: width 120ms linear; }
+.cloud-work-time { font-size: 15px; font-weight: 900; color: #17997a; font-variant-numeric: tabular-nums; }
+
+.casino-seat-line { display: flex; flex-wrap: wrap; gap: 5px; }
+.cloud-chip.warn { color: #9a4f00; border-color: #e8bd86; background: #fff4e2; }
+.casino-wheel-wrap { display: flex; justify-content: center; padding: 2px 0 4px; }
+.casino-wheel { position: relative; width: 208px; height: 208px; max-width: 100%; }
+.casino-wheel-pointer {
+  position: absolute; left: 50%; top: -8px; transform: translateX(-50%);
+  width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent;
+  border-top: 17px solid #c9921c; z-index: 2; filter: drop-shadow(0 2px 2px rgba(20, 30, 80, 0.25));
+}
+.casino-wheel-rotor { width: 100%; height: 100%; will-change: transform; }
+.casino-wheel-svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 4px 10px rgba(40, 60, 120, 0.18)); }
+.casino-sector-name { font-size: 10.5px; font-weight: 800; fill: #ffffff; }
+.casino-sector-amount { font-size: 9.5px; font-weight: 700; fill: #ffffff; }
+.casino-legend { display: flex; flex-direction: column; gap: 5px; }
+.casino-legend-row {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2, #f4f6fd); font-size: 11px;
+}
+.casino-legend-row.me { border-color: var(--accent, #3b5bdb); }
+.casino-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.casino-legend-name { flex: 1; min-width: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.casino-legend-amount { font-weight: 800; color: #c98a00; }
+.casino-legend-prob { width: 46px; text-align: right; font-weight: 800; color: var(--ink-2, #4a5478); font-variant-numeric: tabular-nums; }
+.casino-legend-total { display: flex; align-items: center; justify-content: space-between; padding: 3px 2px 0; font-size: 11.5px; }
+.casino-result {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2, #f4f6fd); font-size: 11.5px; line-height: 1.45;
+}
+.casino-result strong { font-size: 13px; }
+.casino-result.won { border-color: #17997a; background: rgba(23, 153, 122, 0.1); }
+.casino-result.spinning { border-color: #c9921c; }
+.casino-result-text { font-weight: 800; color: #8a6200; }
+.casino-mine {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px;
+  border-radius: 10px; border: 1px solid var(--accent, #3b5bdb); background: var(--panel-2, #f4f6fd); font-size: 11.5px;
+}
+.casino-mine strong { flex: 1; font-size: 12px; }
+.casino-bet-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.casino-bet-preset {
+  height: 32px; padding: 0 9px; border-radius: 9px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--panel-2, #f4f6fd); color: var(--ink-2, #4a5478);
+  font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
+.casino-bet-preset.active { background: var(--accent, #3b5bdb); color: #ffffff; border-color: transparent; }
+.casino-bet-input {
+  width: 92px; height: 32px; padding: 0 8px; border-radius: 9px;
+  border: 1px solid var(--line-strong, var(--line)); background: var(--panel, #ffffff); color: var(--ink, #2a3150);
+  font-size: 11.5px; font-weight: 700;
+}
+.casino-bet-confirm { height: 32px; padding: 0 10px; font-size: 11px; }
+.casino-spin-btn { width: 100%; height: 42px; font-size: 13.5px; border-radius: 10px; }
+.casino-spin-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.cloud-minimap-block.kind-casino { background: #fbe7b8; }
+.cloud-fm-place.kind-casino { background: #fbe7b8; }
+.cloud-place-block.kind-casino { background: #fbe7b8; }
+
+html.dark .cloud-work-status, html.dark .cloud-work-hour, html.dark .casino-legend-row, html.dark .casino-result, html.dark .casino-mine, html.dark .casino-bet-preset, html.dark .casino-bet-input, html.dark .cloud-work-session {
+  background: #1d2550; border-color: rgba(120, 140, 220, 0.28); color: #e6ebff;
+}
+html.dark .cloud-work-session { border-color: #2bb48c; background: rgba(23, 153, 122, 0.16); }
+html.dark .casino-result.won { border-color: #2bb48c; background: rgba(23, 153, 122, 0.18); }
+html.dark .cloud-chip.warn { background: #3a2c12; border-color: #8a6a2a; color: #ffd38a; }
+html.dark .cloud-minimap-block.kind-casino, html.dark .cloud-fm-place.kind-casino { background: #6b5220; }
+
+@media (max-width: 720px) {
+  .cloud-work-status { height: 25px; font-size: 10px; padding: 0 8px; max-width: 100%; }
+  .cloud-work-status-text { max-width: 100px; }
+  .casino-wheel { width: 168px; height: 168px; }
+  .cloud-avatar-status { font-size: 9.5px; padding: 1px 6px; }
+}

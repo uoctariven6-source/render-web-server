@@ -391,6 +391,14 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
       tKneeL = Math.PI / 2; tKneeR = Math.PI / 2;
       tArmL = -0.55; tArmR = -0.55;
       tTilt = 0.05;
+      // v4.1.0: 업무 중 — 책상 앞 타이핑 모션 (양팔 번갈아 두드림 + 살짝 앞으로 기울임)
+      if (pose.working) {
+        const tapA = Math.sin(t * 13.5 + state.phase);
+        const tapB = Math.sin(t * 13.5 + state.phase + 1.7);
+        tArmL = -1.05 + tapA * 0.22;
+        tArmR = -1.05 + tapB * 0.22;
+        tTilt = 0.16;
+      }
     } else {
       const stride = Math.sin(t * 9.2 + state.phase) * 0.62 * sp;
       tLegL = stride; tLegR = -stride;
@@ -410,7 +418,7 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
     tilt.rotation.x = cur.tiltX;
     tilt.position.y = sitting ? 0 : Math.abs(Math.sin(t * 9.2 + state.phase)) * 3.4 * sp + Math.sin(t * 1.7 + state.phase) * 0.7;
     tilt.rotation.z = sitting ? 0 : Math.sin(t * 9.2 + state.phase) * 0.025 * sp;
-    head.rotation.x = sitting ? -0.04 : Math.sin(t * 9.2 + state.phase) * 0.03 * sp;
+    head.rotation.x = sitting ? (pose.working ? 0.05 + Math.sin(t * 2.4 + state.phase) * 0.03 : -0.04) : Math.sin(t * 9.2 + state.phase) * 0.03 * sp;
   };
 
   state.dispose = () => {

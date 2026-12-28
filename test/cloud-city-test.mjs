@@ -1,4 +1,4 @@
-// 수다방 v4.3.0 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
+// 수다방 v4.4.0 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
 //   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 10,000원 × 층 배율(1.0/1.5/2.2/3.0/4.2)
 //   - 현실 한국 물가(음식·카페·마트·악세서리·자동차·집)와 승급 기준(100,000/400,000/1,500,000/5,000,000)
 //   - 일하는 효율 개선: 시간당 기운 소모 2~5 · 자연 기운 회복(근무 중이 아니면 5초마다 +1, 최대 100)
@@ -167,7 +167,7 @@ try {
 
   const catRes = await call('GET', '/api/cloud/catalog');
   const cat = catRes.json && catRes.json.catalog;
-  check('GET /api/cloud/catalog → 6000×3800 world, 5 floors (payMult 1.0/1.5/2.2/3.0/4.2), thresholds 100,000/400,000/1,500,000/5,000,000', catRes.json.ok && cat.world.width === 6000 && cat.world.height === 3800 && cat.floors.length === 5 && JSON.stringify(cat.floors.map((f) => f.payMult)) === JSON.stringify([1, 1.5, 2.2, 3, 4.2]) && JSON.stringify(cat.thresholds) === JSON.stringify([100000, 400000, 1500000, 5000000]), JSON.stringify({ th: cat && cat.thresholds, floors: cat && cat.floors }));
+  check('v4.4.0 GET /api/cloud/catalog → 6000×3800 world, 6 floors (payMult 1.0/1.5/2.2/3.0/4.2/6.0, 6층 minTier 2), thresholds 100,000/400,000/1,500,000/5,000,000', catRes.json.ok && cat.world.width === 6000 && cat.world.height === 3800 && cat.floors.length === 6 && JSON.stringify(cat.floors.map((f) => f.payMult)) === JSON.stringify([1, 1.5, 2.2, 3, 4.2, 6]) && cat.floors[5].minTier === 2 && cat.floors[5].special === true && JSON.stringify(cat.thresholds) === JSON.stringify([100000, 400000, 1500000, 5000000]), JSON.stringify({ th: cat && cat.thresholds, floors: cat && cat.floors }));
   check('catalog carries KRW economy metadata: currency KRW · gameHourMs 10000 · payPerHour 10000 · workHours [1,2,3] · casino (minPlayers 2, 6 seats, spinMs 4200, presets 1,000/5,000/10,000/50,000)', cat.currency === 'KRW' && cat.gameHourMs === GAME_HOUR_MS && cat.payPerHour === 10000 && JSON.stringify(cat.workHours) === JSON.stringify([1, 2, 3]) && cat.casino && cat.casino.minPlayers === 2 && cat.casino.maxSeats === 6 && cat.casino.seats.length === 6 && cat.casino.spinMs === 4200 && JSON.stringify(cat.casino.betPresets) === JSON.stringify([1000, 5000, 10000, 50000]), JSON.stringify(cat.casino));
   check('catalog includes energyRegen (5s +1, max 100) and weaponShop (minFloor 2)', cat.energyRegen && cat.energyRegen.intervalMs === 5000 && cat.energyRegen.amount === 1 && cat.energyRegen.max === 100 && cat.weaponShop && cat.weaponShop.minFloor === 2, JSON.stringify({ regen: cat.energyRegen, shop: cat.weaponShop }));
   check('catalog includes 10 jobs (base 10,000/12,000원 · energy 2~5 per hour) and 6 luck tiers', cat.jobs.length === 10 && cat.luck.length === 6 && cat.jobs.every((j) => (j.base === 10000 || j.base === 12000) && [0, 1].includes(j.slot) && j.energy >= 2 && j.energy <= 5) && cat.jobs.find((j) => j.id === 'office').base === 10000 && cat.jobs.find((j) => j.id === 'office').energy === 2 && cat.jobs.find((j) => j.id === 'logistics').base === 12000 && cat.jobs.find((j) => j.id === 'logistics').energy === 3, JSON.stringify(cat.jobs.map((j) => [j.id, j.base, j.energy])));
@@ -178,7 +178,7 @@ try {
   check('현실 한국 물가(식당): 수프 8,000 · 버거 세트 9,500 · 파스타 16,000 · 스테이크 35,000', priceOf('cloud_soup') === 8000 && priceOf('cloud_burger') === 9500 && priceOf('pasta') === 16000 && priceOf('steak') === 35000, JSON.stringify(['cloud_soup', 'cloud_burger', 'pasta', 'steak'].map(priceOf)));
   check('현실 한국 물가(카페·마트): 아메리카노 4,500 · 라떼 5,500 · 케이크 7,000 · 디저트 세트 14,000 · 간식 2,500 · 에너지 드링크 3,000 · 피크닉 15,000 · 클로버 20,000 · 선물 30,000', priceOf('americano') === 4500 && priceOf('latte') === 5500 && priceOf('cake') === 7000 && priceOf('dessert_set') === 14000 && priceOf('snack_box') === 2500 && priceOf('energy_drink') === 3000 && priceOf('picnic_set') === 15000 && priceOf('lucky_clover') === 20000 && priceOf('cloud_gift') === 30000, JSON.stringify(['americano', 'latte', 'cake', 'dessert_set', 'snack_box', 'energy_drink', 'picnic_set', 'lucky_clover', 'cloud_gift'].map(priceOf)));
   check('현실 한국 물가(악세서리): 모자/비니/리본/꽃 15,000~19,000 · 선글라스/헤드폰 35,000/89,000 · 왕관 150,000 · 헤일로 220,000 · 날개 350,000', priceOf('cap') === 15000 && priceOf('beanie') === 19000 && priceOf('ribbon') === 17000 && priceOf('flower') === 15000 && priceOf('sunglasses') === 35000 && priceOf('headphones') === 89000 && priceOf('crown') === 150000 && priceOf('halo') === 220000 && priceOf('wings') === 350000, JSON.stringify(['cap', 'beanie', 'ribbon', 'flower', 'sunglasses', 'headphones', 'crown', 'halo', 'wings'].map(priceOf)));
-  check('현실 한국 물가(자동차·집): 소형차 300,000 · 세단 800,000 · 스포츠카 2,500,000 · 오픈카 5,000,000 · 원룸 350,000 · 연립 900,000 · 빌라 2,200,000 · 타운하우스 4,500,000 · 펜트하우스 10,000,000', priceOf('compact') === 300000 && priceOf('sedan') === 800000 && priceOf('sports') === 2500000 && priceOf('cloud_convertible') === 5000000 && priceOf('studio') === 350000 && priceOf('row_house') === 900000 && priceOf('villa') === 2200000 && priceOf('townhouse') === 4500000 && priceOf('penthouse') === 10000000 && cat.items.filter((i) => i.kind === 'vehicle').every((i) => i.speed === 440), JSON.stringify(['compact', 'sedan', 'sports', 'cloud_convertible', 'studio', 'row_house', 'villa', 'townhouse', 'penthouse'].map(priceOf)));
+  check('현실 한국 물가(자동차·집): 소형차 300,000 · 세단 800,000 · 스포츠카 2,500,000 · 오픈카 5,000,000 · 원룸 350,000 · 연립 900,000 · 빌라 2,200,000 · 타운하우스 4,500,000 · 펜트하우스 10,000,000', priceOf('compact') === 300000 && priceOf('sedan') === 800000 && priceOf('sports') === 2500000 && priceOf('cloud_convertible') === 5000000 && priceOf('studio') === 350000 && priceOf('row_house') === 900000 && priceOf('villa') === 2200000 && priceOf('townhouse') === 4500000 && priceOf('penthouse') === 10000000 && ['compact', 'sedan', 'sports', 'cloud_convertible'].every((id) => { const sp = { compact: 440, sedan: 540, sports: 720, cloud_convertible: 920 }[id]; return cat.items.find((i) => i.id === id).speed === sp; }) && JSON.stringify(cat.vehicleSpeeds) === JSON.stringify({ compact: 440, sedan: 540, sports: 720, cloud_convertible: 920 }), JSON.stringify(['compact', 'sedan', 'sports', 'cloud_convertible', 'studio', 'row_house', 'villa', 'townhouse', 'penthouse'].map(priceOf)));
 
   const guestCit = await call('GET', '/api/cloud/citizen');
   check('guest GET /api/cloud/citizen → guest true, default tier 1 / floor 1 / 0원 / nextTierAt 100,000', guestCit.status === 200 && guestCit.json.guest === true && guestCit.json.citizen.tier === 1 && guestCit.json.citizen.currentFloor === 1 && guestCit.json.citizen.coins === 0 && guestCit.json.citizen.nextTierAt === 100000);
@@ -364,8 +364,13 @@ try {
   const aF3 = await call('POST', '/api/cloud/floor', { body: { floor: 3 }, cookie: ckA });
   check('tier 2 citizen blocked from floor 3 → 403 floor_locked', aF3.status === 403 && aF3.json.code === 'floor_locked' && aF3.json.requiredTier === 3, JSON.stringify(aF3.json));
   const aBad0 = await call('POST', '/api/cloud/floor', { body: { floor: 0 }, cookie: ckA });
-  const aBad6 = await call('POST', '/api/cloud/floor', { body: { floor: 6 }, cookie: ckA });
-  check('floor outside 1..5 → 400 invalid_floor', aBad0.status === 400 && aBad6.status === 400 && aBad0.json.code === 'invalid_floor' && aBad6.json.code === 'invalid_floor');
+  const aBad7 = await call('POST', '/api/cloud/floor', { body: { floor: 7 }, cookie: ckA });
+  check('v4.4.0 floor outside 1..6 → 400 invalid_floor (0, 7)', aBad0.status === 400 && aBad7.status === 400 && aBad0.json.code === 'invalid_floor' && aBad7.json.code === 'invalid_floor');
+  // v4.4.0: 6층 — tier 1(B)은 예외적으로 진입 불가(floor_restricted), tier 2(A)는 강도로 입장
+  const bFloor6 = await call('POST', '/api/cloud/floor', { body: { floor: 6 }, cookie: ckB });
+  check('v4.4.0 tier 1 citizen blocked from floor 6 → 403 floor_restricted (2층 이상 필요)', bFloor6.status === 403 && bFloor6.json.code === 'floor_restricted' && bFloor6.json.requiredTier === 2 && bFloor6.json.floor === 6, JSON.stringify(bFloor6.json));
+  const aFloor6 = await call('POST', '/api/cloud/floor', { body: { floor: 6 }, cookie: ckA });
+  check('v4.4.0 tier 2 citizen enters floor 6 as 강도(robber)', aFloor6.status === 200 && aFloor6.json.floor === 6 && aFloor6.json.role === 'robber' && aFloor6.json.citizen.currentFloor === 6, JSON.stringify({ floor: aFloor6.json.floor, role: aFloor6.json.role }));
 
   // tier 5 (C): after 5,000,000 totalEarned, climb to 5 and roam all floors 1..5
   await setCitizen(USERS.C, { totalEarned: 5000000, tier: 1, currentFloor: 1 });
@@ -375,11 +380,13 @@ try {
   const cUpMax = await call('POST', '/api/cloud/tier-up', { cookie: ckC });
   check('tier-up at tier 5 → 400 max_tier', cUpMax.status === 400 && cUpMax.json.code === 'max_tier');
   const cFloors = {};
-  for (const n of [5, 3, 1, 4, 2, 5, 1]) {
+  let cFloor6Role = null;
+  for (const n of [5, 3, 1, 4, 2, 6, 5, 1]) {
     const r = await call('POST', '/api/cloud/floor', { body: { floor: n }, cookie: ckC });
     cFloors[n] = r.status === 200 && r.json.floor === n;
+    if (n === 6) cFloor6Role = r.json.role;
   }
-  check('tier 5 citizen roams every floor 1..5 freely (5→3→1→4→2→5→1)', Object.values(cFloors).every(Boolean), JSON.stringify(cFloors));
+  check('v4.4.0 tier 5 citizen roams every floor 1..6 freely (5→3→1→4→2→6→5→1) and floor 6 role is noble(귀족)', Object.values(cFloors).every(Boolean) && cFloor6Role === 'noble', JSON.stringify({ cFloors, cFloor6Role }));
 
   console.log('\n[WebSocket · 같은 층 동기화 · 앉기 · 근무 상태 · 악세서리/차량 · 층 이동]');
   await call('POST', '/api/cloud/floor', { body: { floor: 1 }, cookie: ckA });
@@ -392,7 +399,7 @@ try {
   const jA = await a.waitFor((m) => m.type === 'cloud-joined');
   b.send({ type: 'cloud-join', nickname: '시민B' });
   const jB = await b.waitFor((m) => m.type === 'cloud-joined');
-  check('cloud-joined carries floor + citizen (tier · unlockedFloors) + casino table state', jA && jA.floor === 1 && jA.citizen.tier === 2 && JSON.stringify(jA.citizen.unlockedFloors) === JSON.stringify([1, 2]) && jB && jB.floor === 1 && jB.citizen.tier === 1 && jA.casino && jA.casino.minPlayers === 2 && Array.isArray(jA.casino.seats) && jA.casino.seats.length === 6 && jB.casino && jB.casino.phase === 'betting', JSON.stringify(jA && { floor: jA.floor, tier: jA.citizen.tier, unlocked: jA.citizen.unlockedFloors, casino: jA.casino && jA.casino.phase }));
+  check('cloud-joined carries floor + citizen (tier · unlockedFloors) + casino table state', jA && jA.floor === 1 && jA.citizen.tier === 2 && JSON.stringify(jA.citizen.unlockedFloors) === JSON.stringify([1, 2, 6]) && jB && jB.floor === 1 && jB.citizen.tier === 1 && jA.casino && jA.casino.minPlayers === 2 && Array.isArray(jA.casino.seats) && jA.casino.seats.length === 6 && jB.casino && jB.casino.phase === 'betting', JSON.stringify(jA && { floor: jA.floor, tier: jA.citizen.tier, unlocked: jA.citizen.unlockedFloors, casino: jA.casino && jA.casino.phase }));
   const bSeesOnJoin = Array.isArray(jB.participants) ? jB.participants.find((p) => p.id === `acct:${USERS.A}`) : null;
   check('floor 1 participants for B include A with tier 2, equipped accessory cap, no vehicle and work null', bSeesOnJoin && Array.isArray(bSeesOnJoin.accessories) && bSeesOnJoin.accessories.includes('cap') && bSeesOnJoin.vehicle === null && bSeesOnJoin.tier === 2 && bSeesOnJoin.floor === 1 && bSeesOnJoin.work === null, JSON.stringify(bSeesOnJoin));
 
@@ -866,11 +873,240 @@ try {
   a5.close(); b5.close(); c5.close();
   await sleep(250);
 
+  // ==========================================================================
+  // v4.4.0: 6층 천상 궁전 · 초고가 물가/스킨 · 귀족 금고/경찰 · 코인 · 집 초대 · 기운 자동 회복
+  // ==========================================================================
+  console.log('\n[v4.4.0 6층 천상 궁전 — 초고가 물가/스킨 · 귀족 금고/경찰 · 강도 약탈 · 코인 거래]');
+  const priceOfItem = (id) => (cat.items.find((i) => i.id === id) || {}).price;
+  const itemOf = (id) => cat.items.find((i) => i.id === id) || {};
+  check('6층 초고가 음식/음료: 트러플 캐비어 1,000,000 · 황금 스테이크 2,500,000 · 다이아 샴페인 1,500,000 · 천상 디저트 3,000,000 (모두 minFloor 6 · sky_dining)',
+    priceOfItem('truffle_caviar') === 1000000 && priceOfItem('sky_golden_steak') === 2500000 && priceOfItem('diamond_champagne') === 1500000 && priceOfItem('celestial_dessert') === 3000000 &&
+    ['truffle_caviar', 'sky_golden_steak', 'diamond_champagne', 'celestial_dessert'].every((id) => itemOf(id).minFloor === 6 && itemOf(id).shop === 'sky_dining'));
+  check('6층 집(억 단위): 스카이 펜트하우스 100,000,000 · 로열 팰리스 300,000,000 · 황금 궁전 1,000,000,000 (minFloor 6 · sky_housing)',
+    priceOfItem('sky_penthouse') === 100000000 && priceOfItem('royal_palace') === 300000000 && priceOfItem('golden_palace') === 1000000000 && ['sky_penthouse', 'royal_palace', 'golden_palace'].every((id) => itemOf(id).minFloor === 6 && itemOf(id).shop === 'sky_housing' && itemOf(id).kind === 'home'));
+  check('6층 화려한 스킨: 황금 기사 갑옷 50,000,000 · 다이아몬드 프리즘 슈트 150,000,000 · 은하수 황제 로브 500,000,000 (kind skin · minFloor 6 · sky_boutique)',
+    priceOfItem('skin_golden_knight') === 50000000 && priceOfItem('skin_diamond_prism') === 150000000 && priceOfItem('skin_galaxy_emperor') === 500000000 && ['skin_golden_knight', 'skin_diamond_prism', 'skin_galaxy_emperor'].every((id) => itemOf(id).kind === 'skin' && itemOf(id).minFloor === 6 && itemOf(id).shop === 'sky_boutique'));
+  check('catalog carries 6층 vault config (robbery 20% · firstPolice 20% · extra 10,000,000 · levelUp 1,000,000 · maxLevel 10 · 8 slots) + 4 coin markets',
+    cat.vault && cat.vault.robberyPercent === 20 && cat.vault.firstPolicePercent === 20 && cat.vault.extraPoliceCost === 10000000 && cat.vault.levelUpCost === 1000000 && cat.vault.maxPoliceLevel === 10 && cat.vault.slotCount === 8 && cat.coin && Array.isArray(cat.coin.markets) && cat.coin.markets.length === 4 && cat.coin.markets.map((m) => m.symbol).join(',') === 'CLD,MNT,AUR,SKY' && cat.sixFloor && cat.sixFloor.minTier === 2 && cat.vehicleSpeeds && cat.vehicleSpeeds.compact === 440 && cat.vehicleSpeeds.sedan === 540 && cat.vehicleSpeeds.sports === 720 && cat.vehicleSpeeds.cloud_convertible === 920, JSON.stringify({ vault: cat.vault && { r: cat.vault.robberyPercent, e: cat.vault.extraPoliceCost, l: cat.vault.levelUpCost }, coin: cat.coin && cat.coin.markets && cat.coin.markets.map((m) => m.symbol) }));
+  const buy6FBlocked = await call('POST', '/api/cloud/buy', { body: { itemId: 'truffle_caviar' }, cookie: ckA });
+  check('2층에서 6층 상품 구매 → 403 floor_restricted', buy6FBlocked.status === 403 && buy6FBlocked.json.code === 'floor_restricted' && /6층/.test(buy6FBlocked.json.error || ''), JSON.stringify(buy6FBlocked.json));
+  await setCitizen(USERS.C, { tier: 5, totalEarned: 5000000, coins: 500000000, energy: 100, currentFloor: 6 });
+  const c6Floor = await call('POST', '/api/cloud/floor', { body: { floor: 6 }, cookie: ckC });
+  check('C(tier 5) 6층 입장 → role noble(귀족)', c6Floor.status === 200 && c6Floor.json.floor === 6 && c6Floor.json.role === 'noble', JSON.stringify(c6Floor.json.role));
+  const buyCaviar = await call('POST', '/api/cloud/buy', { body: { itemId: 'truffle_caviar' }, cookie: ckC });
+  check('6층 귀족이 트러플 캐비어 1,000,000원 구매 성공 (500,000,000 → 499,000,000)', buyCaviar.status === 200 && buyCaviar.json.cost === 1000000 && buyCaviar.json.citizen.coins === 499000000);
+  const buyPenthouse = await call('POST', '/api/cloud/buy', { body: { itemId: 'sky_penthouse' }, cookie: ckC });
+  check('6층 저택 스카이 펜트하우스 100,000,000원 구매 성공', buyPenthouse.status === 200 && buyPenthouse.json.cost === 100000000);
+  const eqPenthouse = await call('POST', '/api/cloud/equip', { body: { type: 'home', itemId: 'sky_penthouse' }, cookie: ckC });
+  check('6층 저택을 내 집으로 장착 → equipped.home sky_penthouse', eqPenthouse.status === 200 && eqPenthouse.json.equipped.home === 'sky_penthouse');
+  const buySkin = await call('POST', '/api/cloud/buy', { body: { itemId: 'skin_golden_knight' }, cookie: ckC });
+  const eqSkin = await call('POST', '/api/cloud/equip', { body: { type: 'skin', itemId: 'skin_golden_knight' }, cookie: ckC });
+  check('황금 기사 갑옷 스킨 50,000,000원 구매 + 장착 → equipped.skin skin_golden_knight', buySkin.status === 200 && buySkin.json.cost === 50000000 && eqSkin.status === 200 && eqSkin.json.equipped.skin === 'skin_golden_knight', JSON.stringify({ buy: buySkin.status, eq: eqSkin.json && eqSkin.json.equipped }));
+
+  const wa = wsClient('A6', ckA); const wb = wsClient('B6', ckB); const wc = wsClient('C6', ckC);
+  opened.push(wa, wb, wc);
+  await wa.open(); await wb.open(); await wc.open();
+  wa.send({ type: 'cloud-join', nickname: '강도A', floor: 6 });
+  const jA6 = await wa.waitFor((m) => m.type === 'cloud-joined');
+  check('tier 2 A 6층 join → role robber(강도) · vaults 목록 포함', jA6 && jA6.floor === 6 && jA6.role === 'robber' && Array.isArray(jA6.vaults), JSON.stringify({ floor: jA6 && jA6.floor, role: jA6 && jA6.role }));
+  wc.send({ type: 'cloud-join', nickname: '귀족C', floor: 6 });
+  const jC6 = await wc.waitFor((m) => m.type === 'cloud-joined');
+  check('tier 5 C 6층 join → role noble(귀족) · vaults 목록 포함', jC6 && jC6.floor === 6 && jC6.role === 'noble' && Array.isArray(jC6.vaults), JSON.stringify({ role: jC6 && jC6.role }));
+  // 경찰: 첫 고용 20% → 추가 1,000만 → 레벨업 100만(최대 10) · HP/공격 증가
+  await setCitizen(USERS.C, { coins: 50000000, currentFloor: 6 });
+  const v0 = await call('GET', '/api/cloud/vaults', { cookie: ckC });
+  const myVault0 = v0.json.myVault;
+  check('GET /api/cloud/vaults → 내 금고(슬롯 · 경찰 0명 · hireCost = 보유 현금 20% = 10,000,000)', v0.status === 200 && myVault0 && myVault0.policeCount === 0 && myVault0.hireCost === 10000000 && myVault0.ownerCoins === 50000000, JSON.stringify(myVault0 && { hire: myVault0.hireCost, pc: myVault0.policeCount }));
+  const hire1 = await call('POST', '/api/cloud/vault/police', { body: { action: 'hire' }, cookie: ckC });
+  const p1 = hire1.json.vault && hire1.json.vault.police[0];
+  check('귀족 첫 경찰 고용: 보유 현금 20%(10,000,000) 차감 → 40,000,000 · 경찰 Lv.1 HP 120/120 공격력 12', hire1.status === 200 && hire1.json.cost === 10000000 && hire1.json.citizen.coins === 40000000 && p1 && p1.level === 1 && p1.hp === 120 && p1.maxHp === 120 && p1.attack === 12, JSON.stringify({ cost: hire1.json.cost, p1 }));
+  const hireAgain = await call('POST', '/api/cloud/vault/police', { body: { action: 'hire' }, cookie: ckC });
+  check('이미 경찰이 있으면 hire → 409 already_hired', hireAgain.status === 409 && hireAgain.json.code === 'already_hired');
+  const add1 = await call('POST', '/api/cloud/vault/police', { body: { action: 'add' }, cookie: ckC });
+  check('경찰 추가: 1명당 10,000,000원 차감 → 30,000,000 · 경찰 2명', add1.status === 200 && add1.json.cost === 10000000 && add1.json.citizen.coins === 30000000 && add1.json.vault.policeCount === 2);
+  const lv1 = await call('POST', '/api/cloud/vault/police', { body: { action: 'levelup', index: 0 }, cookie: ckC });
+  const lp = lv1.json.vault && lv1.json.vault.police[0];
+  check('경찰 레벨업: 1레벨당 1,000,000원 차감 → 29,000,000 · Lv.2 HP 180/180 공격력 17', lv1.status === 200 && lv1.json.cost === 1000000 && lv1.json.citizen.coins === 29000000 && lp && lp.level === 2 && lp.hp === 180 && lp.maxHp === 180 && lp.attack === 17, JSON.stringify(lp));
+  let lvMax = lv1; let maxLevel = 2;
+  for (let i = 0; i < 9; i += 1) { const r = await call('POST', '/api/cloud/vault/police', { body: { action: 'levelup', index: 0 }, cookie: ckC }); if (r.status === 200) { lvMax = r; maxLevel = r.json.vault.police[0].level; } }
+  const p10 = lvMax.json.vault.police[0];
+  check('경찰 총 10레벨까지: Lv.10 HP 660/660 공격력 57', maxLevel === 10 && p10.level === 10 && p10.maxHp === 660 && p10.attack === 57, JSON.stringify(p10));
+  const lv11 = await call('POST', '/api/cloud/vault/police', { body: { action: 'levelup', index: 0 }, cookie: ckC });
+  check('10레벨 초과 레벨업 → 400 max_level', lv11.status === 400 && lv11.json.code === 'max_level');
+  const cVaultSlot = (myVault0 && myVault0.slot) || 0;
+  const slotPos = [{ x: 345, y: 1285 }, { x: 605, y: 1285 }, { x: 865, y: 1285 }, { x: 1125, y: 1285 }, { x: 345, y: 1545 }, { x: 605, y: 1545 }, { x: 865, y: 1545 }, { x: 1125, y: 1545 }][cVaultSlot];
+  wa.send({ type: 'cloud-move', x: slotPos.x, y: slotPos.y + 60, floor: 6 });
+  await sleep(200);
+  wa.drain();
+  wa.send({ type: 'cloud-vault-open', ownerId: `acct:${USERS.C}` });
+  const openBlocked = await wa.waitFor((m) => m.type === 'cloud-error', 2000);
+  check('경찰이 남아 있으면 금고 열기 차단 → cloud-error police_remaining', openBlocked && openBlocked.code === 'police_remaining', JSON.stringify(openBlocked));
+  await sql('UPDATE cloud_vaults SET police_json = $2::jsonb WHERE owner_id = $1', [`acct:${USERS.C}`, JSON.stringify([{ id: 'vp_rookie_ko', level: 10, hp: 60, maxHp: 660, attack: 57, cooldownUntil: 0 }])]);
+  await setCitizen(USERS.C, { coins: 10000000, currentFloor: 6 });
+  const aCoinsBefore = (await citizenOf(ckA)).coins;
+  wa.drain();
+  wa.send({ type: 'cloud-vault-hit', ownerId: `acct:${USERS.C}` });
+  const hitEvt = await wa.waitFor((m) => m.type === 'cloud-vault-hit' && m.ownerId === `acct:${USERS.C}`, 2500);
+  check('강도 cloud-vault-hit(1타): Lv.10 경찰 HP 60 → 5 (생존) · 경찰 반격 57 데미지(100→43) · weaponName 반영', hitEvt && hitEvt.policeHits && hitEvt.policeHits[0].ko === false && hitEvt.policeHits[0].hp === 5 && hitEvt.policeHits[0].damage === 55 && hitEvt.policeDamage === 57 && hitEvt.robberHp === 43 && hitEvt.robberHpBefore === 100 && typeof hitEvt.weaponName === 'string', JSON.stringify(hitEvt && { hits: hitEvt.policeHits, dmg: hitEvt.policeDamage, hp: [hitEvt.robberHpBefore, hitEvt.robberHp] }));
+  wa.send({ type: 'cloud-vault-open', ownerId: `acct:${USERS.C}` });
+  const openStillBlocked = await wa.waitFor((m) => m.type === 'cloud-error' && m.code === 'police_remaining', 2000);
+  check('경찰이 살아 있으면(HP 5) 여전히 금고 열기 차단 → police_remaining', Boolean(openStillBlocked));
+  await sleep(650);
+  wa.drain();
+  wa.send({ type: 'cloud-vault-hit', ownerId: `acct:${USERS.C}` });
+  const hitEvt2 = await wa.waitFor((m) => m.type === 'cloud-vault-hit' && m.ownerId === `acct:${USERS.C}`, 2500);
+  check('강도 cloud-vault-hit(2타): 경찰 HP 5 → 0 쓰러짐(ko true) · 마지막 경찰 처치', hitEvt2 && hitEvt2.policeHits && hitEvt2.policeHits[0].ko === true && hitEvt2.policeHits[0].hp === 0, JSON.stringify(hitEvt2 && hitEvt2.policeHits));
+  wa.send({ type: 'cloud-vault-open', ownerId: `acct:${USERS.C}` });
+  const openOk = await wa.waitFor((m) => m.type === 'cloud-vault-open-ok', 3000);
+  const cAfterRob = (await citizenRow(USERS.C)).coins;
+  const aAfterRob = (await citizenOf(ckA)).coins;
+  check('경찰을 모두 물리친 뒤 금고 열기 → 귀족 현금 20%(2,000,000) 차감(8,000,000) · 강도 +2,000,000 · DB 영속', openOk && openOk.amount === 2000000 && cAfterRob === 8000000 && aAfterRob === aCoinsBefore + 2000000, JSON.stringify({ amount: openOk && openOk.amount, cAfterRob, aCoinsBefore, aAfterRob }));
+  const vaultRow = (await sql('SELECT * FROM cloud_vaults WHERE owner_id = $1', [`acct:${USERS.C}`]))[0];
+  check('약탈 후 금고 쿨다운(120초) · 경찰 HP 재정비(660) · last_robbed_at 저장', vaultRow && vaultRow.last_robbed_at && vaultRow.police_json[0].hp === 660, JSON.stringify({ at: vaultRow && vaultRow.last_robbed_at, hp: vaultRow && vaultRow.police_json[0].hp }));
+  wa.drain();
+  wa.send({ type: 'cloud-vault-open', ownerId: `acct:${USERS.C}` });
+  const cdErr = await wa.waitFor((m) => m.type === 'cloud-error', 2000);
+  check('약탈 직후 다시 열기 → cloud-error vault_cooldown', cdErr && cdErr.code === 'vault_cooldown', JSON.stringify(cdErr));
+  const cTryHit = await call('POST', '/api/cloud/vault/police', { body: { action: 'add' }, cookie: ckA });
+  check('강도(2~4층)는 귀족 전용 경찰 관리 API → 403 noble_only', cTryHit.status === 403 && cTryHit.json.code === 'noble_only', JSON.stringify(cTryHit.json));
+
+  // 코인 거래소
+  const mk1 = await call('GET', '/api/cloud/markets');
+  check('GET /api/cloud/markets → 4종목(CLD·MNT·AUR·SKY) 시세 + tickMs 5000', mk1.status === 200 && mk1.json.markets.length === 4 && mk1.json.tickMs === 5000 && mk1.json.markets.every((m) => m.price > 0 && typeof m.changePct === 'number'), JSON.stringify(mk1.json.markets));
+  await setCitizen(USERS.A, { coins: 50000000, currentFloor: 6, tier: 2 });
+  const buyCoin = await call('POST', '/api/cloud/coin/buy', { body: { symbol: 'CLD', qty: 2 }, cookie: ckA });
+  check('tier 2 on 6층 코인 매수: CLD 2개 → coins 차감 · holdings CLD 2 · DB coin_holdings_json 저장', buyCoin.status === 200 && buyCoin.json.qty === 2 && buyCoin.json.holdings.CLD === 2 && buyCoin.json.citizen.coins === 50000000 - buyCoin.json.price * 2 && (await citizenRow(USERS.A)).coin_holdings_json.CLD === 2, JSON.stringify({ total: buyCoin.json.total, coins: buyCoin.json.citizen && buyCoin.json.citizen.coins }));
+  const sellCoin = await call('POST', '/api/cloud/coin/sell', { body: { symbol: 'CLD', qty: 1 }, cookie: ckA });
+  check('코인 매도: CLD 1개 → holdings CLD 1 · coins 증가', sellCoin.status === 200 && sellCoin.json.holdings.CLD === 1 && sellCoin.json.citizen.coins === 50000000 - buyCoin.json.price * 2 + sellCoin.json.price, JSON.stringify(sellCoin.json));
+  const sellTooMany = await call('POST', '/api/cloud/coin/sell', { body: { symbol: 'CLD', qty: 99 }, cookie: ckA });
+  check('보유 수량 초과 매도 → 400 insufficient_holdings', sellTooMany.status === 400 && sellTooMany.json.code === 'insufficient_holdings');
+  await setCitizen(USERS.B, { tier: 1, totalEarned: 0, currentFloor: 1, coins: 10000000 });
+  const buyCoinBlocked = await call('POST', '/api/cloud/coin/buy', { body: { symbol: 'CLD', qty: 1 }, cookie: ckB });
+  check('2~4층이 6층 밖에서 코인 매수 → 403 floor_restricted', buyCoinBlocked.status === 403 && buyCoinBlocked.json.code === 'floor_restricted', JSON.stringify(buyCoinBlocked.json));
+  const pricesBefore = (await call('GET', '/api/cloud/markets')).json.markets.map((m) => m.price);
+  await sleep(5600);
+  const mk2 = await call('GET', '/api/cloud/markets');
+  const pricesAfter = mk2.json.markets.map((m) => m.price);
+  check('시세가 주기적으로 변동 + cloud_markets 테이블에 영속', JSON.stringify(pricesBefore) !== JSON.stringify(pricesAfter) && mk2.json.markets.every((m) => typeof m.prevPrice === 'number' && m.price !== m.prevPrice), JSON.stringify({ before: pricesBefore, after: pricesAfter }));
+
+  console.log('\n[v4.4.0 집(하우스) 소유자 전용 입장 · 초대 시스템]');
+  const hMine = await call('GET', '/api/cloud/house', { cookie: ckC });
+  check('GET /api/cloud/house → 내 집(sky_penthouse) · 초대 목록', hMine.status === 200 && hMine.json.myHome && hMine.json.myHome.homeId === 'sky_penthouse' && Array.isArray(hMine.json.invites), JSON.stringify(hMine.json.myHome));
+  const hEnterMine = await call('POST', '/api/cloud/house/enter', { body: { ownerId: `acct:${USERS.C}` }, cookie: ckC });
+  check('집 주인 본인 enter → 200 allowed · isOwner true', hEnterMine.status === 200 && hEnterMine.json.allowed === true && hEnterMine.json.isOwner === true);
+  const hEnterB = await call('POST', '/api/cloud/house/enter', { body: { ownerId: `acct:${USERS.C}` }, cookie: ckB });
+  check('초대받지 않은 B 가 남의 집 enter → 403 house_locked', hEnterB.status === 403 && hEnterB.json.code === 'house_locked' && /초대/.test(hEnterB.json.error || ''), JSON.stringify(hEnterB.json));
+  wb.send({ type: 'cloud-join', nickname: '손님B', floor: 1 });
+  const jB6 = await wb.waitFor((m) => m.type === 'cloud-joined');
+  wb.drain();
+  wb.send({ type: 'cloud-house-enter', ownerId: `acct:${USERS.C}` });
+  const bDenied = await wb.waitFor((m) => m.type === 'cloud-house-denied', 2000);
+  const bDeniedErr = await wb.waitFor((m) => m.type === 'cloud-error' && m.code === 'house_locked', 1500);
+  check('미초대 B WS cloud-house-enter → cloud-error house_locked + cloud-house-denied(pushBack)', Boolean(jB6) && Boolean(bDenied) && bDenied.code === 'house_locked' && bDenied.pushBack === true && Boolean(bDeniedErr), JSON.stringify(bDenied));
+  wb.drain();
+  wb.send({ type: 'cloud-floor', floor: 6 });
+  const bFloor6Err = await wb.waitFor((m) => m.type === 'cloud-error' && m.code === 'floor_restricted', 1500);
+  check('tier 1 B WS cloud-floor 6 → cloud-error floor_restricted', Boolean(bFloor6Err), JSON.stringify(bFloor6Err));
+  const invB = await call('POST', '/api/cloud/house/invite', { body: { username: USERS.B }, cookie: ckC });
+  const invEvt = await wb.waitFor((m) => m.type === 'cloud-house-invite', 2000);
+  check('집 주인 C 초대 → invite ok · B 에게 cloud-house-invite 알림', invB.status === 200 && invB.json.invite && invB.json.invite.guestId === `acct:${USERS.B}` && invEvt && invEvt.ownerId === `acct:${USERS.C}`, JSON.stringify({ status: invB.status, inv: invB.json && invB.json.invite }));
+  const hBList = await call('GET', '/api/cloud/house', { cookie: ckB });
+  check('초대받은 B 의 GET /api/cloud/house → invitedTo 에 C 의 집(sky_penthouse)', hBList.status === 200 && hBList.json.invitedTo.some((x) => x.ownerId === `acct:${USERS.C}` && x.home && x.home.homeId === 'sky_penthouse'), JSON.stringify(hBList.json.invitedTo));
+  const hEnterB2 = await call('POST', '/api/cloud/house/enter', { body: { ownerId: `acct:${USERS.C}` }, cookie: ckB });
+  check('초대 후 B enter → 200 allowed · isOwner false', hEnterB2.status === 200 && hEnterB2.json.allowed === true && hEnterB2.json.isOwner === false);
+  wb.drain(); wc.drain();
+  wb.send({ type: 'cloud-house-enter', ownerId: `acct:${USERS.C}` });
+  const bHouseIn = await wb.waitFor((m) => m.type === 'cloud-house-entered', 2000);
+  check('초대받은 B WS cloud-house-enter → cloud-house-entered (owner C · isOwner false · room 경계)', bHouseIn && bHouseIn.ownerId === `acct:${USERS.C}` && bHouseIn.isOwner === false && bHouseIn.room && bHouseIn.room.minX === 2440 && bHouseIn.room.maxX === 3560, JSON.stringify(bHouseIn && { o: bHouseIn.ownerId, isOwner: bHouseIn.isOwner }));
+  wc.send({ type: 'cloud-house-enter', ownerId: `acct:${USERS.C}` });
+  const cHouseIn = await wc.waitFor((m) => m.type === 'cloud-house-entered', 2000);
+  const cSeesB = cHouseIn && Array.isArray(cHouseIn.occupants) && cHouseIn.occupants.some((p) => p.id === `acct:${USERS.B}`);
+  const bSeesC = await wb.waitFor((m) => m.type === 'cloud-house-peer-joined' && m.participant && m.participant.id === `acct:${USERS.C}`, 2000);
+  check('주인 C 입장 → isOwner true · occupants 에 B · B 는 cloud-house-peer-joined 로 C 를 봄', cHouseIn && cHouseIn.isOwner === true && cSeesB && Boolean(bSeesC), JSON.stringify({ isOwner: cHouseIn && cHouseIn.isOwner, occ: cHouseIn && cHouseIn.occupants && cHouseIn.occupants.map((p) => p.id) }));
+  // 실내 이동은 같은 집 사람에게만 · 좌표는 방 경계로 클램프 · 일반 cloud-move 는 차단
+  wc.drain(); wb.drain();
+  wc.send({ type: 'cloud-house-move', x: 3000, y: 1900 });
+  const houseMove = await wb.waitFor((m) => m.type === 'cloud-house-move' && m.id === `acct:${USERS.C}`, 1500);
+  check('같은 집 사람끼리 cloud-house-move 동기화 (x 3000, y 1900)', Boolean(houseMove) && houseMove.x === 3000 && houseMove.y === 1900, JSON.stringify(houseMove));
+  wb.send({ type: 'cloud-house-move', x: 9999, y: 9999 });
+  const clampedMove = await wc.waitFor((m) => m.type === 'cloud-house-move' && m.id === `acct:${USERS.B}`, 1500);
+  check('집 밖으로 나가는 이동 좌표는 방 경계로 클램프 (x 3560, y 2280)', clampedMove && clampedMove.x === 3560 && clampedMove.y === 2280, JSON.stringify(clampedMove));
+  wb.drain();
+  wb.send({ type: 'cloud-move', x: 3000, y: 1900, floor: 1 });
+  const moveHouseErr = await wb.waitFor((m) => m.type === 'cloud-error' && m.code === 'in_house', 1500);
+  check('집 안에서 일반 cloud-move 로 도시 탈출 시도 → cloud-error in_house', Boolean(moveHouseErr), JSON.stringify(moveHouseErr));
+  wb.drain(); wc.drain();
+  wb.send({ type: 'cloud-house-leave' });
+  const bLeftOk = await wb.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 1, 2500);
+  const cSeesLeft = await wc.waitFor((m) => m.type === 'cloud-house-peer-left' && m.id === `acct:${USERS.B}`, 2000);
+  check('손님 B 집 나가기 → cloud-floor-ok(1층 복귀) · 주인 C 는 peer-left 수신', Boolean(bLeftOk) && Boolean(cSeesLeft), JSON.stringify({ ok: Boolean(bLeftOk), left: Boolean(cSeesLeft) }));
+  // 다시 초대 후 B 입장 → 주인이 내보내기 → 즉시 퇴장 + 초대 취소
+  const invB2 = await call('POST', '/api/cloud/house/invite', { body: { username: USERS.B }, cookie: ckC });
+  await sleep(100);
+  wb.drain(); wc.drain();
+  wb.send({ type: 'cloud-house-enter', ownerId: `acct:${USERS.C}` });
+  const bIn2 = await wb.waitFor((m) => m.type === 'cloud-house-entered', 2000);
+  wc.drain(); wb.drain();
+  const kickB = await call('POST', '/api/cloud/house/kick', { body: { guestId: `acct:${USERS.B}` }, cookie: ckC });
+  const bKicked = await wb.waitFor((m) => m.type === 'cloud-house-kicked', 2500);
+  const bKickedFloor = await wb.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 1, 2500);
+  check('주인 C 내보내기(kick) → B 즉시 퇴장(cloud-house-kicked + 1층 복귀) · kicked 1', invB2.status === 200 && Boolean(bIn2) && kickB.status === 200 && kickB.json.kicked === 1 && Boolean(bKicked) && Boolean(bKickedFloor), JSON.stringify({ kick: kickB.json && kickB.json.kicked, kicked: Boolean(bKicked) }));
+  const hEnterB3 = await call('POST', '/api/cloud/house/enter', { body: { ownerId: `acct:${USERS.C}` }, cookie: ckB });
+  check('내보낸 뒤 B 는 다시 초대 없이 enter 불가 → 403 house_locked', hEnterB3.status === 403 && hEnterB3.json.code === 'house_locked');
+  const invB3 = await call('POST', '/api/cloud/house/invite', { body: { username: USERS.B }, cookie: ckC });
+  const uninvB = await call('POST', '/api/cloud/house/uninvite', { body: { guestId: `acct:${USERS.B}` }, cookie: ckC });
+  const hEnterB4 = await call('POST', '/api/cloud/house/enter', { body: { ownerId: `acct:${USERS.C}` }, cookie: ckB });
+  check('초대 취소(uninvite) 후 B enter → 403 house_locked', invB3.status === 200 && uninvB.status === 200 && hEnterB4.status === 403 && hEnterB4.json.code === 'house_locked');
+  // 주인 C 집 나가기
+  wc.drain();
+  wc.send({ type: 'cloud-house-leave' });
+  const cLeftOk = await wc.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 6, 2500);
+  check('주인 C 집 나가기 → cloud-floor-ok(6층 복귀)', Boolean(cLeftOk));
+
+  console.log('\n[v4.4.0 자연 기운 자동 회복 — NULL/미래 energy_regen_at · 근무 종료 후 재개 · cloud-energy-sync]');
+  await setCitizen(USERS.A, { tier: 2, totalEarned: 100000, currentFloor: 2, energy: 50 });
+  await sql('UPDATE cloud_citizens SET energy_regen_at = NULL WHERE account_id = $1', [`acct:${USERS.A}`]);
+  wa.drain();
+  const regenNullEvt = await wa.waitFor((m) => m.type === 'cloud-energy' && m.energy >= 51, 8000);
+  const regenNullRow = await citizenRow(USERS.A);
+  check('energy_regen_at NULL 이어도 5초마다 +1 자동 회복 (50 → 51) · cloud-energy 푸시 · energy_regen_at 저장', Boolean(regenNullEvt) && regenNullEvt.energy >= 51 && regenNullRow.energy >= 51 && regenNullRow.energy_regen_at != null, JSON.stringify({ evt: regenNullEvt && regenNullEvt.energy, e: regenNullRow.energy, at: regenNullRow.energy_regen_at }));
+  await sql('UPDATE cloud_citizens SET energy = 40, energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now() + 3600 * 1000]);
+  wa.drain();
+  const regenFutureEvt = await wa.waitFor((m) => m.type === 'cloud-energy' && m.energy >= 41, 9000);
+  check('energy_regen_at 이 미래 시각이어도 보정 후 자동 회복 (40 → 41)', Boolean(regenFutureEvt) && regenFutureEvt.energy >= 41, JSON.stringify(regenFutureEvt));
+  await sql('UPDATE cloud_citizens SET energy = 30, energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now() - 16000]);
+  wa.drain();
+  wa.send({ type: 'cloud-energy-sync' });
+  const syncEvt = await wa.waitFor((m) => m.type === 'cloud-energy', 2500);
+  const syncCit = await wa.waitFor((m) => m.type === 'cloud-citizen', 2500);
+  check('cloud-energy-sync 즉시 정산 → 16초 경과분 +3 (30 → 33) cloud-energy + cloud-citizen', Boolean(syncEvt) && syncEvt.energy === 33 && syncCit && syncCit.citizen.energy === 33, JSON.stringify({ e: syncEvt && syncEvt.energy, c: syncCit && syncCit.citizen.energy }));
+  // 근무 중에는 정지 · 근무 종료 후 재개
+  wa.drain();
+  wa.send({ type: 'cloud-floor', floor: 2 });
+  const f2back = await wa.waitFor((m) => m.type === 'cloud-floor-ok' && m.floor === 2, 3000);
+  await sql('UPDATE cloud_citizens SET energy = 60, energy_regen_at = to_timestamp($2 / 1000.0) WHERE account_id = $1', [`acct:${USERS.A}`, Date.now()]);
+  const wRegenStart = await call('POST', '/api/cloud/work/start', { body: { job: 'finance', hours: 1, seatId: 'work0-chair-00' }, cookie: ckA });
+  const wStartEnergy = wRegenStart.json.citizen && wRegenStart.json.citizen.energy;
+  await sleep(6200);
+  const duringRow = await citizenRow(USERS.A);
+  check('근무 중에는 자연 회복 정지 (시작 60→57, 6초 지나도 57 유지)', Boolean(f2back) && wRegenStart.status === 200 && wStartEnergy === 57 && duringRow.energy === 57, JSON.stringify({ st: wRegenStart.status, e: duringRow.energy, err: wRegenStart.json.error }));
+  await sleep(10000 - 6200 + 5600);
+  const afterWorkRow = await citizenRow(USERS.A);
+  check('근무 종료 후 자동 회복 재개 (57 → 58 이상)', afterWorkRow.energy >= 58, JSON.stringify({ e: afterWorkRow.energy }));
+  await call('POST', '/api/cloud/work/cancel', { cookie: ckA });
+  // 게스트(비로그인) citizen 은 기본 기운 100 / 최대 100
+  const guestCit440 = await call('GET', '/api/cloud/citizen');
+  check('게스트 citizen → energy 100 / maxEnergy 100 (로컬 5초 +1 회복 대상)', guestCit440.status === 200 && guestCit440.json.citizen.energy === 100 && guestCit440.json.citizen.maxEnergy === 100, JSON.stringify(guestCit440.json.citizen && { e: guestCit440.json.citizen.energy }));
+  // A 를 재시작 검증 기대 상태(2층 tier 2)로 정리하고 WS 닫기
+  await setCitizen(USERS.A, { tier: 2, totalEarned: 100000, currentFloor: 2, energy: 100 });
+  wa.close(); wb.close(); wc.close();
+  await sleep(250);
+
   console.log('\n[서버 재시작 후 영속성]');
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.3.0 + db connected', health2.version === '4.3.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.4.0 + db connected', health2.version === '4.4.0' && health2.db.connected === true);
   const citAfter = await citizenOf(ckA);
   check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items incl. weapons, equipped accessories/vehicle/home/weapon and totalEarned 100,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && ['combat_knife', 'pistol', 'rifle', 'grenade', 'cloud_jet'].every((id) => citAfter.owned.some((e) => e.id === id)) && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.equipped.weapon === 'cloud_jet' && citAfter.totalEarned === 100000 && citAfter.workSession === null, JSON.stringify(citAfter));
   const rowAfter = await citizenRow(USERS.A);
@@ -893,6 +1129,8 @@ try {
   await stopServer(srv);
   try {
     await sql("DELETE FROM rooms WHERE name LIKE 'zz_city%' OR description LIKE '%zz_city%'");
+    await sql('DELETE FROM cloud_house_invites WHERE owner_id = ANY($1::text[]) OR guest_id = ANY($1::text[])', [ALL_USERS.map((u) => `acct:${u}`)]);
+    await sql('DELETE FROM cloud_vaults WHERE owner_id = ANY($1::text[])', [ALL_USERS.map((u) => `acct:${u}`)]);
     await sql('DELETE FROM cloud_citizens WHERE account_id = ANY($1::text[])', [ALL_USERS.map((u) => `acct:${u}`)]);
     await sql('DELETE FROM cloud_avatars WHERE username = ANY($1::text[])', [ALL_USERS]);
     await sql('DELETE FROM sessions WHERE username = ANY($1::text[])', [ALL_USERS]);

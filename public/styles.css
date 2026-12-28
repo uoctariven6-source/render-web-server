@@ -2288,7 +2288,7 @@ html.dark .cloud-join-hint { background: rgba(19, 26, 48, 0.72); }
 @keyframes cloud-shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
 
 .cloud-prompt {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30;
+  position: absolute; left: 50%; bottom: 66px; transform: translateX(-50%); z-index: 30;
   display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
   pointer-events: auto; max-width: min(560px, calc(100% - 24px));
 }
@@ -2391,7 +2391,7 @@ html.dark .cloud-chip { background: #222a58; border-color: rgba(120, 140, 220, 0
   .cloud-floor-bar { right: 6px; top: 46%; padding: 4px; gap: 4px; border-radius: 10px; }
   .cloud-floor-btn { width: 40px; height: 32px; font-size: 12px; border-radius: 9px; }
   .cloud-floor-btn.locked::after { font-size: 7px; }
-  .cloud-prompt { bottom: 10px; gap: 6px; }
+  .cloud-prompt { bottom: 60px; gap: 6px; }
   .cloud-prompt-btn { height: 32px; padding: 0 12px; font-size: 11.5px; }
   .cloud-panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-width: 100%; height: 62%; border-left: none; border-top: 1px solid var(--line-strong, var(--line)); border-radius: 10px 10px 0 0; box-shadow: var(--shadow-float); }
   .cloud-work-fx { top: 34%; padding: 12px 18px; }
@@ -2844,7 +2844,7 @@ html.dark .cloud-minimap-block.kind-arena, html.dark .cloud-fm-place.kind-arena 
 }
 
 .cloud-fight-hud {
-  position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 33;
+  position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 33;
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
   border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
   background: var(--modal-bg, rgba(255, 255, 255, 0.94)); color: var(--ink, #2a3150);
@@ -2896,7 +2896,7 @@ html.dark .cloud-avatar-dmg { background: rgba(30, 36, 72, 0.96); border-color: 
 html.dark .cloud-ko-banner { background: rgba(40, 22, 30, 0.96); border-color: #c05a5a; color: #ffb3ac; }
 
 @media (max-width: 720px) {
-  .cloud-fight-hud { bottom: 50px; gap: 6px; padding: 5px 6px 5px 8px; }
+  .cloud-fight-hud { bottom: 162px; gap: 6px; padding: 5px 6px 5px 8px; }
   .cloud-fight-hp { gap: 4px; font-size: 10.5px; }
   .cloud-fight-bar { width: 62px; height: 8px; }
   #cloud-hp-text { font-size: 11px; }
@@ -2934,4 +2934,153 @@ html.dark .cloud-fight-weapon { border-color: rgba(120, 140, 220, 0.24); }
   .cloud-fight-weapon { padding-right: 6px; max-width: 112px; }
   #cloud-weapon-name { font-size: 11px; }
   #cloud-weapon-stats { font-size: 9px; overflow: hidden; text-overflow: ellipsis; max-width: 112px; }
+}
+
+
+/* =========================================================================
+   v4.4.0 · 6층 천상 궁전 · 스킨 · 귀족 금고/경찰 · 코인 거래소 · 하단 인벤토리/조이스틱/점프
+   ========================================================================= */
+.cloud-role-pill {
+  background: linear-gradient(180deg, #fff3c4, #ffd76a) !important;
+  border-color: #e0b23a !important; color: #4a3200 !important; font-weight: 800;
+}
+.cloud-role-pill[data-role="robber"] { background: linear-gradient(180deg, #ffe0dc, #ff9d8f) !important; border-color: #d66552 !important; color: #5a1a10 !important; }
+.cloud-floor-btn.floor6 { border-color: #e0b23a; background: #fff7dc; color: #5a3d00; font-weight: 800; }
+.cloud-floor-btn.floor6.active { background: #ffd76a; color: #3a2600; }
+
+/* 하단 인벤토리 · 퀵슬롯 바 */
+.cloud-hotbar {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 34;
+  display: flex; align-items: center; gap: 6px; height: 46px; max-width: calc(100% - 24px);
+  padding: 5px 7px; overflow-x: auto; overflow-y: hidden; pointer-events: auto;
+  border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--modal-bg, rgba(255, 255, 255, 0.95)); color: var(--ink, #2a3150);
+  box-shadow: 0 6px 18px rgba(40, 60, 120, 0.16);
+}
+.cloud-hotbar[hidden] { display: none; }
+.cloud-hotbar-empty { font-size: 11px; color: var(--ink-3, #7a85a8); padding: 0 8px; white-space: nowrap; }
+.cloud-hotbar-slot {
+  flex: 0 0 auto; display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; height: 34px; min-width: 66px; max-width: 108px; padding: 0 8px;
+  border-radius: 8px; border: 1px solid var(--line, #dfe5f5); background: #f4f6fd; color: var(--ink, #2a3150);
+  cursor: pointer; font-family: inherit; transition: transform 120ms ease, border-color 120ms ease;
+}
+.cloud-hotbar-slot:hover { border-color: var(--accent, #3b5bdb); transform: translateY(-1px); }
+.cloud-hotbar-slot.active { border-color: #e0b23a; background: #fff3c4; color: #4a3200; }
+.cloud-hotbar-slot.kind-skin.active { border-color: #b07cff; background: #f3e8ff; color: #46207a; }
+.cloud-hotbar-slot.kind-weapon.active { border-color: #d66552; background: #ffe9e3; color: #5a1a10; }
+.cloud-hotbar-name { font-size: 10.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 94px; }
+.cloud-hotbar-badge { font-size: 9px; font-weight: 700; color: var(--ink-3, #7a85a8); white-space: nowrap; }
+.cloud-hotbar-slot.active .cloud-hotbar-badge { color: inherit; }
+
+/* 가상 조이스틱 (좌측 하단 · 360도) */
+.cloud-joystick {
+  position: absolute; left: 14px; bottom: 68px; width: 112px; height: 112px; z-index: 34;
+  display: flex; align-items: center; justify-content: center; pointer-events: auto;
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+}
+.cloud-joystick[hidden] { display: none; }
+.cloud-joystick-base {
+  width: 104px; height: 104px; border-radius: 50%; position: relative;
+  border: 2px solid rgba(59, 91, 219, 0.4); background: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.92) 0%, rgba(232,238,255,0.78) 100%);
+  box-shadow: 0 6px 16px rgba(30, 50, 110, 0.2);
+}
+.cloud-joystick.active .cloud-joystick-base { border-color: var(--accent, #3b5bdb); }
+.cloud-joystick-knob {
+  position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%;
+  background: linear-gradient(180deg, #6d84ea, #3b5bdb); border: 2px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(30, 50, 120, 0.35); will-change: transform; pointer-events: none;
+}
+
+/* 점프 버튼 (우측 하단) */
+.cloud-jump-btn {
+  position: absolute; right: 14px; bottom: 68px; z-index: 34; width: 78px; height: 78px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--modal-bg, rgba(255, 255, 255, 0.95)); color: var(--ink, #2a3150);
+  font-family: inherit; font-weight: 800; font-size: 13px; cursor: pointer; pointer-events: auto;
+  box-shadow: 0 6px 16px rgba(40, 60, 120, 0.18); touch-action: none;
+}
+.cloud-jump-btn[hidden] { display: none; }
+.cloud-jump-btn:hover { border-color: var(--accent, #3b5bdb); transform: translateY(-1px); }
+.cloud-jump-btn:active { transform: scale(0.97); }
+.cloud-jump-label { font-size: 14px; font-weight: 900; }
+.cloud-jump-key {
+  font-family: inherit; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 5px;
+  border: 1px solid var(--line, #dfe5f5); background: #f1f3f9; color: var(--ink-3, #7a85a8);
+}
+
+/* 구름 코인 거래소 패널 */
+.coin-list { display: flex; flex-direction: column; gap: 8px; }
+.coin-row { display: flex; flex-direction: column; gap: 5px; padding: 10px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2, #f7f9ff); }
+.coin-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.coin-name { font-size: 13px; font-weight: 800; }
+.coin-price { font-size: 13px; font-weight: 800; margin-left: auto; font-variant-numeric: tabular-nums; }
+.coin-change { font-size: 11.5px; font-weight: 800; padding: 2px 6px; border-radius: 6px; }
+.coin-change.up { color: #127a52; background: #dff5e8; }
+.coin-change.down { color: #b02a2a; background: #ffe4e1; }
+.coin-change.flat { color: #646c7a; background: #eef1f6; }
+.coin-holding { font-size: 11px; color: var(--ink-2, #4a5478); }
+.coin-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.coin-qty { width: 76px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink, #2a3150); font-family: inherit; font-size: 12px; }
+html.dark .coin-qty { background: #1d2550; color: #e6ebff; border-color: rgba(120, 140, 220, 0.3); }
+
+/* 귀족 금고 패널 */
+.vault-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2, #f7f9ff); }
+.vault-card.mine { border-color: #e0b23a; background: #fff7dc; }
+.vault-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.vault-head strong { font-size: 13px; font-weight: 800; }
+.vault-state { font-size: 10.5px; font-weight: 800; padding: 2px 6px; border-radius: 6px; }
+.vault-state.guarded { background: #e3ebff; color: #26408f; }
+.vault-state.open { background: #ffe6dc; color: #8a3418; }
+.vault-state.cooldown { background: #eef1f6; color: #5a6487; }
+.vault-money { font-size: 11px; color: var(--ink-2, #4a5478); }
+.vault-police-list { display: flex; flex-direction: column; gap: 4px; }
+.vault-police-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; padding: 4px 6px; border-radius: 8px; background: #ffffff; border: 1px solid var(--line); }
+.vault-police-row.ko { opacity: 0.6; }
+.vault-police-name { font-weight: 800; }
+.vault-police-hp { color: var(--ink-2, #4a5478); margin-right: auto; }
+.vault-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+html.dark .vault-card, html.dark .coin-row, html.dark .vault-police-row { background: #1d2550; border-color: rgba(120, 140, 220, 0.24); }
+html.dark .vault-card.mine { background: #3a3010; border-color: #c9a227; }
+
+/* 내 집 · 집 초대 */
+.house-section { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; padding: 10px 11px; border-radius: 10px; border: 1px solid #e0b23a; background: #fff9e6; }
+.house-inside { font-size: 12px; font-weight: 800; color: #5a3d00; }
+.house-invite-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.house-invite-input { flex: 1 1 120px; height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink, #2a3150); font-family: inherit; font-size: 12px; }
+.house-invites, .house-invited-list { display: flex; flex-direction: column; gap: 5px; }
+.house-invite-item, .house-invited-item { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #ffffff; font-size: 11.5px; }
+.house-invite-name { font-weight: 800; margin-right: auto; }
+html.dark .house-section { background: #33290f; border-color: #c9a227; }
+html.dark .house-invite-item, html.dark .house-invited-item, html.dark .house-invite-input { background: #1d2550; border-color: rgba(120, 140, 220, 0.3); color: #e6ebff; }
+html.dark .house-inside { color: #ffe27a; }
+
+/* 6층 장소 색상 (미니맵 · 확장 지도 · 2D 폴백) */
+.cloud-minimap-block.kind-sky_dining, .cloud-fm-place.kind-sky_dining, .cloud-place-block.kind-sky_dining { background: #fff0c8; }
+.cloud-minimap-block.kind-sky_boutique, .cloud-fm-place.kind-sky_boutique, .cloud-place-block.kind-sky_boutique { background: #ffe4f4; }
+.cloud-minimap-block.kind-sky_housing, .cloud-fm-place.kind-sky_housing, .cloud-place-block.kind-sky_housing { background: #f6e8c8; }
+.cloud-minimap-block.kind-vault, .cloud-fm-place.kind-vault, .cloud-place-block.kind-vault { background: #ffe8a8; }
+.cloud-minimap-block.kind-coin, .cloud-fm-place.kind-coin, .cloud-place-block.kind-coin { background: #e6e0ff; }
+.cloud-minimap-block.kind-palace, .cloud-fm-place.kind-palace, .cloud-place-block.kind-palace { background: #ffe0a0; }
+.cloud-minimap-block.kind-crystal, .cloud-fm-place.kind-crystal, .cloud-place-block.kind-crystal { background: #dff6ff; }
+html.dark .cloud-minimap-block.kind-sky_dining, html.dark .cloud-fm-place.kind-sky_dining { background: #6b5a24; }
+html.dark .cloud-minimap-block.kind-sky_boutique, html.dark .cloud-fm-place.kind-sky_boutique { background: #6b3a5a; }
+html.dark .cloud-minimap-block.kind-sky_housing, html.dark .cloud-fm-place.kind-sky_housing { background: #63513a; }
+html.dark .cloud-minimap-block.kind-vault, html.dark .cloud-fm-place.kind-vault { background: #6b5220; }
+html.dark .cloud-minimap-block.kind-coin, html.dark .cloud-fm-place.kind-coin { background: #443a80; }
+html.dark .cloud-minimap-block.kind-palace, html.dark .cloud-fm-place.kind-palace { background: #6b5220; }
+html.dark .cloud-minimap-block.kind-crystal, html.dark .cloud-fm-place.kind-crystal { background: #2a5866; }
+
+@media (max-width: 720px) {
+  .cloud-hotbar { left: 8px; right: 8px; bottom: 8px; transform: none; height: 44px; max-width: none; padding: 4px 6px; gap: 5px; }
+  .cloud-hotbar-slot { height: 34px; min-width: 60px; padding: 0 6px; }
+  .cloud-hotbar-name { font-size: 10px; max-width: 76px; }
+  .cloud-joystick { left: 10px; bottom: 58px; width: 98px; height: 98px; }
+  .cloud-joystick-base { width: 92px; height: 92px; }
+  .cloud-joystick-knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+  .cloud-jump-btn { right: 10px; bottom: 58px; width: 64px; height: 64px; font-size: 12px; }
+  .cloud-jump-label { font-size: 13px; }
+  .cloud-jump-key { display: none; }
+  .cloud-role-pill { height: 26px; padding: 0 8px; font-size: 10.5px; }
 }

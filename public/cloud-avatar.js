@@ -1,6 +1,7 @@
 // 수다방 v4.0 · 구름 도시 사람형 3D 아바타 & 3D 차량
 // v4.2.0: 결투 자세(주먹 스윙 · 피격 젖힘 · KO 쓰러짐)
 // v4.3.0: 3D 무기 모델(전술 단검 · 권총 · 돌격 소총 · 수류탄 · 구름 전투기) — 손 장착 · 무기 매장 진열
+// v4.4.0: 6층 전용 화려한 스킨 3종(황금 기사 갑옷 · 다이아몬드 프리즘 슈트 · 은하수 황제 로브) — 3D 외형·광택·오라/파티클/날개
 // - 머리 · 목 · 몸통(옷) · 양팔 · 양다리 · 발 로 비율이 잡힌 귀여운 휴머노이드
 // - 걷기(팔·다리 스윙) / 서기 / 앉기(무릎 굽힘, 의자 높이에 착석) 포즈
 // - 기존 cloud_avatars 7개 옵션(body·theme·eyes·hair·accessory·pedestal·aura)과 100% 호환
@@ -51,7 +52,15 @@ function crescentShape(outerR, innerR, shiftX) {
 // ---------------------------------------------------------------------------
 // buildAvatar(cfg, scale, accessories) → { group, tilt, tick, setPose, dispose, ... }
 // ---------------------------------------------------------------------------
-export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weaponId = null) {
+// v4.4.0: 6층 전용 스킨 — 실제 3D 외형·광택·오라/파티클/날개가 눈에 띄게 화려하게 변합니다.
+export const SKIN_SPECS = {
+  skin_golden_knight: { id: 'skin_golden_knight', name: '황금 기사 갑옷', fx: 'golden' },
+  skin_diamond_prism: { id: 'skin_diamond_prism', name: '다이아몬드 프리즘 슈트', fx: 'prism' },
+  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', fx: 'galaxy' }
+};
+
+export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weaponId = null, skinIdIn = null) {
+  const skinId = (typeof skinIdIn === 'string' && SKIN_SPECS[skinIdIn]) ? skinIdIn : null;
   const cfg = normalizeAvatarCfg(cfgIn);
   const acc = new Set(Array.isArray(accessories) ? accessories : []);
   if (cfg.accessory && cfg.accessory !== 'none') acc.add(cfg.accessory === 'hat' ? 'cap' : cfg.accessory);
@@ -350,6 +359,147 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weapo
     sph(tilt, wingMat, 8, 14, 52, -12, 0.42, 1.25, 0.16, { rz: -0.95 });
   }
 
+  // v4.4.0: 6층 전용 화려한 스킨 — 갑옷/로브 + 날개 + 오라 + 파티클(궤도) 을 아바타 위에 덧입힙니다.
+  let skinPieces = 0;
+  let skinGlow = null;
+  const skinOrbit = [];
+  const skinColorMat = (color, opts = {}) => mat(color, { roughness: 0.28, metalness: 0.45, emissive: color, emissiveDay: 0.35, emissiveNight: 1.4, ...opts });
+  if (skinId) {
+    const sg = new THREE.Group();
+    sg.name = `skin-${skinId}`;
+    tilt.add(sg);
+    group.userData.skin = skinId;
+    if (skinId === 'skin_golden_knight') {
+      const gold = skinColorMat('#ffd24d');
+      const goldLight = skinColorMat('#fff0a8', { roughness: 0.2, metalness: 0.55, emissiveDay: 0.5 });
+      const whiteGold = mat('#fffbe6', { roughness: 0.3, metalness: 0.4, emissive: '#ffe680', emissiveDay: 0.25, emissiveNight: 1.0 });
+      // 흉갑 · 허리 갑옷 · 견갑 · 각반 · 건틀릿
+      box(sg, gold, 28, 26, 20, 0, 66, 0, { cast: true });
+      sph(sg, gold, 8.5, 0, 66, 12, 1, 1, 0.6);
+      torus(sg, goldLight, 18, 2.4, 0, 53, 0, { rx: Math.PI / 2, radial: 8, tubular: 30 });
+      sph(sg, gold, 9.5, -18, 80, 0, 1.1, 0.9, 1.1, { cast: true });
+      sph(sg, gold, 9.5, 18, 80, 0, 1.1, 0.9, 1.1, { cast: true });
+      box(sg, goldLight, 17, 14, 14, -13, 12, 0, { cast: true });
+      box(sg, goldLight, 17, 14, 14, 13, 12, 0, { cast: true });
+      box(sg, gold, 8, 9, 9, -17.5, 45, 4, { cast: true });
+      box(sg, gold, 8, 9, 9, 17.5, 45, 4, { cast: true });
+      // 황금 투구 + 관모
+      sph(sg, gold, 16.8, 0, 101.5, -1, 1, 0.7, 1, { cast: true });
+      torus(sg, goldLight, 15.2, 1.6, 0, 107, 0, { rx: Math.PI / 2, radial: 8, tubular: 28 });
+      [-0.5, 0, 0.5].forEach((a, i) => cone(sg, goldLight, 2.6, i === 1 ? 14 : 9, Math.sin(a) * 9, 116 + (i === 1 ? 4 : 0), Math.cos(a) * 5 - 1, { low: true, cast: true }));
+      // 거대한 황금 날개 (3겹)
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k += 1) {
+          sph(sg, k === 0 ? goldLight : gold, 12 - k * 2, side * (18 + k * 8), 78 - k * 8, -16 - k * 3, 0.36, 2.4 - k * 0.5, 0.14, { rz: side * (0.35 + k * 0.32), cast: true });
+        }
+        // 날개 깃털 끝 반짝이
+        octa(sg, goldLight, 2.4, side * 34, 86, -22);
+        octa(sg, goldLight, 2.0, side * 42, 66, -24);
+      }
+      // 금빛 후광 + 오라
+      torus(sg, goldLight, 20, 1.8, 0, 130, 0, { rx: Math.PI / 2, radial: 8, tubular: 32 });
+      skinGlow = new THREE.Sprite(glowMat('#ffd24d', 0.55).clone());
+      skinGlow.position.set(0, 62, -18);
+      skinGlow.scale.set(160, 160, 1);
+      sg.add(skinGlow);
+      // 금빛 파티클 (궤도)
+      for (let i = 0; i < 8; i += 1) {
+        const st = octa(sg, goldLight, 2.6 + (i % 3) * 0.7, 0, 60, 0);
+        skinOrbit.push({ mesh: st, r: 34 + (i % 3) * 8, y: 26 + i * 11, speed: 1.2 + (i % 4) * 0.3, phase: i * 0.8 });
+      }
+      skinPieces = 30;
+    } else if (skinId === 'skin_diamond_prism') {
+      const crystal = mat('#bff4ff', { roughness: 0.08, metalness: 0.65, emissive: '#7fe0ff', emissiveDay: 0.45, emissiveNight: 1.8, opacity: 0.92, transparent: true });
+      const pinkCrystal = mat('#ffb8f0', { roughness: 0.08, metalness: 0.6, emissive: '#ff8fe0', emissiveDay: 0.45, emissiveNight: 1.8, opacity: 0.92, transparent: true });
+      const white = mat('#ffffff', { roughness: 0.05, metalness: 0.7, emissive: '#ffffff', emissiveDay: 0.5, emissiveNight: 1.6 });
+      // 프리즘 흉갑 · 어깨 크리스털 · 각반
+      box(sg, crystal, 28, 24, 20, 0, 66, 0, { cast: true });
+      octa(sg, white, 8, 0, 68, 14);
+      octa(sg, pinkCrystal, 8.5, -19, 81, 0);
+      octa(sg, crystal, 8.5, 19, 81, 0);
+      octa(sg, crystal, 7, -13.5, 12, 0);
+      octa(sg, pinkCrystal, 7, 13.5, 12, 0);
+      // 다이아 왕관 (5개 크리스털)
+      for (let i = 0; i < 5; i += 1) {
+        const a = (i / 5) * Math.PI * 2;
+        octa(sg, i % 2 ? pinkCrystal : white, 4.2, Math.sin(a) * 10, 113 + (i === 0 ? 4 : 0), Math.cos(a) * 6);
+      }
+      // 프리즘 결정 날개 (크고 각진)
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k += 1) {
+          const wg = octa(sg, k % 2 ? pinkCrystal : crystal, 14 - k * 2.5, side * (24 + k * 8), 78 - k * 8, -16 - k * 3);
+          wg.scale.set(0.34, 2.2 - k * 0.35, 0.14);
+          wg.rotation.z = side * (0.42 + k * 0.32);
+        }
+      }
+      // 무지개 프리즘 오라
+      skinGlow = new THREE.Sprite(glowMat('#ff9fe8', 0.5).clone());
+      skinGlow.position.set(0, 62, -18);
+      skinGlow.scale.set(172, 172, 1);
+      sg.add(skinGlow);
+      const skinGlow2 = new THREE.Sprite(glowMat('#8fe8ff', 0.42).clone());
+      skinGlow2.position.set(0, 64, -20);
+      skinGlow2.scale.set(130, 130, 1);
+      sg.add(skinGlow2);
+      // 궤도 크리스털 파티클 10개
+      for (let i = 0; i < 10; i += 1) {
+        const st = octa(sg, i % 2 ? pinkCrystal : white, 3.2 + (i % 3) * 0.9, 0, 60, 0);
+        skinOrbit.push({ mesh: st, r: 32 + (i % 4) * 9, y: 24 + i * 9.5, speed: 1.5 + (i % 5) * 0.35, phase: i * 0.63 });
+      }
+      skinPieces = 32;
+    } else if (skinId === 'skin_galaxy_emperor') {
+      const cosmic = mat('#2a1b6e', { roughness: 0.32, metalness: 0.35, emissive: '#6a4dff', emissiveDay: 0.35, emissiveNight: 1.5 });
+      const nebula = mat('#5b2a9e', { roughness: 0.3, metalness: 0.3, emissive: '#a05bff', emissiveDay: 0.4, emissiveNight: 1.7, opacity: 0.9, transparent: true });
+      const starGold = skinColorMat('#ffe27a', { roughness: 0.25, metalness: 0.4 });
+      const starWhite = mat('#ffffff', { roughness: 0.15, emissive: '#ffffff', emissiveDay: 0.7, emissiveNight: 2.2 });
+      // 은하수 황제 로브 (발끝까지 흐르는 긴 로브) + 케이프 + 황금 허리띠
+      cone(sg, cosmic, 34, 82, 0, 41, 0, { cast: true });
+      sph(sg, nebula, 24, 0, 62, -8, 1.15, 1.05, 0.55, { cast: true });
+      torus(sg, starGold, 20, 2.6, 0, 54, 0, { rx: Math.PI / 2, radial: 8, tubular: 32 });
+      // 거대한 황금 은하 날개
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k += 1) {
+          sph(sg, k === 0 ? nebula : cosmic, 14 - k * 2.5, side * (22 + k * 10), 84 - k * 10, -18 - k * 3, 0.34, 2.9 - k * 0.55, 0.12, { rz: side * (0.3 + k * 0.3), cast: true });
+        }
+        // 날개 별빛
+        octa(sg, starWhite, 2.6, side * 40, 92, -24);
+        octa(sg, starWhite, 2.2, side * 52, 70, -28);
+        octa(sg, starGold, 2.8, side * 30, 60, -22);
+      }
+      // 황제의 거대한 황금 왕관 (7뿔)
+      cyl(sg, starGold, 13, 11, 5, 0, 113, 0, { cast: true });
+      for (let i = 0; i < 7; i += 1) {
+        const a = (i / 7) * Math.PI * 2;
+        cone(sg, starGold, 2.8, i === 0 ? 13 : 9, Math.sin(a) * 11, 121 + (i === 0 ? 2 : 0), Math.cos(a) * 7, { low: true, cast: true });
+      }
+      // 은하수 오라 (보라 + 금빛)
+      skinGlow = new THREE.Sprite(glowMat('#8f6bff', 0.55).clone());
+      skinGlow.position.set(0, 60, -20);
+      skinGlow.scale.set(188, 188, 1);
+      sg.add(skinGlow);
+      const skinGlow2 = new THREE.Sprite(glowMat('#ffd76a', 0.38).clone());
+      skinGlow2.position.set(0, 70, -22);
+      skinGlow2.scale.set(140, 140, 1);
+      sg.add(skinGlow2);
+      // 궤도를 도는 행성 3개 + 별 파티클
+      const planets = [
+        { color: '#ffb86b', r: 6, orbit: 46, y: 70, speed: 0.9 },
+        { color: '#8fd3ff', r: 4.5, orbit: 38, y: 52, speed: -1.15 },
+        { color: '#ff8fa3', r: 3.8, orbit: 52, y: 88, speed: 0.7 }
+      ];
+      for (const pl of planets) {
+        const planet = sph(sg, skinColorMat(pl.color), pl.r, 0, pl.y, 0);
+        skinOrbit.push({ mesh: planet, r: pl.orbit, y: pl.y, speed: pl.speed, phase: Math.random() * 6.28, planet: true });
+        torus(sg, starWhite, pl.r + 3, 0.7, 0, 0, 0, { rx: 0.4, radial: 6, tubular: 20 });
+      }
+      for (let i = 0; i < 9; i += 1) {
+        const st = octa(sg, i % 2 ? starWhite : starGold, 2.4 + (i % 3) * 0.7, 0, 60, 0);
+        skinOrbit.push({ mesh: st, r: 36 + (i % 4) * 8, y: 20 + i * 10, speed: 1.1 + (i % 4) * 0.3, phase: i * 0.9 });
+      }
+      skinPieces = 36;
+    }
+  }
+
   // v4.3.0: 손에 드는 3D 무기 (칼 · 권총 · 소총 · 수류탄) — 구름 전투기는 cloud-3d.js 가 탑승 모델로 띄웁니다.
   let heldWeapon = null;
   if (weaponId && weaponId !== 'cloud_jet') {
@@ -367,7 +517,7 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weapo
     legL: 0, legR: 0, kneeL: 0, kneeR: 0, armL: 0, armR: 0,
     tiltX: 0, sit: 0, armOut: 0.14
   };
-  const state = { group, tilt, cfg, body, accessories: Array.from(acc), phase: Math.random() * Math.PI * 2, meshCount, disposables, extras, weapon: heldWeapon ? weaponId : null, weaponMesh: heldWeapon };
+  const state = { group, tilt, cfg, body, accessories: Array.from(acc), phase: Math.random() * Math.PI * 2, meshCount, disposables, extras, weapon: heldWeapon ? weaponId : null, weaponMesh: heldWeapon, skin: skinId, skinFx: skinId ? SKIN_SPECS[skinId].fx : null, skinPieces };
 
   state.tick = (t, speed = 0, pose = {}) => {
     const dt = Math.min(0.08, Math.max(0.001, pose.dt == null ? 0.016 : pose.dt));
@@ -392,6 +542,16 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weapo
       ob.moon.position.set(Math.cos(a) * 32, 60 + Math.sin(a * 1.3) * 6, Math.sin(a) * 22);
     }
     if (extras.halo) extras.halo.position.y = 21 + Math.sin(t * 2.1) * 1.4;
+    // v4.4.0: 스킨 궤도 파티클(금빛 별 · 크리스털 · 행성) 애니메이션
+    for (const ob of skinOrbit) {
+      const a = t * ob.speed + ob.phase;
+      ob.mesh.position.set(Math.cos(a) * ob.r, ob.y + Math.sin(a * 1.6 + ob.phase) * (ob.planet ? 3 : 4), Math.sin(a) * ob.r * 0.72);
+      if (!ob.planet) ob.mesh.rotation.y = a * 1.5;
+    }
+    if (skinGlow) {
+      const sc = (skinId === 'skin_galaxy_emperor' ? 188 : skinId === 'skin_diamond_prism' ? 172 : 160) * (1 + Math.sin(t * 2.4) * 0.05 + sp * 0.05);
+      skinGlow.scale.set(sc, sc, 1);
+    }
     if (glowSprite) {
       const sc = (cfg.aura === 'glow' ? 130 : 104) * (1 + Math.sin(t * 2.3) * 0.04 + sp * 0.06);
       glowSprite.scale.set(sc, sc, 1);

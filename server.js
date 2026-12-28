@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.3.0';
+const APP_VERSION = '4.4.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -42,7 +42,11 @@ const MAX_MESSAGE_LENGTH = 500;
 // sender's floor so hundreds of citizens never clutter each other's view.
 const CLOUD_WORLD = { width: 6000, height: 3800 };
 const CLOUD_CITY_CENTER = { x: 3000, y: 1900 };
-const CLOUD_CITY_FLOORS = 5;
+// v4.4.0: 6층 신설 — 계급(tier)은 1~5 그대로이고, 층은 1~6층(6층은 2층 이상이면 누구나 입장).
+const CLOUD_CITY_FLOORS = 6;
+const CLOUD_MAX_TIER = 5;
+const CLOUD_FLOOR6 = 6;
+const CLOUD_FLOOR6_MIN_TIER = 2; // 1층 새내기(tier 1)는 6층 진입 불가 (403 floor_restricted)
 const CLOUD_SPAWN_MARGIN = { x: 120, y: 120 };
 // Central plaza ring (fountain ring) on every floor — where citizens arrive.
 const CLOUD_SPAWN_RING = { minR: 150, maxR: 380 };
@@ -91,8 +95,37 @@ const CLOUD_FLOORS = [
   { floor: 2, name: '2층 · 민트 가든', theme: 'mint', payMult: 1.5 },
   { floor: 3, name: '3층 · 노을 타운', theme: 'sunset', payMult: 2.2 },
   { floor: 4, name: '4층 · 로즈 힐', theme: 'rose', payMult: 3.0 },
-  { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.2 }
+  { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.2 },
+  // v4.4.0: 6층 천상 궁전 — 하늘/황금 대리석·네온/크리스탈 랜드마크의 초고가 특별 층.
+  // tier 2~4 는 강도, tier 5 는 귀족(금고 주인) 역할.
+  { floor: 6, name: '6층 · 천상 궁전', theme: 'celestial', payMult: 6.0, minTier: 2, special: true }
 ];
+// v4.4.0: 6층 진입 규칙 — 2층 이상(tier>=2)이면 6층 입장 가능. tier 1 은 예외적으로 불가.
+function cloudCanEnterFloor(tier, floor) {
+  const t = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(tier) || 1)));
+  const f = Math.floor(Number(floor) || 1);
+  if (f < 1 || f > CLOUD_CITY_FLOORS) return false;
+  if (f === CLOUD_FLOOR6) return t >= CLOUD_FLOOR6_MIN_TIER;
+  return f <= t;
+}
+// v4.4.0: 6층에서의 역할 — tier 2~4 강도(robber), tier 5 귀족(금고 주인, noble)
+function cloudRoleFor(tier, floor) {
+  const f = Math.floor(Number(floor) || 1);
+  if (f !== CLOUD_FLOOR6) return null;
+  const t = Math.floor(Number(tier) || 1);
+  if (t >= 5) return 'noble';
+  if (t >= CLOUD_FLOOR6_MIN_TIER) return 'robber';
+  return null;
+}
+function cloudRoleLabel(role) {
+  if (role === 'noble') return '귀족 (금고 주인)';
+  if (role === 'robber') return '강도';
+  return '';
+}
+function cloudMaxFloorForTier(tier) {
+  const t = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(tier) || 1)));
+  return t >= CLOUD_FLOOR6_MIN_TIER ? CLOUD_CITY_FLOORS : 1;
+}
 const CLOUD_LUCK_TIERS = [
   { id: 'mishap', label: '아차, 실수!', max: 0.08, mult: 0.65, bonus: 0, message: '일이 살짝 꼬였어요. 그래도 내일은 잘될 거예요.' },
   { id: 'normal', label: '평범한 하루', max: 0.38, mult: 1.0, bonus: 0, message: '무난하게 일을 마쳤어요.' },
@@ -106,7 +139,7 @@ const CLOUD_ITEMS = {
   cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 8000, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 근무 1번 보상 1.1배' },
   cloud_burger: { id: 'cloud_burger', name: '구름 버거 세트', kind: 'food', shop: 'restaurant', price: 9500, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.15배' },
   pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 16000, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 근무 1번 보상 1.25배' },
-  steak: { id: 'steak', name: '황금 스테이크', kind: 'food', shop: 'restaurant', price: 35000, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
+  steak: { id: 'steak', name: '별빛 스테이크', kind: 'food', shop: 'restaurant', price: 35000, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
   americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 4500, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 근무 1번 보상 1.1배' },
   latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 5500, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.15배' },
   cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 7000, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.1배' },
@@ -125,10 +158,10 @@ const CLOUD_ITEMS = {
   crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 150000, slot: 'head', desc: '당당한 황금 왕관' },
   halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 220000, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
   wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 350000, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
-  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 300000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차' },
-  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 800000, speed: 440, desc: '편안한 승차감의 세단' },
-  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 2500000, minTier: 3, speed: 440, desc: '번개처럼 빠른 스포츠카' },
-  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 5000000, minTier: 4, speed: 440, desc: '바람을 가르는 하늘색 오픈카' },
+  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 300000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차 · 이동 속도 440' },
+  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 800000, speed: 540, desc: '편안한 승차감의 세단 · 이동 속도 540' },
+  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 2500000, minTier: 3, speed: 720, desc: '번개처럼 빠른 스포츠카 · 이동 속도 720' },
+  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 5000000, minTier: 4, speed: 920, desc: '바람을 가르는 하늘색 오픈카 · 이동 속도 920' },
   studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 350000, desc: '아늑한 첫 보금자리' },
   row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 900000, desc: '정겨운 연립주택' },
   villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 2200000, minTier: 2, desc: '테라스가 있는 빌라' },
@@ -139,7 +172,64 @@ const CLOUD_ITEMS = {
   pistol: { id: 'pistol', name: '권총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 120000, damage: 30, range: 520, cooldownMs: 700, minFloor: 2, desc: '원거리 사격 · 데미지 30 · 사거리 520 · 쿨타임 0.7초 · 2층 이상 전용' },
   rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 280000, damage: 38, range: 650, cooldownMs: 600, minFloor: 2, desc: '고위력 원거리 사격 · 데미지 38 · 사거리 650 · 쿨타임 0.6초 · 2층 이상 전용' },
   grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', shop: 'weapon', weapon: 'aoe', price: 65000, damage: 45, range: 420, cooldownMs: 1200, aoeRadius: 150, minFloor: 2, desc: '투척 폭발 · 범위 데미지 45 · 사거리 420 · 쿨타임 1.2초 · 2층 이상 전용' },
-  cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', shop: 'weapon', weapon: 'jet', price: 1500000, damage: 55, range: 850, cooldownMs: 950, rideSpeed: 620, minFloor: 2, desc: '2층 이상 탑승/출격 · 미사일/기관포 데미지 55 · 사거리 850 · 쿨타임 0.95초 · 이동 속도 대폭 증가 · 2층 이상 전용' }
+  cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', shop: 'weapon', weapon: 'jet', price: 1500000, damage: 55, range: 850, cooldownMs: 950, rideSpeed: 620, minFloor: 2, desc: '2층 이상 탑승/출격 · 미사일/기관포 데미지 55 · 사거리 850 · 쿨타임 0.95초 · 이동 속도 대폭 증가 · 2층 이상 전용' },
+  // v4.4.0: 6층 천상 궁전 — 초고가 음식/음료 (하나에 100만 원 이상) · 천상 레스토랑
+  truffle_caviar: { id: 'truffle_caviar', name: '트러플 캐비어', kind: 'food', shop: 'sky_dining', price: 1000000, energy: 60, workMult: 1.8, workUses: 3, minFloor: 6, desc: '6층 초호화 요리 · 기운 +60 · 다음 근무 1.8배 (3회) · 6층 전용' },
+  sky_golden_steak: { id: 'sky_golden_steak', name: '황금 스테이크', kind: 'food', shop: 'sky_dining', price: 2500000, energy: 80, workMult: 2.0, workUses: 3, minFloor: 6, desc: '금가루를 입힌 6층 명품 스테이크 · 기운 +80 · 다음 근무 2.0배 (3회) · 6층 전용' },
+  diamond_champagne: { id: 'diamond_champagne', name: '다이아 샴페인', kind: 'cafe', shop: 'sky_dining', price: 1500000, energy: 70, workMult: 1.7, workUses: 3, minFloor: 6, desc: '다이아몬드처럼 반짝이는 샴페인 · 기운 +70 · 다음 근무 1.7배 (3회) · 6층 전용' },
+  celestial_dessert: { id: 'celestial_dessert', name: '천상 디저트', kind: 'food', shop: 'sky_dining', price: 3000000, energy: 100, workMult: 2.2, workUses: 4, minFloor: 6, desc: '하늘의 별을 담은 디저트 · 기운 +100 · 다음 근무 2.2배 (4회) · 6층 전용' },
+  // v4.4.0: 6층 천상 주거 — 억 단위 초호화 저택
+  sky_penthouse: { id: 'sky_penthouse', name: '6층 스카이 펜트하우스', kind: 'home', shop: 'sky_housing', price: 100000000, minFloor: 6, desc: '구름 위 하늘을 품은 초호화 펜트하우스 · 1억 원 · 6층 전용' },
+  royal_palace: { id: 'royal_palace', name: '6층 로열 팰리스', kind: 'home', shop: 'sky_housing', price: 300000000, minFloor: 6, desc: '황금 대리석으로 지은 왕실 궁전 · 3억 원 · 6층 전용' },
+  golden_palace: { id: 'golden_palace', name: '6층 황금 궁전', kind: 'home', shop: 'sky_housing', price: 1000000000, minFloor: 6, desc: '천상 궁전의 주인이 되는 황금 궁전 · 10억 원 · 6층 전용' },
+  // v4.4.0: 6층 전용 매우매우 비싼 화려한 스킨 — 천상 부티크 (5천만~수억 원대 · 3D 아바타 외형·오라·날개·파티클 변화)
+  skin_golden_knight: { id: 'skin_golden_knight', name: '황금 기사 갑옷', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 50000000, minFloor: 6, skinFx: 'golden', desc: '찬란한 황금 갑옷 · 황금 날개 · 금빛 오라와 반짝임 · 5,000만 원 · 6층 전용' },
+  skin_diamond_prism: { id: 'skin_diamond_prism', name: '다이아몬드 프리즘 슈트', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 150000000, minFloor: 6, skinFx: 'prism', desc: '다이아몬드 프리즘 갑옷 · 회오리 크리스탈 파티클 · 무지개 오라 · 1억 5천만 원 · 6층 전용' },
+  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 500000000, minFloor: 6, skinFx: 'galaxy', desc: '별이 흐르는 은하수 황제 로브 · 은하 날개 · 행성 궤도 오라 · 5억 원 · 6층 전용' }
+};
+
+// v4.4.0: 6층 귀족 금고 & 경찰 · 강도 시스템
+// 금고 좌표는 public/cloud-city.js 의 VAULT_SLOTS 와 같은 값 (6F 귀족 금고 홀 안 8개 금고).
+const CLOUD_VAULT = {
+  floor: CLOUD_FLOOR6,
+  minTier: 2, // 강도 tier 2~4
+  ownerTier: 5, // 귀족(금고 주인) tier 5
+  robberyPercent: 20, // 약탈 시 귀족 보유 현금의 20%
+  firstPolicePercent: 20, // 첫 경찰 고용: 보유 현금의 20%
+  extraPoliceCost: 10000000, // 추가 경찰 1명당 1,000만 원
+  levelUpCost: 1000000, // 레벨업 1레벨당 100만 원
+  maxPoliceLevel: 10, // 경찰 최대 레벨 10
+  maxPolice: 10, // 금고당 최대 경찰 10명
+  policeBaseHp: 120,
+  policeHpPerLevel: 60, // Lv1 120 → Lv10 660
+  policeBaseAttack: 12,
+  policeAttackPerLevel: 5, // Lv1 12 → Lv10 57
+  policeAttackCooldownMs: 900,
+  attackCooldownMs: 500,
+  openRange: 360, // 금고 앞 전투/열기 가능 거리
+  cooldownMs: 120000, // 약탈 후 금고 재약탈 쿨다운 2분
+  slots: [
+    { x: 345, y: 1285 }, { x: 605, y: 1285 }, { x: 865, y: 1285 }, { x: 1125, y: 1285 },
+    { x: 345, y: 1545 }, { x: 605, y: 1545 }, { x: 865, y: 1545 }, { x: 1125, y: 1545 }
+  ]
+};
+function cloudPoliceMaxHp(level) { return CLOUD_VAULT.policeBaseHp + (Math.max(1, Math.min(CLOUD_VAULT.maxPoliceLevel, Number(level) || 1)) - 1) * CLOUD_VAULT.policeHpPerLevel; }
+function cloudPoliceAttack(level) { return CLOUD_VAULT.policeBaseAttack + (Math.max(1, Math.min(CLOUD_VAULT.maxPoliceLevel, Number(level) || 1)) - 1) * CLOUD_VAULT.policeAttackPerLevel; }
+
+// v4.4.0: 코인(투자) — 6층 구름 코인 거래소. 시세는 주기적으로 변동하고 DB(cloud_markets)에 영속화됩니다.
+const CLOUD_COIN_MARKETS = [
+  { symbol: 'CLD', id: 'cloud', name: '구름코인', price: 10000, vol: 0.05 },
+  { symbol: 'MNT', id: 'mint', name: '민트코인', price: 25000, vol: 0.07 },
+  { symbol: 'AUR', id: 'aurora', name: '오로라코인', price: 80000, vol: 0.09 },
+  { symbol: 'SKY', id: 'celestial', name: '천상코인', price: 500000, vol: 0.11 }
+];
+const CLOUD_MARKET_TICK_MS = 5000;
+const CLOUD_MARKET_MIN_PRICE = 1000;
+// v4.4.0: 집(하우스) 프라이빗 인스턴스 — 실내 좌표 경계(월드 좌표계의 중앙 방)와 스폰 위치
+const CLOUD_HOUSE = {
+  room: { minX: 2440, maxX: 3560, minY: 1520, maxY: 2280 },
+  spawn: { x: 3000, y: 2050 },
+  center: { x: 3000, y: 1900 }
 };
 // v4.3.0: base = 게임 1시간(실제 10초) 근무당 임금(원) — 1층 10,000원/10,000~12,000원 · 층 배율 별도.
 // 일하는 효율 개선: 시간당 기운 소모를 기존 8~22 → 2~5로 대폭 낮춤.
@@ -635,6 +725,29 @@ const SCHEMA_SQL = [
   )`,
   // v4.3.0: 기존 운영 DB에도 무손실(additive)로 자연 기운 회복 기준 시각 컬럼을 추가합니다.
   `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS energy_regen_at TIMESTAMPTZ`,
+  // v4.4.0: 코인 보유 수량(무손실 컬럼) · 6층 귀족 금고/경찰 · 코인 시세
+  `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS coin_holdings_json JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `CREATE TABLE IF NOT EXISTS cloud_vaults (
+    owner_id TEXT PRIMARY KEY,
+    slot INTEGER NOT NULL DEFAULT 0,
+    police_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    last_robbed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS cloud_markets (
+    symbol TEXT PRIMARY KEY,
+    price BIGINT NOT NULL,
+    prev_price BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  // v4.4.0: 집(하우스) 초대 — 주인(owner_id)이 초대한 손님(guest_id)만 그 집 안에 들어갈 수 있습니다.
+  `CREATE TABLE IF NOT EXISTS cloud_house_invites (
+    owner_id TEXT NOT NULL,
+    guest_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (owner_id, guest_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS friends (
     username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
     friend_id TEXT NOT NULL,
@@ -1166,6 +1279,9 @@ function cloudParticipantOf(client) {
     accessories: Array.isArray(client.cloudAccessories) ? client.cloudAccessories : [],
     work: client.cloudWork || null,
     weapon: client.cloudWeapon || null,
+    skin: client.cloudSkin || null,
+    yaw: Number.isFinite(Number(client.cloudYaw)) ? Number(client.cloudYaw) : null,
+    role: cloudRoleFor(client.cloudTier || 1, client.cloudFloor || 1),
     hp: cloudHpOf(client),
     ko: cloudIsKnockedOut(client),
     koMs: cloudKoRemainingMs(client),
@@ -1224,14 +1340,14 @@ function cloudRefreshArenaPresence(client) {
 }
 
 function cloudParticipantsList(floor = null) {
-  const all = Array.from(cloudClients, cloudParticipantOf);
+  const all = Array.from(cloudClients).filter((c) => !c.cloudHouse).map(cloudParticipantOf);
   if (floor == null) return all;
   return all.filter((p) => p.floor === floor);
 }
 
 function cloudFloorCount(floor) {
   let n = 0;
-  for (const c of cloudClients) if ((c.cloudFloor || 1) === floor) n += 1;
+  for (const c of cloudClients) if (!c.cloudHouse && (c.cloudFloor || 1) === floor) n += 1;
   return n;
 }
 
@@ -1250,6 +1366,7 @@ function cloudBroadcast(payload, { except = null, floor = null } = {}) {
   const data = JSON.stringify(payload);
   for (const client of cloudClients) {
     if (client === except) continue;
+    if (client.cloudHouse) continue; // v4.4.0: 집 안에 있는 사람은 도시 채널을 받지 않습니다 (프라이빗)
     if (floor != null && (client.cloudFloor || 1) !== floor) continue;
     if (client.ws.readyState === client.ws.OPEN) {
       try { client.ws.send(data); } catch (_) { /* ignore broken socket */ }
@@ -1321,11 +1438,22 @@ function citizenAccountId(username) {
 }
 
 function defaultEquipped() {
-  return { accessories: [], vehicle: null, home: null, weapon: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
+  return { accessories: [], vehicle: null, home: null, weapon: null, skin: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
 }
 
 function defaultCitizen() {
-  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, energyRegenAt: Date.now(), owned: [], equipped: defaultEquipped() };
+  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, energyRegenAt: Date.now(), owned: [], equipped: defaultEquipped(), holdings: {} };
+}
+
+// v4.4.0: 코인 보유 수량 { CLD: 3, SKY: 1 } — 양의 정수만 유지
+function normalizeHoldings(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const m of CLOUD_COIN_MARKETS) {
+    const qty = Math.max(0, Math.min(100000000, Math.floor(Number(raw[m.symbol]) || 0)));
+    if (qty > 0) out[m.symbol] = qty;
+  }
+  return out;
 }
 
 function normalizeEquipped(raw) {
@@ -1337,6 +1465,7 @@ function normalizeEquipped(raw) {
     if (typeof raw.vehicle === 'string' && CLOUD_ITEMS[raw.vehicle] && CLOUD_ITEMS[raw.vehicle].kind === 'vehicle') out.vehicle = raw.vehicle;
     if (typeof raw.home === 'string' && CLOUD_ITEMS[raw.home] && CLOUD_ITEMS[raw.home].kind === 'home') out.home = raw.home;
     if (typeof raw.weapon === 'string' && CLOUD_ITEMS[raw.weapon] && CLOUD_ITEMS[raw.weapon].kind === 'weapon') out.weapon = raw.weapon;
+    if (typeof raw.skin === 'string' && CLOUD_ITEMS[raw.skin] && CLOUD_ITEMS[raw.skin].kind === 'skin') out.skin = raw.skin;
     const b = raw.buffs && typeof raw.buffs === 'object' ? raw.buffs : {};
     out.buffs = {
       workMult: Math.max(1, Math.min(2, Number(b.workMult) || 1)),
@@ -1356,7 +1485,7 @@ function normalizeOwned(raw) {
     const id = typeof entry === 'string' ? entry : entry.id;
     if (typeof id !== 'string' || !CLOUD_ITEMS[id]) continue;
     const item = CLOUD_ITEMS[id];
-    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon') {
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon' || item.kind === 'skin') {
       if (!list.some((e) => e.id === id)) list.push({ id, qty: 1 });
     } else {
       const qty = Math.max(1, Math.min(9999, Math.floor(Number(entry.qty) || 1)));
@@ -1371,11 +1500,16 @@ function normalizeOwned(raw) {
 function clampCitizen(c) {
   c.coins = Math.max(0, Math.floor(Number(c.coins) || 0));
   c.totalEarned = Math.max(0, Math.floor(Number(c.totalEarned) || 0));
-  c.tier = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(c.tier) || 1)));
-  c.currentFloor = Math.max(1, Math.min(c.tier, Math.floor(Number(c.currentFloor) || 1)));
+  c.tier = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(c.tier) || 1)));
+  const wantFloor = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(c.currentFloor) || 1)));
+  // v4.4.0: 6층은 2층 이상이면 입장 가능, 그 외 층은 1 <= floor <= tier
+  c.currentFloor = cloudCanEnterFloor(c.tier, wantFloor) ? wantFloor : Math.min(c.tier, CLOUD_MAX_TIER);
   c.energy = Math.max(0, Math.min(CLOUD_ENERGY_MAX, Math.floor(Number(c.energy) || 0)));
   const regenAt = Number(c.energyRegenAt);
   c.energyRegenAt = Number.isFinite(regenAt) && regenAt > 0 ? Math.floor(regenAt) : Date.now();
+  c.equipped = normalizeEquipped(c.equipped);
+  c.owned = normalizeOwned(c.owned);
+  c.holdings = normalizeHoldings(c.holdings);
   return c;
 }
 
@@ -1388,7 +1522,8 @@ function citizenFromRow(row) {
     energy: Number(row.energy) || 0,
     energyRegenAt: row.energy_regen_at ? new Date(row.energy_regen_at).getTime() : Date.now(),
     owned: normalizeOwned(row.owned_items_json),
-    equipped: normalizeEquipped(row.equipped_json)
+    equipped: normalizeEquipped(row.equipped_json),
+    holdings: normalizeHoldings(row.coin_holdings_json)
   });
 }
 
@@ -1397,38 +1532,61 @@ function cloneCitizen(c) {
 }
 
 // v4.3.0: 근무 중이면 자연 회복이 멈추고, 근무가 끝난 시각(endsAt)부터 다시 천천히 회복합니다.
+// v4.4.0: 종료·만료된 근무 세션(endsAt 이 과거이거나 비정상적으로 먼 미래/NaN)이 회복을 영원히 막지 않도록 정리합니다.
 function cloudWorkRegenInfo(username, now = Date.now()) {
   const s = username ? cloudWorkSessions.get(username) : null;
   if (!s) return { working: false, regenFrom: null };
-  if (now < s.endsAt) return { working: true, regenFrom: null };
-  return { working: false, regenFrom: Number(s.endsAt) || null };
+  const endsAt = Number(s.endsAt);
+  if (!Number.isFinite(endsAt)) {
+    cloudWorkSessions.delete(username);
+    return { working: false, regenFrom: null };
+  }
+  // 정상 근무는 최대 30초(3시간). endsAt 이 터무니없이 먼 미래면 깨진 세션으로 보고 정리합니다.
+  if (endsAt - now > 10 * 60 * 1000) {
+    cloudWorkSessions.delete(username);
+    return { working: false, regenFrom: null };
+  }
+  if (now < endsAt) return { working: true, regenFrom: null };
+  return { working: false, regenFrom: endsAt };
 }
 
 // v4.3.0: 자연 기운 회복 — 근무 중이 아닐 때 5초마다 +1, 최대 100. 실제 경과 시간 기반(서버 권위).
+// v4.4.0: energy_regen_at 이 NULL(0) 이거나 미래 시각이면 지금으로 보정하고 그 보정도 '변경'으로 저장되게 합니다.
+//   (보정을 저장하지 않으면 DB 값이 NULL 로 남아 매 틱 regenAt=now 로 리셋되어 기운이 영원히 차지 않던 버그 수정)
 function applyPassiveEnergyRegen(c, { now = Date.now(), working = false, regenFrom = null } = {}) {
   if (!c) return false;
-  let regenAt = Number(c.energyRegenAt);
-  if (!Number.isFinite(regenAt) || regenAt <= 0) regenAt = now;
-  if (working) {
-    c.energyRegenAt = now;
-    return false;
-  }
-  if (regenFrom != null && Number.isFinite(Number(regenFrom)) && Number(regenFrom) > regenAt) regenAt = Number(regenFrom);
+  let changed = false;
   if (c.energy >= CLOUD_ENERGY_MAX) {
     c.energy = CLOUD_ENERGY_MAX;
-    c.energyRegenAt = now;
-    return false;
+    if (!c.energyRegenAt || Number(c.energyRegenAt) > now + 1000 || now - Number(c.energyRegenAt) > CLOUD_ENERGY_REGEN_INTERVAL_MS) { c.energyRegenAt = now; changed = true; }
+    return changed;
   }
+  let regenAt = Number(c.energyRegenAt);
+  if (!Number.isFinite(regenAt) || regenAt <= 0) {
+    regenAt = now;
+    c.energyRegenAt = now;
+    changed = true;
+  } else if (regenAt > now) {
+    // 미래 시각(시계 오차·잘못 저장) → 지금부터 다시 계산하고 저장
+    regenAt = now;
+    c.energyRegenAt = now;
+    changed = true;
+  }
+  if (working) {
+    if (c.energyRegenAt !== now) { c.energyRegenAt = now; changed = true; }
+    return changed;
+  }
+  if (regenFrom != null && Number.isFinite(Number(regenFrom)) && Number(regenFrom) > regenAt) regenAt = Number(regenFrom);
   const elapsed = now - regenAt;
   if (elapsed < CLOUD_ENERGY_REGEN_INTERVAL_MS) {
-    c.energyRegenAt = regenAt;
-    return false;
+    if (c.energyRegenAt !== regenAt) { c.energyRegenAt = regenAt; changed = true; }
+    return changed;
   }
   const steps = Math.floor(elapsed / CLOUD_ENERGY_REGEN_INTERVAL_MS);
   const gain = Math.min(CLOUD_ENERGY_MAX - c.energy, steps * CLOUD_ENERGY_REGEN_AMOUNT);
   if (gain <= 0) {
-    c.energyRegenAt = now;
-    return false;
+    if (c.energyRegenAt !== now) { c.energyRegenAt = now; changed = true; }
+    return changed;
   }
   c.energy = Math.min(CLOUD_ENERGY_MAX, c.energy + gain);
   c.energyRegenAt = c.energy >= CLOUD_ENERGY_MAX ? now : regenAt + steps * CLOUD_ENERGY_REGEN_INTERVAL_MS;
@@ -1445,7 +1603,7 @@ async function loadCitizenFor(username, { skipRegen = false } = {}) {
   let citizen;
   if (db.pool) {
     const res = await dbQuery(
-      'SELECT coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json FROM cloud_citizens WHERE account_id = $1',
+      'SELECT coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json FROM cloud_citizens WHERE account_id = $1',
       [citizenAccountId(username)]
     );
     citizen = res.rows[0] ? citizenFromRow(res.rows[0]) : defaultCitizen();
@@ -1468,13 +1626,14 @@ async function saveCitizenFor(username, citizen, { skipRegen = false } = {}) {
   const c = clampCitizen(citizen);
   if (db.pool) {
     await dbQuery(
-      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8::jsonb, $9::jsonb, NOW())
+      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8::jsonb, $9::jsonb, $10::jsonb, NOW())
        ON CONFLICT (account_id) DO UPDATE SET
          coins = EXCLUDED.coins, total_earned = EXCLUDED.total_earned, tier = EXCLUDED.tier,
          current_floor = EXCLUDED.current_floor, energy = EXCLUDED.energy, energy_regen_at = EXCLUDED.energy_regen_at,
-         owned_items_json = EXCLUDED.owned_items_json, equipped_json = EXCLUDED.equipped_json, updated_at = NOW()`,
-      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, c.energyRegenAt, JSON.stringify(c.owned), JSON.stringify(c.equipped)]
+         owned_items_json = EXCLUDED.owned_items_json, equipped_json = EXCLUDED.equipped_json,
+         coin_holdings_json = EXCLUDED.coin_holdings_json, updated_at = NOW()`,
+      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, c.energyRegenAt, JSON.stringify(c.owned), JSON.stringify(c.equipped), JSON.stringify(c.holdings || {})]
     );
     return;
   }
@@ -1511,23 +1670,39 @@ async function tickCloudPassiveEnergy() {
 }
 
 function nextTierThreshold(tier) {
-  if (tier >= CLOUD_CITY_FLOORS) return null;
+  if (tier >= CLOUD_MAX_TIER) return null;
   return CLOUD_TIER_THRESHOLDS[tier + 1];
 }
 
 function publicCitizen(c, username) {
   const next = nextTierThreshold(c.tier);
   const floorInfo = CLOUD_FLOORS.find((f) => f.floor === c.currentFloor) || CLOUD_FLOORS[0];
+  const role = cloudRoleFor(c.tier, c.currentFloor);
+  const holdings = normalizeHoldings(c.holdings);
+  let holdingsValue = 0;
+  let holdingsCost = 0;
+  for (const [sym, qty] of Object.entries(holdings)) {
+    const mkt = cloudMarketState.get(sym);
+    const mk = CLOUD_COIN_MARKETS.find((m) => m.symbol === sym);
+    const price = mkt ? mkt.price : (mk ? mk.price : 0);
+    holdingsValue += price * qty;
+    holdingsCost += (mk ? mk.price : 0) * qty;
+  }
+  const unlocked = [];
+  for (let f = 1; f <= CLOUD_CITY_FLOORS; f += 1) if (cloudCanEnterFloor(c.tier, f)) unlocked.push(f);
   return {
     accountId: username ? citizenAccountId(username) : null,
     coins: c.coins,
     totalEarned: c.totalEarned,
     tier: c.tier,
     tierLabel: CLOUD_TIER_LABELS[c.tier] || CLOUD_TIER_LABELS[1],
-    maxTier: CLOUD_CITY_FLOORS,
+    maxTier: CLOUD_MAX_TIER,
+    maxFloor: CLOUD_CITY_FLOORS,
     currentFloor: c.currentFloor,
     floorName: floorInfo.name,
     floorPayMult: floorInfo.payMult,
+    role,
+    roleLabel: cloudRoleLabel(role),
     energy: c.energy,
     maxEnergy: CLOUD_ENERGY_MAX,
     energyRegenAt: c.energyRegenAt || null,
@@ -1535,10 +1710,13 @@ function publicCitizen(c, username) {
     energyRegenAmount: CLOUD_ENERGY_REGEN_AMOUNT,
     owned: c.owned,
     equipped: c.equipped,
+    holdings,
+    holdingsValue,
+    holdingsCost,
     nextTierAt: next,
     canTierUp: next != null && c.totalEarned >= next,
     canAfford: {},
-    unlockedFloors: Array.from({ length: c.tier }, (_, i) => i + 1),
+    unlockedFloors: unlocked,
     thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
     workSession: username ? publicWorkSession(cloudWorkSessions.get(username)) : null,
     updatedAt: new Date().toISOString()
@@ -1553,7 +1731,7 @@ function ownedQty(c, itemId) {
 function addOwned(c, itemId, qty = 1) {
   const item = CLOUD_ITEMS[itemId];
   if (!item) return;
-  const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon';
+  const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon' || item.kind === 'skin';
   const existing = c.owned.find((e) => e.id === itemId);
   if (existing) existing.qty = unique ? 1 : Math.min(9999, existing.qty + qty);
   else c.owned.push({ id: itemId, qty: unique ? 1 : Math.min(9999, qty) });
@@ -1718,7 +1896,32 @@ function cloudCatalog() {
     world: CLOUD_WORLD,
     center: CLOUD_CITY_CENTER,
     maxFloor: CLOUD_CITY_FLOORS,
-    floors: CLOUD_FLOORS.map((f) => ({ ...f, unlockAt: CLOUD_TIER_THRESHOLDS[f.floor] })),
+    maxTier: CLOUD_MAX_TIER,
+    floors: CLOUD_FLOORS.map((f) => ({
+      ...f,
+      unlockAt: f.floor === CLOUD_FLOOR6 ? CLOUD_TIER_THRESHOLDS[CLOUD_FLOOR6_MIN_TIER] : CLOUD_TIER_THRESHOLDS[f.floor],
+      minTier: f.floor === CLOUD_FLOOR6 ? CLOUD_FLOOR6_MIN_TIER : null,
+      roleFor: f.floor === CLOUD_FLOOR6 ? { robber: '2~4층 주민', noble: '5층 귀족' } : null
+    })),
+    sixFloor: {
+      floor: CLOUD_FLOOR6, minTier: CLOUD_FLOOR6_MIN_TIER, name: '6층 · 천상 궁전', theme: 'celestial',
+      roles: { robber: '강도', noble: '귀족 (금고 주인)' }, lockedForTier1: true
+    },
+    vault: {
+      floor: CLOUD_VAULT.floor, minTier: CLOUD_VAULT.minTier, ownerTier: CLOUD_VAULT.ownerTier,
+      robberyPercent: CLOUD_VAULT.robberyPercent, firstPolicePercent: CLOUD_VAULT.firstPolicePercent,
+      extraPoliceCost: CLOUD_VAULT.extraPoliceCost, levelUpCost: CLOUD_VAULT.levelUpCost,
+      maxPoliceLevel: CLOUD_VAULT.maxPoliceLevel, maxPolice: CLOUD_VAULT.maxPolice,
+      policeBaseHp: CLOUD_VAULT.policeBaseHp, policeHpPerLevel: CLOUD_VAULT.policeHpPerLevel,
+      policeBaseAttack: CLOUD_VAULT.policeBaseAttack, policeAttackPerLevel: CLOUD_VAULT.policeAttackPerLevel,
+      policeAttackCooldownMs: CLOUD_VAULT.policeAttackCooldownMs, attackCooldownMs: CLOUD_VAULT.attackCooldownMs,
+      openRange: CLOUD_VAULT.openRange, cooldownMs: CLOUD_VAULT.cooldownMs, slotCount: CLOUD_VAULT.slots.length
+    },
+    coin: {
+      tickMs: CLOUD_MARKET_TICK_MS, minPrice: CLOUD_MARKET_MIN_PRICE,
+      markets: CLOUD_COIN_MARKETS.map((m) => ({ symbol: m.symbol, id: m.id, name: m.name, vol: m.vol, basePrice: m.price }))
+    },
+    vehicleSpeeds: Object.fromEntries(Object.values(CLOUD_ITEMS).filter((i) => i.kind === 'vehicle').map((v) => [v.id, v.speed])),
     thresholds: CLOUD_TIER_THRESHOLDS.slice(2),
     tierLabels: CLOUD_TIER_LABELS.slice(1),
     energyMax: CLOUD_ENERGY_MAX,
@@ -1750,13 +1953,526 @@ function applyCitizenToLiveClients(username, citizen) {
     client.cloudAccessories = citizen.equipped.accessories.slice();
     client.cloudVehicle = citizen.equipped.vehicle;
     client.cloudWeapon = citizen.equipped.weapon || null;
+    client.cloudSkin = citizen.equipped.skin || null;
+    client.cloudTier = citizen.tier; // v4.4.0: 승급/픽스처 변경 후에도 역할·층 판정이 최신 계급을 쓰도록 동기화
     if (client.cloudFloor !== citizen.currentFloor) {
       moveClientToFloor(client, citizen.currentFloor, { announce: true, silentSelf: false });
       continue;
     }
-    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-equip', id, accessories: client.cloudAccessories, vehicle: client.cloudVehicle, weapon: client.cloudWeapon || null }, {});
+    cloudScopeBroadcast(client, { type: 'cloud-equip', id, accessories: client.cloudAccessories, vehicle: client.cloudVehicle, weapon: client.cloudWeapon || null, skin: client.cloudSkin }, {});
   }
 }
+
+
+// ---------------------------------------------------------------------------
+// v4.4.0 · 6층 귀족 금고 & 경찰 · 강도 · 코인(투자) 시세 — 서버 권위 상태
+// ---------------------------------------------------------------------------
+const cloudMarketState = new Map(); // symbol -> { symbol, price, prevPrice, updatedAt }
+let cloudMarketsLoaded = false;
+let cloudMarketTimer = null;
+const memoryVaults = new Map(); // ownerId -> { ownerId, slot, police: [], lastRobbedAt }
+const cloudPoliceCooldown = new Map(); // `${ownerId}:${policeId}` -> last attack ms
+
+function seedCloudMarkets() {
+  for (const m of CLOUD_COIN_MARKETS) {
+    if (!cloudMarketState.has(m.symbol)) cloudMarketState.set(m.symbol, { symbol: m.symbol, price: m.price, prevPrice: m.price, updatedAt: Date.now() });
+  }
+}
+seedCloudMarkets();
+
+async function ensureCloudMarketsLoaded() {
+  if (cloudMarketsLoaded) return;
+  cloudMarketsLoaded = true;
+  if (!db.pool) return;
+  try {
+    const res = await dbQuery('SELECT symbol, price, prev_price, updated_at FROM cloud_markets');
+    const rows = new Map(res.rows.map((r) => [r.symbol, r]));
+    for (const m of CLOUD_COIN_MARKETS) {
+      const row = rows.get(m.symbol);
+      if (row) {
+        cloudMarketState.set(m.symbol, {
+          symbol: m.symbol, price: Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(Number(row.price) || m.price)),
+          prevPrice: Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(Number(row.prev_price) || m.price)),
+          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now()
+        });
+      } else {
+        const cur = cloudMarketState.get(m.symbol) || { symbol: m.symbol, price: m.price, prevPrice: m.price, updatedAt: Date.now() };
+        await dbQuery('INSERT INTO cloud_markets (symbol, price, prev_price, updated_at) VALUES ($1, $2, $3, NOW()) ON CONFLICT (symbol) DO NOTHING', [m.symbol, cur.price, cur.prevPrice]);
+      }
+    }
+  } catch (err) {
+    reportDbError('cloud markets load', err);
+    cloudMarketsLoaded = false;
+  }
+}
+
+function publicMarkets() {
+  return CLOUD_COIN_MARKETS.map((m) => {
+    const st = cloudMarketState.get(m.symbol) || { price: m.price, prevPrice: m.price, updatedAt: Date.now() };
+    const price = Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(st.price));
+    const prevPrice = Math.max(1, Math.floor(st.prevPrice));
+    return {
+      symbol: m.symbol, id: m.id, name: m.name, price, prevPrice,
+      changePct: Math.round(((price - prevPrice) / prevPrice) * 10000) / 100,
+      updatedAt: st.updatedAt || Date.now(), vol: m.vol, basePrice: m.price
+    };
+  });
+}
+
+// 한 번의 시세 변동: 종목별로 ±vol 범위의 난수 변동(반드시 전 시세와 다르게) → DB 저장 → 접속자에게 cloud-market 푸시
+async function tickCloudMarkets({ force = false } = {}) {
+  await ensureCloudMarketsLoaded();
+  const now = Date.now();
+  let changed = false;
+  for (const m of CLOUD_COIN_MARKETS) {
+    const cur = cloudMarketState.get(m.symbol) || { price: m.price, prevPrice: m.price };
+    const roll = (Math.random() * 2 - 1) * m.vol;
+    let next = Math.round(cur.price * (1 + roll));
+    next = Math.max(CLOUD_MARKET_MIN_PRICE, Math.min(500000000, next));
+    if (next === cur.price) next = Math.max(CLOUD_MARKET_MIN_PRICE, cur.price + (roll >= 0 ? Math.max(1, Math.round(cur.price * 0.01)) : -Math.max(1, Math.round(cur.price * 0.01))));
+    if (next === cur.price) continue;
+    const entry = { symbol: m.symbol, price: next, prevPrice: cur.price, updatedAt: now };
+    cloudMarketState.set(m.symbol, entry);
+    changed = true;
+    if (db.pool) {
+      try {
+        await dbQuery(
+          `INSERT INTO cloud_markets (symbol, price, prev_price, updated_at) VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, prev_price = EXCLUDED.prev_price, updated_at = NOW()`,
+          [m.symbol, next, cur.price]
+        );
+      } catch (err) { reportDbError('cloud market tick save', err); }
+    }
+  }
+  if (changed || force) {
+    const payload = { type: 'cloud-market', markets: publicMarkets(), at: now };
+    for (const c of cloudClients) { try { safeSend(c.ws, payload); } catch (_) {} }
+  }
+  return changed;
+}
+
+function startCloudMarketTicker() {
+  if (cloudMarketTimer) return;
+  cloudMarketTimer = setInterval(() => { tickCloudMarkets().catch((err) => reportDbError('cloud market tick', err)); }, CLOUD_MARKET_TICK_MS);
+  if (typeof cloudMarketTimer.unref === 'function') cloudMarketTimer.unref();
+}
+startCloudMarketTicker();
+
+// ---- 귀족 금고/경찰 ---------------------------------------------------------
+function makeCloudPolice(level = 1) {
+  const lv = Math.max(1, Math.min(CLOUD_VAULT.maxPoliceLevel, Math.floor(Number(level) || 1)));
+  const maxHp = cloudPoliceMaxHp(lv);
+  return { id: crypto.randomUUID(), level: lv, hp: maxHp, maxHp, attack: cloudPoliceAttack(lv) };
+}
+
+function normalizeCloudPolice(raw) {
+  const list = [];
+  if (!Array.isArray(raw)) return list;
+  for (const entry of raw.slice(0, CLOUD_VAULT.maxPolice)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const lv = Math.max(1, Math.min(CLOUD_VAULT.maxPoliceLevel, Math.floor(Number(entry.level) || 1)));
+    const maxHp = cloudPoliceMaxHp(lv);
+    const hp = Math.max(0, Math.min(maxHp, Math.floor(Number(entry.hp))));
+    list.push({
+      id: typeof entry.id === 'string' && entry.id ? entry.id.slice(0, 64) : crypto.randomUUID(),
+      level: lv, hp: Number.isFinite(Number(entry.hp)) ? hp : maxHp, maxHp, attack: cloudPoliceAttack(lv)
+    });
+  }
+  return list;
+}
+
+function vaultFromRow(row) {
+  return {
+    ownerId: row.owner_id,
+    slot: Math.max(0, Math.min(CLOUD_VAULT.slots.length - 1, Math.floor(Number(row.slot) || 0))),
+    police: normalizeCloudPolice(row.police_json),
+    lastRobbedAt: row.last_robbed_at ? new Date(row.last_robbed_at).getTime() : 0
+  };
+}
+
+function vaultSlotOf(slot) {
+  const idx = Math.max(0, Math.min(CLOUD_VAULT.slots.length - 1, Math.floor(Number(slot) || 0)));
+  return CLOUD_VAULT.slots[idx];
+}
+
+function publicVault(vault, owner, ownerNickname = '', now = Date.now()) {
+  const police = (vault.police || []).map((p, index) => ({
+    index, id: p.id, level: p.level, hp: p.hp, maxHp: p.maxHp, attack: p.attack, ko: p.hp <= 0
+  }));
+  const alivePolice = police.filter((p) => !p.ko).length;
+  const cooldownUntil = vault.lastRobbedAt ? vault.lastRobbedAt + CLOUD_VAULT.cooldownMs : 0;
+  const inCooldown = cooldownUntil > now;
+  const ownerCoins = owner ? Math.max(0, Math.floor(Number(owner.coins) || 0)) : 0;
+  const slotPos = vaultSlotOf(vault.slot);
+  return {
+    ownerId: vault.ownerId, ownerNickname: ownerNickname || '', slot: vault.slot,
+    x: slotPos.x, y: slotPos.y, floor: CLOUD_VAULT.floor,
+    ownerCoins, police, policeCount: police.length, alivePolice,
+    maxPolice: CLOUD_VAULT.maxPolice, maxPoliceLevel: CLOUD_VAULT.maxPoliceLevel,
+    hireCost: Math.floor(ownerCoins * CLOUD_VAULT.firstPolicePercent / 100),
+    extraPoliceCost: CLOUD_VAULT.extraPoliceCost, levelUpCost: CLOUD_VAULT.levelUpCost,
+    robberyPercent: CLOUD_VAULT.robberyPercent, cooldownMs: CLOUD_VAULT.cooldownMs,
+    lastRobbedAt: vault.lastRobbedAt || 0, cooldownUntil: inCooldown ? cooldownUntil : 0, cooldownRemainingMs: inCooldown ? cooldownUntil - now : 0,
+    inCooldown, canOpen: alivePolice === 0 && !inCooldown
+  };
+}
+
+function memoryVaultOfOwner(ownerId) {
+  let v = memoryVaults.get(ownerId);
+  if (!v) { v = { ownerId, slot: 0, police: [], lastRobbedAt: 0 }; memoryVaults.set(ownerId, v); }
+  return v;
+}
+
+// tier 5 계정들의 금고 행을 슬롯과 함께 보장합니다 (없으면 생성).
+async function ensureCloudVaults() {
+  if (db.pool) {
+    try {
+      const ownersRes = await dbQuery(
+        `SELECT c.account_id, c.coins, a.nickname, a.username FROM cloud_citizens c
+         LEFT JOIN accounts a ON c.account_id = ('acct:' || a.username)
+         WHERE c.tier >= $1 ORDER BY c.account_id`,
+        [CLOUD_VAULT.ownerTier]
+      );
+      const ownerIds = ownersRes.rows.map((r) => r.account_id);
+      await ensureCloudMarketsLoaded();
+      let vaultRes = await dbQuery('SELECT owner_id, slot, police_json, last_robbed_at FROM cloud_vaults ORDER BY slot ASC');
+      const existing = new Map(vaultRes.rows.map((r) => [r.owner_id, vaultFromRow(r)]));
+      const usedSlots = new Set(Array.from(existing.values(), (v) => v.slot));
+      for (const ownerId of ownerIds) {
+        if (existing.has(ownerId)) continue;
+        let slot = 0;
+        while (usedSlots.has(slot) && slot < CLOUD_VAULT.slots.length - 1) slot += 1;
+        usedSlots.add(slot);
+        await dbQuery('INSERT INTO cloud_vaults (owner_id, slot, police_json) VALUES ($1, $2, $3::jsonb) ON CONFLICT (owner_id) DO NOTHING', [ownerId, slot, '[]']);
+        existing.set(ownerId, { ownerId, slot, police: [], lastRobbedAt: 0 });
+      }
+      const owners = new Map(ownersRes.rows.map((r) => [r.account_id, { coins: Number(r.coins) || 0, nickname: r.nickname || r.username || '' }]));
+      return { vaults: existing, owners };
+    } catch (err) {
+      reportDbError('cloud vaults list', err);
+      return { vaults: new Map(), owners: new Map() };
+    }
+  }
+  const vaults = new Map();
+  const owners = new Map();
+  const tier5 = [];
+  for (const [username, citizen] of memoryCitizens.entries()) {
+    if ((Number(citizen.tier) || 1) >= CLOUD_VAULT.ownerTier) tier5.push(username);
+  }
+  tier5.sort();
+  const used = new Set(Array.from(memoryVaults.values(), (v) => v.slot));
+  for (const username of tier5) {
+    const ownerId = citizenAccountId(username);
+    let v = memoryVaults.get(ownerId);
+    if (!v) {
+      let slot = 0;
+      while (used.has(slot) && slot < CLOUD_VAULT.slots.length - 1) slot += 1;
+      used.add(slot);
+      v = { ownerId, slot, police: [], lastRobbedAt: 0 };
+      memoryVaults.set(ownerId, v);
+    }
+    vaults.set(ownerId, v);
+    const acct = memoryAccounts.get(username);
+    owners.set(ownerId, { coins: Number(memoryCitizens.get(username).coins) || 0, nickname: (acct && (acct.nickname || acct.username)) || username });
+  }
+  return { vaults, owners };
+}
+
+async function loadCloudVault(ownerId) {
+  if (db.pool) {
+    const res = await dbQuery('SELECT owner_id, slot, police_json, last_robbed_at FROM cloud_vaults WHERE owner_id = $1', [ownerId]);
+    if (res.rows[0]) return vaultFromRow(res.rows[0]);
+    return null;
+  }
+  const v = memoryVaults.get(ownerId);
+  return v ? { ...v, police: v.police.map((p) => ({ ...p })) } : null;
+}
+
+async function saveCloudVault(vault) {
+  if (!vault) return;
+  if (db.pool) {
+    await dbQuery(
+      `INSERT INTO cloud_vaults (owner_id, slot, police_json, last_robbed_at, updated_at)
+       VALUES ($1, $2, $3::jsonb, ${vault.lastRobbedAt ? 'to_timestamp($4 / 1000.0)' : 'NULL'}, NOW())
+       ON CONFLICT (owner_id) DO UPDATE SET slot = EXCLUDED.slot, police_json = EXCLUDED.police_json,
+         last_robbed_at = EXCLUDED.last_robbed_at, updated_at = NOW()`,
+      vault.lastRobbedAt ? [vault.ownerId, vault.slot, JSON.stringify(vault.police), vault.lastRobbedAt] : [vault.ownerId, vault.slot, JSON.stringify(vault.police)]
+    );
+    return;
+  }
+  memoryVaults.set(vault.ownerId, { ...vault, police: vault.police.map((p) => ({ ...p })) });
+}
+
+async function ensureCloudVaultFor(ownerId) {
+  let vault = await loadCloudVault(ownerId);
+  if (vault) return vault;
+  const { vaults } = await ensureCloudVaults();
+  vault = vaults.get(ownerId) || await loadCloudVault(ownerId);
+  return vault;
+}
+
+async function ownerInfoFor(ownerId) {
+  const username = String(ownerId).startsWith('acct:') ? String(ownerId).slice(5) : null;
+  if (!username) return null;
+  const [citizen, account] = await Promise.all([loadCitizenFor(username), findAccountByUsername(username)]);
+  return { username, citizen, nickname: (account && (account.nickname || account.username)) || username };
+}
+
+function broadcastVaultState(floor = CLOUD_VAULT.floor) {
+  ensureCloudVaults().then(({ vaults, owners }) => {
+    const now = Date.now();
+    const list = Array.from(vaults.values())
+      .map((v) => publicVault(v, owners.get(v.ownerId) ? { coins: owners.get(v.ownerId).coins } : null, owners.get(v.ownerId) ? owners.get(v.ownerId).nickname : '', now))
+      .sort((a, b) => a.slot - b.slot);
+    cloudBroadcastFloor(floor, { type: 'cloud-vault-state', vaults: list }, {});
+  }).catch((err) => reportDbError('cloud vault broadcast', err));
+}
+
+async function publicVaultList() {
+  const { vaults, owners } = await ensureCloudVaults();
+  const now = Date.now();
+  return Array.from(vaults.values())
+    .map((v) => publicVault(v, owners.get(v.ownerId) ? { coins: owners.get(v.ownerId).coins } : null, owners.get(v.ownerId) ? owners.get(v.ownerId).nickname : '', now))
+    .sort((a, b) => a.slot - b.slot);
+}
+
+// ---------------------------------------------------------------------------
+// v4.4.0 · 집(하우스) 소유자 전용 입장 · 초대 시스템 — 남의 집은 초대받아야만 들어갈 수 있음
+// ---------------------------------------------------------------------------
+const memoryHouseInvites = new Map(); // ownerId -> Map(guestId -> { guestId, createdAt })
+
+function houseHomeOf(citizen) {
+  const homeId = citizen && citizen.equipped ? citizen.equipped.home : null;
+  if (!homeId) return null;
+  const item = CLOUD_ITEMS[homeId];
+  if (!item || item.kind !== 'home') return null;
+  return { homeId, name: item.name, desc: item.desc || '', price: item.price };
+}
+
+async function listHouseInvites(ownerId) {
+  if (db.pool) {
+    try {
+      const res = await dbQuery(
+        `SELECT i.guest_id, i.created_at, a.nickname, a.username FROM cloud_house_invites i
+         LEFT JOIN accounts a ON i.guest_id = ('acct:' || a.username)
+         WHERE i.owner_id = $1 ORDER BY i.created_at ASC`,
+        [ownerId]
+      );
+      return res.rows.map((r) => ({ guestId: r.guest_id, nickname: r.nickname || r.username || r.guest_id, createdAt: new Date(r.created_at).getTime() }));
+    } catch (err) { reportDbError('house invites list', err); return []; }
+  }
+  const m = memoryHouseInvites.get(ownerId) || new Map();
+  return Array.from(m.values());
+}
+
+async function houseInviteExists(ownerId, guestId) {
+  if (db.pool) {
+    try {
+      const res = await dbQuery('SELECT 1 FROM cloud_house_invites WHERE owner_id = $1 AND guest_id = $2', [ownerId, guestId]);
+      return res.rows.length > 0;
+    } catch (err) { reportDbError('house invite check', err); return false; }
+  }
+  const m = memoryHouseInvites.get(ownerId);
+  return Boolean(m && m.has(guestId));
+}
+
+async function addHouseInvite(ownerId, guestId) {
+  if (db.pool) {
+    await dbQuery('INSERT INTO cloud_house_invites (owner_id, guest_id) VALUES ($1, $2) ON CONFLICT (owner_id, guest_id) DO NOTHING', [ownerId, guestId]);
+    return;
+  }
+  let m = memoryHouseInvites.get(ownerId);
+  if (!m) { m = new Map(); memoryHouseInvites.set(ownerId, m); }
+  if (!m.has(guestId)) m.set(guestId, { guestId, createdAt: Date.now() });
+}
+
+async function removeHouseInvite(ownerId, guestId) {
+  if (db.pool) {
+    await dbQuery('DELETE FROM cloud_house_invites WHERE owner_id = $1 AND guest_id = $2', [ownerId, guestId]);
+    return;
+  }
+  const m = memoryHouseInvites.get(ownerId);
+  if (m) m.delete(guestId);
+}
+
+async function listInvitesForGuest(guestId) {
+  if (db.pool) {
+    try {
+      const res = await dbQuery(
+        `SELECT i.owner_id, i.created_at, a.nickname, a.username, c.equipped_json FROM cloud_house_invites i
+         LEFT JOIN accounts a ON i.owner_id = ('acct:' || a.username)
+         LEFT JOIN cloud_citizens c ON c.account_id = i.owner_id
+         WHERE i.guest_id = $1 ORDER BY i.created_at ASC`,
+        [guestId]
+      );
+      return res.rows.map((r) => {
+        const eq = r.equipped_json && typeof r.equipped_json === 'object' ? r.equipped_json : {};
+        const hm = CLOUD_ITEMS[eq.home] && CLOUD_ITEMS[eq.home].kind === 'home' ? { homeId: eq.home, name: CLOUD_ITEMS[eq.home].name } : null;
+        return { ownerId: r.owner_id, ownerNickname: r.nickname || r.username || r.owner_id, home: hm, createdAt: new Date(r.created_at).getTime() };
+      }).filter((x) => x.home);
+    } catch (err) { reportDbError('house invites for guest', err); return []; }
+  }
+  const out = [];
+  for (const [ownerId, m] of memoryHouseInvites.entries()) {
+    if (!m.has(guestId)) continue;
+    const ownerUsername = ownerId.startsWith('acct:') ? ownerId.slice(5) : null;
+    const cit = ownerUsername ? memoryCitizens.get(ownerUsername) : null;
+    const hm = houseHomeOf(cit);
+    if (!hm) continue;
+    const acct = ownerUsername ? memoryAccounts.get(ownerUsername) : null;
+    out.push({ ownerId, ownerNickname: (acct && (acct.nickname || acct.username)) || ownerUsername || ownerId, home: hm, createdAt: m.get(guestId).createdAt });
+  }
+  return out;
+}
+
+function cloudHouseOccupants(ownerId, { except = null } = {}) {
+  const out = [];
+  for (const c of cloudClients) {
+    if (c === except) continue;
+    if (!c.cloudHouse || c.cloudHouse.ownerId !== ownerId) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+function cloudHouseBroadcast(ownerId, payload, { except = null } = {}) {
+  const data = JSON.stringify(payload);
+  for (const c of cloudClients) {
+    if (c === except) continue;
+    if (!c.cloudHouse || c.cloudHouse.ownerId !== ownerId) continue;
+    if (c.ws.readyState === c.ws.OPEN) { try { c.ws.send(data); } catch (_) {} }
+  }
+}
+
+function cloudScopeBroadcast(client, payload, opts = {}) {
+  if (client.cloudHouse) cloudHouseBroadcast(client.cloudHouse.ownerId, payload, opts);
+  else cloudBroadcastFloor(client.cloudFloor || 1, payload, opts);
+}
+
+// 입장 권한 검증 — 주인 본인 또는 초대받은 계정만 허용
+async function cloudHouseAccessFor(client, ownerId) {
+  if (!ownerId || typeof ownerId !== 'string' || !ownerId.startsWith('acct:')) return { allowed: false, code: 'unknown_house', message: '그런 집은 없어요.' };
+  const ownerUsername = ownerId.slice(5);
+  let ownerCit = null;
+  let ownerNickname = ownerUsername;
+  if (db.pool) {
+    try {
+      ownerCit = await loadCitizenFor(ownerUsername);
+      const acct = await findAccountByUsername(ownerUsername);
+      if (acct) ownerNickname = acct.nickname || acct.username || ownerUsername;
+    } catch (_) { ownerCit = null; }
+  } else {
+    ownerCit = memoryCitizens.get(ownerUsername) || null;
+    const acct = memoryAccounts.get(ownerUsername);
+    ownerNickname = (acct && (acct.nickname || acct.username)) || ownerUsername;
+  }
+  const home = houseHomeOf(ownerCit);
+  if (!home) return { allowed: false, code: 'no_home', message: '아직 그 사람은 내 집이 없어요.' };
+  if (!client.account) return { allowed: false, code: 'login_required', message: '로그인한 계정만 남의 집에 초대받아 들어갈 수 있어요.' };
+  const guestId = citizenAccountId(client.account.username);
+  if (guestId === ownerId) return { allowed: true, isOwner: true, ownerId, ownerUsername, ownerNickname, home };
+  const invited = await houseInviteExists(ownerId, guestId);
+  if (!invited) {
+    return { allowed: false, code: 'house_locked', message: '초대받지 않은 사람은 남의 집에 들어갈 수 없어요. 집 주인의 초대가 필요해요.', ownerId, ownerNickname, home };
+  }
+  return { allowed: true, isOwner: false, ownerId, ownerUsername, ownerNickname, home };
+}
+
+async function enterCloudHouse(client, msg) {
+  if (!client.cloudJoined) return;
+  const reject = (code, message, extra = {}) => {
+    safeSend(client.ws, { type: 'cloud-error', code, message, ...extra });
+    safeSend(client.ws, { type: 'cloud-house-denied', code, message, ownerId: typeof msg.ownerId === 'string' ? msg.ownerId : '', pushBack: true });
+  };
+  const ownerId = typeof msg.ownerId === 'string' ? msg.ownerId.trim() : '';
+  const access = await cloudHouseAccessFor(client, ownerId);
+  if (!access.allowed) { reject(access.code, access.message, { ownerId }); return; }
+  if (client.cloudHouse && client.cloudHouse.ownerId === ownerId) {
+    // 이미 그 집 안 — 현재 상태를 다시 내려줍니다.
+    sendCloudHouseEntered(client, access, client.cloudHouse.returnInfo || null, true);
+    return;
+  }
+  if (client.cloudHouse) await leaveCloudHouse(client, { reason: 'switched', quiet: true });
+  // 도시에서 하던 행동 정리 (근무 취소·베팅 환불·자리에서 일어남)
+  cancelClientWork(client, 'house');
+  if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
+  if (client.cloudKoimer) { clearTimeout(client.cloudKoimer); client.cloudKoimer = null; }
+  client.cloudKoUntil = 0;
+  client.cloudHp = CLOUD_FIGHT_HP_MAX;
+  const returnInfo = { floor: client.cloudFloor || 1, x: Number(client.cloudX) || CLOUD_HOUSE.spawn.x, y: Number(client.cloudY) || CLOUD_HOUSE.spawn.y };
+  client.cloudSitting = null;
+  client.cloudHouse = {
+    ownerId, ownerUsername: access.ownerUsername, ownerNickname: access.ownerNickname,
+    homeId: access.home.homeId, homeName: access.home.name, isOwner: access.isOwner,
+    returnInfo, joinedAt: Date.now()
+  };
+  client.cloudHouseReturn = returnInfo;
+  client.cloudX = CLOUD_HOUSE.spawn.x;
+  client.cloudY = CLOUD_HOUSE.spawn.y;
+  // 도시 층 사람들에게서는 사라지고, 집 안 사람들에게만 보입니다.
+  cloudBroadcastFloor(returnInfo.floor, { type: 'cloud-left', id: client.id, count: cloudFloorCount(returnInfo.floor) }, { except: client });
+  sendCloudHouseEntered(client, access, returnInfo, false);
+  cloudHouseBroadcast(ownerId, { type: 'cloud-house-peer-joined', ownerId, participant: cloudParticipantOf(client), count: cloudHouseOccupants(ownerId).length }, { except: client });
+  broadcastVaultState();
+}
+
+function sendCloudHouseEntered(client, access, returnInfo, rejoin) {
+  const h = client.cloudHouse;
+  const occupants = cloudHouseOccupants(h.ownerId, { except: client }).map(cloudParticipantOf);
+  const recent = cloudBubbles.filter((b) => b.house === h.ownerId).slice(-20);
+  safeSend(client.ws, {
+    type: 'cloud-house-entered', ownerId: h.ownerId, ownerNickname: h.ownerNickname,
+    homeId: h.homeId, homeName: h.homeName, isOwner: Boolean(h.isOwner),
+    floor: returnInfo ? returnInfo.floor : (client.cloudFloor || 1),
+    x: client.cloudX, y: client.cloudY,
+    room: { ...CLOUD_HOUSE.room }, center: { ...CLOUD_HOUSE.center },
+    occupants, recent, rejoin: Boolean(rejoin), serverTime: new Date().toISOString()
+  });
+}
+
+async function leaveCloudHouse(client, { reason = 'left', quiet = false } = {}) {
+  if (!client || !client.cloudHouse) return;
+  const info = client.cloudHouse;
+  const ret = client.cloudHouseReturn || info.returnInfo || { floor: client.cloudFloor || 1, x: CLOUD_HOUSE.spawn.x, y: CLOUD_HOUSE.spawn.y };
+  client.cloudHouse = null;
+  client.cloudHouseReturn = null;
+  client.cloudSitting = null;
+  cloudHouseBroadcast(info.ownerId, { type: 'cloud-house-peer-left', ownerId: info.ownerId, id: client.id, reason, count: cloudHouseOccupants(info.ownerId).length });
+  if (client.cloudJoined && client.ws && client.ws.readyState === client.ws.OPEN) {
+    moveClientToFloor(client, ret.floor, { announce: false, silentSelf: false, pos: { x: ret.x, y: ret.y } });
+    cloudBroadcastFloor(ret.floor, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(ret.floor) }, { except: client });
+    if (!quiet) safeSend(client.ws, { type: 'cloud-house-left', ownerId: info.ownerId, reason, floor: ret.floor });
+  }
+}
+
+async function forceLeaveHouseToTarget(ownerId, guestId, { reason = 'kicked' } = {}) {
+  // 주인에 의해 초대 취소/내보내기 — 그 집 안에 있는 해당 손님을 즉시 밖으로 내보냅니다.
+  let kicked = 0;
+  for (const c of Array.from(cloudClients)) {
+    if (!c.cloudHouse || c.cloudHouse.ownerId !== ownerId) continue;
+    if (c.id !== guestId) continue;
+    safeSend(c.ws, { type: 'cloud-house-kicked', ownerId, reason, message: '집 주인이 초대를 취소했거나 내보내서 집 밖으로 나왔어요.' });
+    await leaveCloudHouse(c, { reason: 'kicked', quiet: false });
+    kicked += 1;
+  }
+  return kicked;
+}
+
+function handleCloudHouseMove(client, msg) {
+  if (!client.cloudJoined || !client.cloudHouse) return;
+  if (cloudIsKnockedOut(client)) return;
+  const x = Number(msg.x);
+  const y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const now = Date.now();
+  if (client.cloudLastMoveAt && now - client.cloudLastMoveAt < 25) return;
+  client.cloudLastMoveAt = now;
+  // 실내 방 경계로 클램프 (강제 진입/벽 통과 방지)
+  client.cloudX = Math.max(CLOUD_HOUSE.room.minX, Math.min(CLOUD_HOUSE.room.maxX, x));
+  client.cloudY = Math.max(CLOUD_HOUSE.room.minY, Math.min(CLOUD_HOUSE.room.maxY, y));
+  cloudHouseBroadcast(client.cloudHouse.ownerId, { type: 'cloud-house-move', id: client.id, x: client.cloudX, y: client.cloudY }, { except: client });
+}
+
 
 
 function friendRowToFriend(row) {
@@ -3523,12 +4239,16 @@ async function handleCloudBuy(req, res, next) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
     if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 상품은 없어요.' });
-    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon';
+    const unique = item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon' || item.kind === 'skin';
     const qty = unique ? 1 : Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)));
     const citizen = await loadCitizenFor(account.username);
     // v4.3.0: 무기 매장은 2층 이상에서만 이용할 수 있어요 (1층 무효)
     if (item.kind === 'weapon' && citizen.currentFloor < CLOUD_WEAPON_MIN_FLOOR) {
       return res.status(403).json({ ok: false, code: 'floor_restricted', error: '무기 매장은 2층 이상에서만 이용할 수 있어요.', requiredFloor: CLOUD_WEAPON_MIN_FLOOR, currentFloor: citizen.currentFloor });
+    }
+    // v4.4.0: 6층 전용 상품(초고가 음식·저택·스킨)은 6층에서만 구매할 수 있어요.
+    if (item.minFloor && citizen.currentFloor < item.minFloor) {
+      return res.status(403).json({ ok: false, code: 'floor_restricted', error: `${item.name}은(는) ${item.minFloor}층에서만 살 수 있어요.`, requiredFloor: item.minFloor, currentFloor: citizen.currentFloor });
     }
     if (item.minTier && citizen.tier < item.minTier) {
       return res.status(403).json({ ok: false, code: 'tier_locked', error: `${item.name}은(는) ${item.minTier}층 계급부터 살 수 있어요.`, requiredTier: item.minTier });
@@ -3556,7 +4276,7 @@ app.post('/api/cloud/equip', async (req, res, next) => {
     const account = await requireCloudAccount(req, res);
     if (!account) return;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const type = body.type === 'accessory' || body.type === 'vehicle' || body.type === 'home' || body.type === 'weapon' ? body.type : null;
+    const type = body.type === 'accessory' || body.type === 'vehicle' || body.type === 'home' || body.type === 'weapon' || body.type === 'skin' ? body.type : null;
     if (!type) return res.status(400).json({ ok: false, code: 'invalid_equip_type', error: '장착 종류가 올바르지 않아요.' });
     const itemId = body.itemId == null || body.itemId === '' ? null : String(body.itemId);
     const citizen = await loadCitizenFor(account.username);
@@ -3593,6 +4313,14 @@ app.post('/api/cloud/equip', async (req, res, next) => {
         if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 무기예요.' });
       }
       citizen.equipped.weapon = itemId;
+    } else if (type === 'skin') {
+      // v4.4.0: 6층 전용 화려한 스킨 장착 (한 번에 1개)
+      if (itemId !== null) {
+        const item = CLOUD_ITEMS[itemId];
+        if (!item || item.kind !== 'skin') return res.status(400).json({ ok: false, code: 'invalid_item', error: '스킨이 아니에요.' });
+        if (ownedQty(citizen, itemId) <= 0) return res.status(403).json({ ok: false, code: 'not_owned', error: '아직 사지 않은 스킨이에요.' });
+      }
+      citizen.equipped.skin = itemId;
     } else {
       if (itemId !== null) {
         const item = CLOUD_ITEMS[itemId];
@@ -3633,7 +4361,7 @@ app.post('/api/cloud/use-item', async (req, res, next) => {
     }
     const item = typeof body.itemId === 'string' ? CLOUD_ITEMS[body.itemId] : null;
     if (!item) return res.status(404).json({ ok: false, code: 'unknown_item', error: '그런 아이템은 없어요.' });
-    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon') {
+    if (item.kind === 'accessory' || item.kind === 'vehicle' || item.kind === 'home' || item.kind === 'weapon' || item.kind === 'skin') {
       return res.status(400).json({ ok: false, code: 'not_usable', error: '이 아이템은 사용하는 대신 장착할 수 있어요.' });
     }
     if (ownedQty(citizen, item.id) <= 0) return res.status(400).json({ ok: false, code: 'not_owned', error: '가지고 있지 않은 아이템이에요.' });
@@ -3663,8 +4391,8 @@ app.post('/api/cloud/tier-up', async (req, res, next) => {
     const account = await requireCloudAccount(req, res);
     if (!account) return;
     const citizen = await loadCitizenFor(account.username);
-    if (citizen.tier >= CLOUD_CITY_FLOORS) {
-      return res.status(400).json({ ok: false, code: 'max_tier', error: '이미 최고 계급(5층)이에요.' });
+    if (citizen.tier >= CLOUD_MAX_TIER) {
+      return res.status(400).json({ ok: false, code: 'max_tier', error: '이미 최고 계급(5층 귀족)이에요.' });
     }
     const need = CLOUD_TIER_THRESHOLDS[citizen.tier + 1];
     if (citizen.totalEarned < need) {
@@ -3676,7 +4404,8 @@ app.post('/api/cloud/tier-up', async (req, res, next) => {
     await saveCitizenFor(account.username, citizen);
     applyCitizenToLiveClients(account.username, citizen);
     cloudBroadcastFloor(citizen.currentFloor, { type: 'cloud-tier', id: citizenAccountId(account.username), tier: citizen.tier });
-    res.json({ ok: true, tier: citizen.tier, unlockedFloor: citizen.tier, floor: citizen.currentFloor, citizen: publicCitizen(citizen, account.username), previousTier: prevTier });
+    if (citizen.tier >= CLOUD_VAULT.ownerTier) { try { await ensureCloudVaultFor(citizenAccountId(account.username)); broadcastVaultState(); } catch (_) {} }
+    res.json({ ok: true, tier: citizen.tier, unlockedFloor: citizen.tier, floor: citizen.currentFloor, unlockedFloors: publicCitizen(citizen, account.username).unlockedFloors, citizen: publicCitizen(citizen, account.username), previousTier: prevTier });
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'cloud tier-up', err);
@@ -3694,19 +4423,328 @@ app.post('/api/cloud/floor', async (req, res, next) => {
       return res.status(400).json({ ok: false, code: 'invalid_floor', error: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
     }
     const citizen = await loadCitizenFor(account.username);
-    if (floor > citizen.tier) {
+    // v4.4.0: 6층은 tier 1 예외적으로 진입 불가(403 floor_restricted), 2층 이상은 누구나 진입 가능
+    if (floor === CLOUD_FLOOR6 && citizen.tier < CLOUD_FLOOR6_MIN_TIER) {
+      return res.status(403).json({ ok: false, code: 'floor_restricted', error: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)', requiredTier: CLOUD_FLOOR6_MIN_TIER, tier: citizen.tier, floor: CLOUD_FLOOR6 });
+    }
+    if (floor !== CLOUD_FLOOR6 && floor > citizen.tier) {
       return res.status(403).json({ ok: false, code: 'floor_locked', error: `${floor}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층 · ${floor}층 해금 누적 수익 ${formatWon(CLOUD_TIER_THRESHOLDS[floor])})`, requiredTier: floor, tier: citizen.tier });
     }
     citizen.currentFloor = floor;
     await saveCitizenFor(account.username, citizen);
     applyCitizenToLiveClients(account.username, citizen);
-    res.json({ ok: true, floor, floorInfo: floorConfigOf(floor), citizen: publicCitizen(citizen, account.username), count: cloudFloorCount(floor), participants: cloudParticipantsList(floor) });
+    let vaults = null;
+    if (floor === CLOUD_FLOOR6) {
+      try { await ensureCloudVaultFor(citizenAccountId(account.username)); } catch (_) {}
+      try { vaults = await publicVaultList(); } catch (_) { vaults = []; }
+      broadcastVaultState();
+    }
+    res.json({
+      ok: true, floor, floorInfo: floorConfigOf(floor), role: cloudRoleFor(citizen.tier, floor), roleLabel: cloudRoleLabel(cloudRoleFor(citizen.tier, floor)),
+      vaults, citizen: publicCitizen(citizen, account.username), count: cloudFloorCount(floor), participants: cloudParticipantsList(floor)
+    });
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'cloud floor', err);
     next(err);
   }
 });
+
+
+// ---------------------------------------------------------------------------
+// v4.4.0 · 6층 귀족 금고/경찰 HTTP API · 코인 거래소 API
+// ---------------------------------------------------------------------------
+app.get('/api/cloud/vaults', async (req, res, next) => {
+  try {
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    let myVault = null;
+    let myRole = null;
+    let citizen = null;
+    if (account) {
+      citizen = await loadCitizenFor(account.username);
+      myRole = cloudRoleFor(citizen.tier, citizen.currentFloor);
+      if (citizen.tier >= CLOUD_VAULT.ownerTier) {
+        try { await ensureCloudVaultFor(citizenAccountId(account.username)); } catch (_) {}
+      }
+    }
+    const vaults = await publicVaultList();
+    if (account && citizen && citizen.tier >= CLOUD_VAULT.ownerTier) {
+      myVault = vaults.find((v) => v.ownerId === citizenAccountId(account.username)) || null;
+    }
+    res.json({
+      ok: true, vaults, myVault, myRole, myRoleLabel: cloudRoleLabel(myRole), floor: CLOUD_VAULT.floor,
+      config: {
+        minTier: CLOUD_VAULT.minTier, ownerTier: CLOUD_VAULT.ownerTier, robberyPercent: CLOUD_VAULT.robberyPercent,
+        firstPolicePercent: CLOUD_VAULT.firstPolicePercent, extraPoliceCost: CLOUD_VAULT.extraPoliceCost,
+        levelUpCost: CLOUD_VAULT.levelUpCost, maxPoliceLevel: CLOUD_VAULT.maxPoliceLevel, maxPolice: CLOUD_VAULT.maxPolice,
+        policeAttackCooldownMs: CLOUD_VAULT.policeAttackCooldownMs, attackCooldownMs: CLOUD_VAULT.attackCooldownMs,
+        openRange: CLOUD_VAULT.openRange, cooldownMs: CLOUD_VAULT.cooldownMs
+      }
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud vaults', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/vault/police', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const action = body.action === 'hire' || body.action === 'add' || body.action === 'levelup' ? body.action : null;
+    if (!action) return res.status(400).json({ ok: false, code: 'invalid_action', error: 'action 은 hire / add / levelup 중 하나여야 해요.' });
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      if (citizen.tier < CLOUD_VAULT.ownerTier) {
+        return { status: 403, body: { ok: false, code: 'noble_only', error: '6층 귀족(5층 계급)만 자기 금고에 경찰을 배치할 수 있어요.', requiredTier: CLOUD_VAULT.ownerTier, tier: citizen.tier } };
+      }
+      if (citizen.currentFloor !== CLOUD_VAULT.floor) {
+        return { status: 403, body: { ok: false, code: 'floor_restricted', error: '6층 자기 금고 앞에서만 경찰을 관리할 수 있어요.', requiredFloor: CLOUD_VAULT.floor, currentFloor: citizen.currentFloor } };
+      }
+      const vault = await ensureCloudVaultFor(citizenAccountId(account.username));
+      if (!vault) return { status: 500, body: { ok: false, code: 'vault_missing', error: '금고를 불러오지 못했어요.' } };
+      let cost = 0;
+      let note = '';
+      if (action === 'hire') {
+        if (vault.police.length > 0) return { status: 409, body: { ok: false, code: 'already_hired', error: '이미 경찰이 있어요. 경찰을 더 세우려면 추가(1,000만 원)를 이용해 주세요.' } };
+        cost = Math.floor(citizen.coins * CLOUD_VAULT.firstPolicePercent / 100);
+        citizen.coins = Math.max(0, citizen.coins - cost);
+        vault.police.push(makeCloudPolice(1));
+        note = `보유 현금의 ${CLOUD_VAULT.firstPolicePercent}% (${formatWon(cost)})를 내고 경찰 1명을 세웠어요.`;
+      } else if (action === 'add') {
+        if (vault.police.length === 0) return { status: 400, body: { ok: false, code: 'hire_first', error: '먼저 첫 경찰을 고용해 주세요. (보유 현금의 20%)' } };
+        if (vault.police.length >= CLOUD_VAULT.maxPolice) return { status: 409, body: { ok: false, code: 'police_limit', error: `경찰은 금고당 최대 ${CLOUD_VAULT.maxPolice}명까지 세울 수 있어요.` } };
+        cost = CLOUD_VAULT.extraPoliceCost;
+        if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+        citizen.coins -= cost;
+        vault.police.push(makeCloudPolice(1));
+        note = `${formatWon(cost)}을 내고 경찰 1명을 추가했어요.`;
+      } else {
+        if (vault.police.length === 0) return { status: 400, body: { ok: false, code: 'no_police', error: '레벨업할 경찰이 없어요. 먼저 경찰을 세워 주세요.' } };
+        const idx = Math.floor(Number(body.index != null ? body.index : (body.policeIndex != null ? body.policeIndex : 0)));
+        const target = Number.isInteger(idx) ? vault.police[idx] : null;
+        if (!target) return { status: 404, body: { ok: false, code: 'police_not_found', error: '그 번호의 경찰이 없어요.', policeCount: vault.police.length } };
+        if (target.level >= CLOUD_VAULT.maxPoliceLevel) return { status: 400, body: { ok: false, code: 'max_level', error: `경찰은 이미 최고 레벨(${CLOUD_VAULT.maxPoliceLevel}레벨)이에요.` } };
+        cost = CLOUD_VAULT.levelUpCost;
+        if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+        citizen.coins -= cost;
+        target.level += 1;
+        target.maxHp = cloudPoliceMaxHp(target.level);
+        target.attack = cloudPoliceAttack(target.level);
+        target.hp = target.maxHp;
+        note = `경찰 #${idx + 1}을(를) ${target.level}레벨로 올렸어요. (HP ${target.maxHp} · 공격력 ${target.attack})`;
+      }
+      await saveCitizenFor(account.username, citizen);
+      await saveCloudVault(vault);
+      return { status: 200, body: { ok: true, action, cost, note, citizen: publicCitizen(citizen, account.username), vault: publicVault(vault, citizen, account.nickname || account.username) } };
+    });
+    if (out.status === 200) broadcastVaultState();
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud vault police', err);
+    next(err);
+  }
+});
+
+app.get('/api/cloud/markets', async (req, res, next) => {
+  try {
+    await ensureCloudMarketsLoaded();
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    let holdings = {};
+    if (account) {
+      const citizen = await loadCitizenFor(account.username);
+      holdings = normalizeHoldings(citizen.holdings);
+    }
+    res.json({ ok: true, markets: publicMarkets(), holdings, tickMs: CLOUD_MARKET_TICK_MS });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud markets', err);
+    next(err);
+  }
+});
+
+async function handleCloudCoinTrade(req, res, next, side) {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+    const marketDef = CLOUD_COIN_MARKETS.find((m) => m.symbol === symbol);
+    if (!marketDef) return res.status(404).json({ ok: false, code: 'unknown_symbol', error: '그런 코인 종목은 없어요.', symbols: CLOUD_COIN_MARKETS.map((m) => m.symbol) });
+    const qty = Math.floor(Number(body.qty == null ? 1 : body.qty));
+    if (!Number.isInteger(qty) || qty < 1 || qty > 100000000) {
+      return res.status(400).json({ ok: false, code: 'invalid_qty', error: '수량은 1개 이상의 정수여야 해요.' });
+    }
+    await ensureCloudMarketsLoaded();
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      // v4.4.0: 귀족(tier 5)은 어디서나, 그 외(2~4층 강도)는 6층 코인 거래소에서만 거래할 수 있어요.
+      if (citizen.tier < CLOUD_VAULT.ownerTier && citizen.currentFloor !== CLOUD_VAULT.floor) {
+        return { status: 403, body: { ok: false, code: 'floor_restricted', error: '코인 거래는 귀족(5층) 또는 6층 구름 코인 거래소에서만 할 수 있어요.', floor: CLOUD_VAULT.floor } };
+      }
+      const mkt = cloudMarketState.get(symbol) || { price: marketDef.price, prevPrice: marketDef.price, updatedAt: Date.now() };
+      const price = Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(mkt.price));
+      const holdings = normalizeHoldings(citizen.holdings);
+      const held = holdings[symbol] || 0;
+      if (side === 'buy') {
+        const cost = price * qty;
+        if (citizen.coins < cost) {
+          return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost, price } };
+        }
+        citizen.coins -= cost;
+        holdings[symbol] = held + qty;
+        citizen.holdings = holdings;
+        await saveCitizenFor(account.username, citizen, { skipRegen: true });
+        return { status: 200, body: { ok: true, side: 'buy', symbol, name: marketDef.name, qty, price, total: cost, holdings, citizen: publicCitizen(citizen, account.username), markets: publicMarkets() } };
+      }
+      if (held < qty) {
+        return { status: 400, body: { ok: false, code: 'insufficient_holdings', error: `${marketDef.name}을(를) ${qty}개 팔려면 보유 수량이 부족해요. (보유 ${held}개)`, holdings, held } };
+      }
+      const revenue = price * qty;
+      holdings[symbol] = held - qty;
+      if (holdings[symbol] <= 0) delete holdings[symbol];
+      citizen.holdings = holdings;
+      citizen.coins += revenue;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      return { status: 200, body: { ok: true, side: 'sell', symbol, name: marketDef.name, qty, price, total: revenue, holdings, citizen: publicCitizen(citizen, account.username), markets: publicMarkets() } };
+    });
+    if (out.status === 200) sendCitizenSnapshotToAccount(account.username, await loadCitizenFor(account.username));
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud coin trade', err);
+    next(err);
+  }
+}
+app.post('/api/cloud/coin/buy', (req, res, next) => handleCloudCoinTrade(req, res, next, 'buy'));
+app.post('/api/cloud/coin/sell', (req, res, next) => handleCloudCoinTrade(req, res, next, 'sell'));
+
+
+// ---------------------------------------------------------------------------
+// v4.4.0 · 집(하우스) 소유자 전용 입장 · 초대 HTTP API
+// ---------------------------------------------------------------------------
+app.get('/api/cloud/house', async (req, res, next) => {
+  try {
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    if (!account) {
+      return res.json({ ok: true, guest: true, myHome: null, invites: [], invitedTo: [], visitors: [], inside: null });
+    }
+    const citizen = await loadCitizenFor(account.username);
+    const myId = citizenAccountId(account.username);
+    const myHome = houseHomeOf(citizen);
+    const invites = myHome ? await listHouseInvites(myId) : [];
+    const invitedTo = await listInvitesForGuest(myId);
+    const visitors = cloudHouseOccupants(myId).map((c) => ({ id: c.id, nickname: c.nickname }));
+    const insideClient = Array.from(cloudClients).find((c) => c.account && c.account.username === account.username && c.cloudHouse);
+    res.json({
+      ok: true, guest: false, myId, myHome,
+      invites: invites.map((i) => ({ guestId: i.guestId, nickname: i.nickname, created: i.createdAt || null })),
+      invitedTo,
+      visitors,
+      inside: insideClient ? { ...insideClient.cloudHouse } : null,
+      room: { ...CLOUD_HOUSE.room }
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud house', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/house/enter', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const ownerId = typeof body.ownerId === 'string' ? body.ownerId.trim() : '';
+    const fakeClient = { account };
+    const access = await cloudHouseAccessFor(fakeClient, ownerId);
+    if (!access.allowed) {
+      const status = access.code === 'no_home' || access.code === 'unknown_house' ? 404 : 403;
+      return res.status(status).json({ ok: false, code: access.code, error: access.message, ownerId });
+    }
+    res.json({ ok: true, allowed: true, isOwner: access.isOwner, ownerId, ownerNickname: access.ownerNickname, home: access.home });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud house enter', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/house/invite', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    let targetId = '';
+    if (typeof body.targetId === 'string' && body.targetId.trim()) targetId = body.targetId.trim();
+    else if (typeof body.username === 'string' && body.username.trim()) targetId = citizenAccountId(normalizeUsername(body.username));
+    if (!targetId.startsWith('acct:') || targetId.length < 8) {
+      return res.status(400).json({ ok: false, code: 'invalid_target', error: '초대할 계정(아이디)을 지정해 주세요.' });
+    }
+    const ownerId = citizenAccountId(account.username);
+    const targetUsername = targetId.slice(5);
+    if (targetId === ownerId) return res.status(400).json({ ok: false, code: 'self_invite', error: '자기 자신은 초대할 수 없어요.' });
+    const ownerCit = await loadCitizenFor(account.username);
+    const home = houseHomeOf(ownerCit);
+    if (!home) return res.status(400).json({ ok: false, code: 'no_home', error: '먼저 내 집을 마련해야 사람을 초대할 수 있어요.' });
+    const targetAcct = await findAccountByUsername(targetUsername);
+    if (!targetAcct) return res.status(404).json({ ok: false, code: 'no_account', error: '그 아이디의 계정을 찾을 수 없어요.' });
+    if (targetAcct.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정은 초대할 수 없어요.' });
+    await addHouseInvite(ownerId, targetId);
+    // 초대받은 사람의 접속 소켓으로 알림
+    for (const c of cloudClients) {
+      if (c.account && c.account.username === targetUsername && c.ws.readyState === c.ws.OPEN) {
+        safeSend(c.ws, {
+          type: 'cloud-house-invite', ownerId, ownerNickname: account.nickname || account.username,
+          homeId: home.homeId, homeName: home.name, message: `${account.nickname || account.username}님이 자기 집(${home.name})에 초대했어요. 주거 단지에서 [초대된 집 들어가기]로 입장!`
+        });
+      }
+    }
+    const invites = await listHouseInvites(ownerId);
+    res.json({ ok: true, home, invite: { guestId: targetId, nickname: targetAcct.nickname || targetUsername }, invites });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud house invite', err);
+    next(err);
+  }
+});
+
+async function revokeHouseInvite(req, res, next, kind) {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    let guestId = typeof body.guestId === 'string' ? body.guestId.trim() : (typeof body.targetId === 'string' ? body.targetId.trim() : '');
+    if (guestId && !guestId.startsWith('acct:') && body.username) guestId = citizenAccountId(normalizeUsername(body.username));
+    if (!guestId && typeof body.username === 'string' && body.username.trim()) guestId = citizenAccountId(normalizeUsername(body.username));
+    if (!guestId || !guestId.startsWith('acct:')) return res.status(400).json({ ok: false, code: 'invalid_target', error: '초대를 취소할 손님을 지정해 주세요.' });
+    const ownerId = citizenAccountId(account.username);
+    await removeHouseInvite(ownerId, guestId);
+    const kicked = await forceLeaveHouseToTarget(ownerId, guestId, { reason: kind === 'kick' ? 'kicked' : 'uninvited' });
+    // 상대에게 알림
+    const guestUsername = guestId.slice(5);
+    for (const c of cloudClients) {
+      if (c.account && c.account.username === guestUsername && c.ws.readyState === c.ws.OPEN) {
+        safeSend(c.ws, { type: 'cloud-house-uninvited', ownerId, reason: kind, message: kind === 'kick' ? '집 주인이 내보냈어요.' : '집 주인이 초대를 취소했어요.' });
+      }
+    }
+    const invites = await listHouseInvites(ownerId);
+    res.json({ ok: true, guestId, kicked, kind, invites });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud house revoke', err);
+    next(err);
+  }
+}
+app.post('/api/cloud/house/uninvite', (req, res, next) => revokeHouseInvite(req, res, next, 'uninvite'));
+app.post('/api/cloud/house/kick', (req, res, next) => revokeHouseInvite(req, res, next, 'kick'));
 
 app.get('/api/cloud/avatar', async (req, res, next) => {
   try {
@@ -4676,10 +5714,12 @@ function clampCloudY(v) {
 // Move a live cloud socket to another floor (already validated <= tier by callers).
 // Peers on the old floor get cloud-left, peers on the new floor get cloud-peer-joined,
 // and the client itself receives cloud-floor-ok with the new floor's city state.
-function moveClientToFloor(client, floor, { announce = true, silentSelf = false } = {}) {
+function moveClientToFloor(client, floor, { announce = true, silentSelf = false, pos = null } = {}) {
   if (!client.cloudJoined) return;
   const oldFloor = client.cloudFloor || 1;
   const f = Math.max(1, Math.min(CLOUD_CITY_FLOORS, Math.floor(Number(floor) || 1)));
+  // v4.4.0: 6층은 2층 이상(tier>=2)이면 입장 가능. 이동 시 6층이면 금고 목록을 함께 내려줍니다.
+  const role = cloudRoleFor(client.cloudTier || 1, f);
   // v4.1.0: 층을 이동하면 진행 중인 근무는 취소(미지급)되고 베팅도 돌려받습니다.
   cancelClientWork(client, 'floor');
   if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
@@ -4690,7 +5730,7 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
   client.cloudInArena = false;
   client.cloudFloor = f;
   client.cloudSitting = null;
-  const spawn = cloudFloorSpawn(f);
+  const spawn = pos && Number.isFinite(Number(pos.x)) && Number.isFinite(Number(pos.y)) ? { x: clampCloudX(pos.x), y: clampCloudY(pos.y) } : cloudFloorSpawn(f);
   client.cloudX = spawn.x;
   client.cloudY = spawn.y;
   client.cloudLastMoveAt = 0;
@@ -4700,7 +5740,7 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
     cloudBroadcastFloor(f, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(f) }, { except: client });
   }
   if (!silentSelf) {
-    safeSend(client.ws, {
+    const finish = (vaults) => safeSend(client.ws, {
       type: 'cloud-floor-ok',
       floor: f,
       x: spawn.x,
@@ -4709,6 +5749,9 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
       participants: cloudParticipantsList(f),
       recent: cloudBubbles.filter((b) => (b.floor || 1) === f).slice(-20),
       floorInfo: floorConfigOf(f),
+      role,
+      roleLabel: cloudRoleLabel(role),
+      vaults: vaults || null,
       casino: publicCasinoState(f),
       arena: { ...CLOUD_ARENA },
       fight: cloudFightPublic(),
@@ -4717,6 +5760,8 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
       work: client.cloudWork || null,
       serverTime: new Date().toISOString()
     });
+    if (f === CLOUD_FLOOR6) publicVaultList().then((list) => finish(list)).catch(() => finish([]));
+    else finish(null);
   }
 }
 
@@ -4770,7 +5815,12 @@ async function handleCloudJoin(client, msg) {
         safeSend(client.ws, { type: 'cloud-error', code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
         return;
       }
-      if (want > citizen.tier) {
+      // v4.4.0: 6층은 tier 1 진입 불가(floor_restricted), 2층 이상은 누구나 입장
+      if (want === CLOUD_FLOOR6 && citizen.tier < CLOUD_FLOOR6_MIN_TIER) {
+        safeSend(client.ws, { type: 'cloud-error', code: 'floor_restricted', message: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)' });
+        return;
+      }
+      if (want !== CLOUD_FLOOR6 && want > citizen.tier) {
         safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${want}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층)` });
         return;
       }
@@ -4800,6 +5850,10 @@ async function handleCloudJoin(client, msg) {
     client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
     client.cloudVehicle = account ? citizen.equipped.vehicle : null;
     client.cloudWeapon = account ? (citizen.equipped.weapon || null) : null;
+    client.cloudSkin = account ? (citizen.equipped.skin || null) : null;
+    client.cloudYaw = null;
+    client.cloudJumpAt = 0;
+    client.cloudLastVaultAttackAt = 0;
     client.cloudHp = CLOUD_FIGHT_HP_MAX;
     client.cloudKoUntil = 0;
     client.cloudLastAttackAt = 0;
@@ -4819,42 +5873,52 @@ async function handleCloudJoin(client, msg) {
     }
 
     pruneCloudBubbles();
-    safeSend(client.ws, {
-      type: 'cloud-joined',
-      you: {
-        id: client.id,
-        nickname: client.nickname,
-        cloudAvatar: client.cloudAvatar,
-        x: spawn.x,
-        y: spawn.y,
+    const sendJoined = (vaults) => {
+      safeSend(client.ws, {
+        type: 'cloud-joined',
+        you: {
+          id: client.id,
+          nickname: client.nickname,
+          cloudAvatar: client.cloudAvatar,
+          x: spawn.x,
+          y: spawn.y,
+          floor: joinFloor,
+          tier: client.cloudTier,
+          sitting: null,
+          vehicle: client.cloudVehicle,
+          accessories: client.cloudAccessories,
+          weapon: client.cloudWeapon || null,
+          skin: client.cloudSkin || null,
+          role: cloudRoleFor(client.cloudTier || 1, joinFloor),
+          hp: cloudHpOf(client),
+          ko: false,
+          work: client.cloudWork || null,
+          account: account ? publicAccount(account) : null
+        },
         floor: joinFloor,
-        tier: client.cloudTier,
-        sitting: null,
-        vehicle: client.cloudVehicle,
-        accessories: client.cloudAccessories,
-        weapon: client.cloudWeapon || null,
-        hp: cloudHpOf(client),
-        ko: false,
-        work: client.cloudWork || null,
-        account: account ? publicAccount(account) : null
-      },
-      floor: joinFloor,
-      floorInfo: floorConfigOf(joinFloor),
-      citizen: account ? publicCitizen(citizen, account.username) : { ...publicCitizen(citizen, null), accountId: null, guest: true },
-      casino: publicCasinoState(joinFloor),
-      arena: { ...CLOUD_ARENA },
-      fight: cloudFightPublic(),
-      world: CLOUD_WORLD,
-      center: CLOUD_CITY_CENTER,
-      maxFloor: CLOUD_CITY_FLOORS,
-      hearingRadius: CLOUD_HEARING_RADIUS,
-      count: cloudFloorCount(joinFloor),
-      totalCount: cloudClients.size,
-      participants: cloudParticipantsList(joinFloor),
-      recent: cloudBubbles.filter((b) => (b.floor || 1) === joinFloor).slice(-20),
-      serverTime: new Date().toISOString()
-    });
-    cloudBroadcastFloor(joinFloor, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(joinFloor) }, { except: client });
+        floorInfo: floorConfigOf(joinFloor),
+        role: cloudRoleFor(client.cloudTier || 1, joinFloor),
+        roleLabel: cloudRoleLabel(cloudRoleFor(client.cloudTier || 1, joinFloor)),
+        vaults: vaults || null,
+        citizen: account ? publicCitizen(citizen, account.username) : { ...publicCitizen(citizen, null), accountId: null, guest: true },
+        casino: publicCasinoState(joinFloor),
+        arena: { ...CLOUD_ARENA },
+        fight: cloudFightPublic(),
+        world: CLOUD_WORLD,
+        center: CLOUD_CITY_CENTER,
+        maxFloor: CLOUD_CITY_FLOORS,
+        maxTier: CLOUD_MAX_TIER,
+        hearingRadius: CLOUD_HEARING_RADIUS,
+        count: cloudFloorCount(joinFloor),
+        totalCount: cloudClients.size,
+        participants: cloudParticipantsList(joinFloor),
+        recent: cloudBubbles.filter((b) => (b.floor || 1) === joinFloor).slice(-20),
+        serverTime: new Date().toISOString()
+      });
+      cloudBroadcastFloor(joinFloor, { type: 'cloud-peer-joined', participant: cloudParticipantOf(client), count: cloudFloorCount(joinFloor) }, { except: client });
+    };
+    if (joinFloor === CLOUD_FLOOR6) publicVaultList().then((list) => sendJoined(list)).catch(() => sendJoined([]));
+    else sendJoined(null);
   } finally {
     client.cloudJoining = false;
   }
@@ -4862,6 +5926,10 @@ async function handleCloudJoin(client, msg) {
 
 function handleCloudMove(client, msg) {
   if (!client.cloudJoined) return;
+  if (client.cloudHouse) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'in_house', message: '집 안에서는 실내 이동만 할 수 있어요.' });
+    return;
+  }
   if (msg.floor !== undefined && msg.floor !== null) {
     const want = Number(msg.floor);
     if (want !== (client.cloudFloor || 1)) {
@@ -4912,7 +5980,8 @@ function handleCloudPose(client, msg) {
     if (reserved) {
       for (const other of cloudClients) {
         if (other === client) continue;
-        if ((other.cloudFloor || 1) !== (client.cloudFloor || 1)) continue;
+        if (Boolean(other.cloudHouse) !== Boolean(client.cloudHouse)) continue;
+        if (client.cloudHouse ? other.cloudHouse.ownerId !== client.cloudHouse.ownerId : (other.cloudFloor || 1) !== (client.cloudFloor || 1)) continue;
         if (other.cloudSitting && other.cloudSitting.seatId === seatId) {
           safeSend(client.ws, { type: 'cloud-error', code: 'seat_taken', message: '그 의자에는 이미 다른 사람이 앉아 있어요. 다른 의자를 골라 주세요.' });
           return;
@@ -4933,12 +6002,14 @@ function handleCloudPose(client, msg) {
     dropCasinoBet(client).catch(() => {});
   }
   cloudRefreshArenaPresence(client);
-  cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-pose', id: client.id, sitting: client.cloudSitting }, { except: client });
-  if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
-    broadcastCasinoState(client.cloudFloor || 1);
-  }
-  if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0 && (!prevSitting || prevSitting.seatId !== client.cloudSitting.seatId)) {
-    broadcastCasinoState(client.cloudFloor || 1);
+  cloudScopeBroadcast(client, { type: 'cloud-pose', id: client.id, sitting: client.cloudSitting }, { except: client });
+  if (!client.cloudHouse) {
+    if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
+      broadcastCasinoState(client.cloudFloor || 1);
+    }
+    if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0 && (!prevSitting || prevSitting.seatId !== client.cloudSitting.seatId)) {
+      broadcastCasinoState(client.cloudFloor || 1);
+    }
   }
 }
 
@@ -4963,6 +6034,7 @@ function handleCloudAttack(client, msg) {
   const now = Date.now();
   const reject = (code, message) => safeSend(client.ws, { type: 'cloud-error', code, message });
   if (client.account && client.account.is_banned) return;
+  if (client.cloudHouse) { reject('in_house', '집 안에서는 공격할 수 없어요.'); return; }
   if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
   const ax = Number(client.cloudX) || 0;
   const ay = Number(client.cloudY) || 0;
@@ -4994,7 +6066,7 @@ function handleCloudAttack(client, msg) {
     return;
   }
   const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
-  const target = Array.from(cloudClients).find((c) => c !== client && c.cloudJoined && c.id === targetId && (c.cloudFloor || 1) === floor);
+  const target = Array.from(cloudClients).find((c) => c !== client && c.cloudJoined && !c.cloudHouse && c.id === targetId && (c.cloudFloor || 1) === floor);
   if (!target) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
   const tx = Number(target.cloudX) || 0;
   const ty = Number(target.cloudY) || 0;
@@ -5097,6 +6169,221 @@ function handleCloudRespawn(client) {
   if (!client.cloudKoUntil) return;
   reviveCloudClient(client, { reason: 'respawn' });
 }
+
+// v4.4.0 · 6층 귀족 금고 전투/약탈 · 점프 · 방향(회전) WebSocket 핸들러
+function cloudVaultKnockOut(tgt, now) {
+  tgt.cloudHp = 0;
+  tgt.cloudKoUntil = now + CLOUD_FIGHT_KO_MS;
+  if (tgt.cloudKoimer) clearTimeout(tgt.cloudKoimer);
+  tgt.cloudKoimer = setTimeout(() => {
+    if (tgt.cloudKoUntil && tgt.cloudKoUntil <= Date.now() + 20) reviveCloudClient(tgt, { reason: 'timeout' });
+  }, CLOUD_FIGHT_KO_MS + 10);
+  if (typeof tgt.cloudKoimer.unref === 'function') tgt.cloudKoimer.unref();
+}
+
+async function handleCloudVaultHit(client, msg) {
+  if (!client.cloudJoined) return;
+  const reject = (code, message, extra = {}) => safeSend(client.ws, { type: 'cloud-error', code, message, ...extra });
+  const floor = client.cloudFloor || 1;
+  const now = Date.now();
+  if (client.cloudHouse) { reject('in_house', '집 밖으로 나와야 금고에 도전할 수 있어요.'); return; }
+  if (floor !== CLOUD_VAULT.floor) { reject('floor_restricted', '6층 귀족 금고 앞에서만 경찰과 전투할 수 있어요.'); return; }
+  if (!client.account) { reject('login_required', '로그인한 계정만 금고에 도전할 수 있어요.'); return; }
+  const tier = client.cloudTier || 1;
+  if (tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 자기 금고의 경찰을 공격할 수 없어요. (6층 강도는 2~4층 주민)'); return; }
+  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '6층 강도는 2~4층 주민만 할 수 있어요.'); return; }
+  if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
+  if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 공격할 수 있어요.'); return; }
+  if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 공격할 수 없어요.'); return; }
+  if (now - (client.cloudLastVaultAttackAt || 0) < CLOUD_VAULT.attackCooldownMs) { reject('attack_cooldown', '아직 팔이 돌아오지 않았어요. 잠시만 기다려 주세요.'); return; }
+  const ownerId = typeof msg.ownerId === 'string' ? msg.ownerId.trim() : '';
+  if (!ownerId || !ownerId.startsWith('acct:')) { reject('unknown_vault', '그런 금고는 없어요.'); return; }
+  const ownerUsername = ownerId.slice(5);
+  if (ownerUsername === client.account.username) { reject('own_vault', '자기 금고는 약탈할 수 없어요.'); return; }
+  const owner = await ownerInfoFor(ownerId);
+  if (!owner || !owner.citizen || owner.citizen.tier < CLOUD_VAULT.ownerTier) { reject('unknown_vault', '6층 귀족의 금고가 아니에요.'); return; }
+  const vault = await ensureCloudVaultFor(ownerId);
+  if (!vault) { reject('unknown_vault', '금고를 불러오지 못했어요.'); return; }
+  const slotPos = vaultSlotOf(vault.slot);
+  const dist = Math.hypot((Number(client.cloudX) || 0) - slotPos.x, (Number(client.cloudY) || 0) - slotPos.y);
+  if (dist > CLOUD_VAULT.openRange) {
+    reject('out_of_range', `금고까지 너무 멀어요. 가까이 다가가세요. (${Math.round(dist)} / ${CLOUD_VAULT.openRange})`);
+    return;
+  }
+  const alive = vault.police.filter((p) => p.hp > 0);
+  if (!alive.length) { reject('vault_unprotected', '배치된 경찰이 없어요. 금고를 열 수 있어요.'); return; }
+  // 공격력: 2층 이상이므로 장착 무기(있으면) 또는 맨손 15
+  let stats = {
+    id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
+    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, aoeRadius: 0
+  };
+  if (client.cloudWeapon) {
+    const w = cloudWeaponStatsOf(client.cloudWeapon);
+    if (w) stats = w;
+  }
+  client.cloudLastVaultAttackAt = now;
+  const firstAlive = alive[0];
+  const targets = stats.kind === 'aoe' ? alive : [firstAlive];
+  const policeHits = [];
+  for (const p of targets) {
+    const idx = vault.police.indexOf(p);
+    const hpBefore = p.hp;
+    p.hp = Math.max(0, p.hp - stats.damage);
+    policeHits.push({ index: idx, level: p.level, damage: stats.damage, hp: p.hp, hpBefore, maxHp: p.maxHp, ko: p.hp <= 0 });
+  }
+  // 경찰 반격: 살아 있는 경찰 각자 쿨다운(900ms)마다 공격력만큼 강도를 공격
+  let policeDamage = 0;
+  const policeAttackers = [];
+  for (let i = 0; i < vault.police.length; i += 1) {
+    const p = vault.police[i];
+    if (p.hp <= 0) continue;
+    const key = `${ownerId}:${p.id}`;
+    if (now - (cloudPoliceCooldown.get(key) || 0) < CLOUD_VAULT.policeAttackCooldownMs) continue;
+    cloudPoliceCooldown.set(key, now);
+    policeDamage += p.attack;
+    policeAttackers.push({ index: i, level: p.level, damage: p.attack });
+  }
+  const robberHpBefore = cloudHpOf(client);
+  let robberHp = robberHpBefore;
+  let robberKo = false;
+  if (policeDamage > 0) {
+    robberHp = Math.max(0, robberHpBefore - policeDamage);
+    client.cloudHp = robberHp;
+    if (robberHp <= 0) { robberKo = true; cloudVaultKnockOut(client, now); }
+  }
+  await saveCloudVault(vault);
+  const ownerCoins = owner.citizen ? Math.max(0, Math.floor(Number(owner.citizen.coins) || 0)) : 0;
+  const pubVault = publicVault(vault, { coins: ownerCoins }, owner.nickname, now);
+  const primary = policeHits[0];
+  const event = {
+    type: 'cloud-vault-hit', floor,
+    attackerId: client.id, attackerNickname: client.nickname,
+    ownerId, ownerNickname: owner.nickname, slot: vault.slot, x: slotPos.x, y: slotPos.y,
+    weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind,
+    policeIndex: primary.index, policeLevel: primary.level, damage: stats.damage,
+    policeHp: primary.hp, policeHpBefore: primary.hpBefore, policeMaxHp: primary.maxHp, policeKo: primary.ko,
+    policeHits, policeDamage, policeAttackers,
+    robberHp, robberHpBefore, robberKo, koMs: robberKo ? CLOUD_FIGHT_KO_MS : 0, respawnAt: robberKo ? client.cloudKoUntil : 0,
+    cooldownMs: CLOUD_VAULT.attackCooldownMs, at: now, vault: pubVault,
+    text: primary.ko ? `${client.nickname}님이 Lv.${primary.level} 경찰을 쓰러뜨렸어요!` : null
+  };
+  cloudBroadcastFloor(floor, event, {});
+  if (robberKo) {
+    cloudBroadcastFloor(floor, {
+      type: 'cloud-ko', floor, attackerId: `vault:${ownerId}`, attackerNickname: '경찰',
+      targetId: client.id, targetNickname: client.nickname, respawnAt: client.cloudKoUntil,
+      koMs: CLOUD_FIGHT_KO_MS, text: `${client.nickname}님이 경찰에게 제압당했어요!`, at: now
+    }, {});
+  }
+  broadcastVaultState();
+}
+
+async function handleCloudVaultOpen(client, msg) {
+  if (!client.cloudJoined) return;
+  const reject = (code, message, extra = {}) => safeSend(client.ws, { type: 'cloud-error', code, message, ...extra });
+  const floor = client.cloudFloor || 1;
+  const now = Date.now();
+  if (client.cloudHouse) { reject('in_house', '집 밖으로 나와야 금고를 열 수 있어요.'); return; }
+  if (floor !== CLOUD_VAULT.floor) { reject('floor_restricted', '6층 귀족 금고에서만 약탈할 수 있어요.'); return; }
+  if (!client.account) { reject('login_required', '로그인한 계정만 금고를 약탈할 수 있어요.'); return; }
+  const tier = client.cloudTier || 1;
+  if (tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 금고를 약탈할 수 없어요. (6층 강도는 2~4층 주민)'); return; }
+  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '6층 강도는 2~4층 주민만 할 수 있어요.'); return; }
+  if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 금고를 열 수 없어요. 잠시 후 다시 일어나요.'); return; }
+  if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 금고를 열 수 있어요.'); return; }
+  if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 금고를 열 수 없어요.'); return; }
+  const ownerId = typeof msg.ownerId === 'string' ? msg.ownerId.trim() : '';
+  if (!ownerId || !ownerId.startsWith('acct:')) { reject('unknown_vault', '그런 금고는 없어요.'); return; }
+  const ownerUsername = ownerId.slice(5);
+  if (ownerUsername === client.account.username) { reject('own_vault', '자기 금고는 약탈할 수 없어요.'); return; }
+  const owner = await ownerInfoFor(ownerId);
+  if (!owner || !owner.citizen || owner.citizen.tier < CLOUD_VAULT.ownerTier) { reject('unknown_vault', '6층 귀족의 금고가 아니에요.'); return; }
+  const vault = await ensureCloudVaultFor(ownerId);
+  if (!vault) { reject('unknown_vault', '금고를 불러오지 못했어요.'); return; }
+  const slotPos = vaultSlotOf(vault.slot);
+  const dist = Math.hypot((Number(client.cloudX) || 0) - slotPos.x, (Number(client.cloudY) || 0) - slotPos.y);
+  if (dist > CLOUD_VAULT.openRange) {
+    reject('out_of_range', `금고까지 너무 멀어요. 가까이 다가가세요. (${Math.round(dist)} / ${CLOUD_VAULT.openRange})`);
+    return;
+  }
+  // v4.4.0: 약탈 쿨다운을 먼저 확인 (약탈 후 경찰은 재정비되어 다시 서 있음)
+  if (vault.lastRobbedAt && now < vault.lastRobbedAt + CLOUD_VAULT.cooldownMs) {
+    const remaining = vault.lastRobbedAt + CLOUD_VAULT.cooldownMs - now;
+    reject('vault_cooldown', `이 금고는 방금 털렸어요. ${Math.ceil(remaining / 1000)}초 뒤에 다시 노릴 수 있어요.`, { cooldownRemainingMs: remaining, cooldownUntil: vault.lastRobbedAt + CLOUD_VAULT.cooldownMs });
+    return;
+  }
+  const alivePolice = vault.police.filter((p) => p.hp > 0).length;
+  if (alivePolice > 0) {
+    reject('police_remaining', `금고 앞 경찰 ${alivePolice}명을 모두 물리쳐야 금고를 열 수 있어요.`, { alivePolice });
+    return;
+  }
+  // 원자적 약탈: 귀족 보유 현금의 20% 차감 → 강도 보유 현금 20% 가산
+  const robberUsername = client.account.username;
+  const robbed = await withCitizenLock(ownerUsername, async () => {
+    const ownerCit = await loadCitizenFor(ownerUsername);
+    const amount = Math.floor(ownerCit.coins * CLOUD_VAULT.robberyPercent / 100);
+    ownerCit.coins = Math.max(0, ownerCit.coins - amount);
+    await saveCitizenFor(ownerUsername, ownerCit);
+    return { amount, ownerCit };
+  });
+  const robberCit = await withCitizenLock(robberUsername, async () => {
+    const rCit = await loadCitizenFor(robberUsername);
+    rCit.coins += robbed.amount;
+    await saveCitizenFor(robberUsername, rCit);
+    return rCit;
+  });
+  // 약탈 후: 금고 쿨다운 시작 + 경찰 재정비(HP 최대 회복, 다음 약탈까지 다시 지킴)
+  vault.lastRobbedAt = now;
+  for (const p of vault.police) p.hp = p.maxHp;
+  await saveCloudVault(vault);
+  sendCitizenSnapshotToAccount(ownerUsername, robbed.ownerCit);
+  sendCitizenSnapshotToAccount(robberUsername, robberCit);
+  const pubVault = publicVault(vault, robbed.ownerCit, owner.nickname, now);
+  const text = `${client.nickname}님이 ${owner.nickname}님의 금고를 열어 ${formatWon(robbed.amount)}을(를) 가져갔어요!`;
+  cloudBroadcastFloor(floor, {
+    type: 'cloud-vault-robbed', floor, ownerId, ownerNickname: owner.nickname,
+    robberId: client.id, robberNickname: client.nickname, amount: robbed.amount,
+    robberyPercent: CLOUD_VAULT.robberyPercent, ownerCoins: robbed.ownerCit.coins, robberCoins: robberCit.coins,
+    slot: vault.slot, x: slotPos.x, y: slotPos.y, at: now, vault: pubVault, text
+  }, {});
+  safeSend(client.ws, { type: 'cloud-vault-open-ok', ownerId, amount: robbed.amount, vault: pubVault, text });
+  broadcastVaultState();
+}
+
+// v4.4.0: 클라이언트 주기 기운 동기화 — WS 재연결·타이밍으로 cloud-energy 푸시를 놓쳐도 회복분을 즉시 반영합니다.
+async function handleCloudEnergySync(client) {
+  if (!client.cloudJoined || !client.account) return;
+  const username = client.account.username;
+  try {
+    const out = await withCitizenLock(username, async () => {
+      const citizen = await loadCitizenFor(username);
+      return citizen;
+    });
+    if (client.ws.readyState === client.ws.OPEN) {
+      safeSend(client.ws, { type: 'cloud-energy', energy: out.energy, maxEnergy: CLOUD_ENERGY_MAX, energyRegenAt: out.energyRegenAt, at: Date.now() });
+      safeSend(client.ws, { type: 'cloud-citizen', citizen: publicCitizen(out, username), energyOnly: true });
+    }
+  } catch (err) { reportDbError('cloud energy sync', err); }
+}
+
+function handleCloudJump(client) {
+  if (!client.cloudJoined) return;
+  if (cloudIsKnockedOut(client)) return;
+  const now = Date.now();
+  if (client.cloudJumpAt && now - client.cloudJumpAt < 400) return;
+  client.cloudJumpAt = now;
+  cloudScopeBroadcast(client, { type: 'cloud-jump', id: client.id, at: now, x: Number(client.cloudX) || 0, y: Number(client.cloudY) || 0 }, { except: client });
+}
+
+function handleCloudFace(client, msg) {
+  if (!client.cloudJoined) return;
+  const yaw = Number(msg.yaw);
+  if (!Number.isFinite(yaw)) return;
+  const norm = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  client.cloudYaw = norm;
+  cloudScopeBroadcast(client, { type: 'cloud-face', id: client.id, yaw: norm }, { except: client });
+}
+
 
 // v4.1.0 · 돌림판 도박장 WebSocket 핸들러 — 베팅 확정 · 베팅 취소 · 돌림판 돌리기
 async function handleCloudCasinoBet(client, msg) {
@@ -5246,6 +6533,10 @@ function handleCloudCasinoSpin(client, msg) {
 
 async function handleCloudFloor(client, msg) {
   if (!client.cloudJoined) return;
+  if (client.cloudHouse) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'in_house', message: '집 안에서는 층을 이동할 수 없어요. 먼저 집 밖으로 나와 주세요.' });
+    return;
+  }
   const floor = Number(msg.floor);
   if (!Number.isInteger(floor) || floor < 1 || floor > CLOUD_CITY_FLOORS) {
     safeSend(client.ws, { type: 'cloud-error', code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
@@ -5256,7 +6547,11 @@ async function handleCloudFloor(client, msg) {
   if (client.account) {
     try { citizen = await loadCitizenFor(client.account.username); tier = citizen.tier; } catch (err) { reportDbError('ws cloud floor load', err); }
   }
-  if (floor > tier) {
+  if (floor === CLOUD_FLOOR6 && tier < CLOUD_FLOOR6_MIN_TIER) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'floor_restricted', message: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)' });
+    return;
+  }
+  if (floor !== CLOUD_FLOOR6 && floor > tier) {
     safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${floor}층은 아직 잠겨 있어요. (내 계급: ${tier}층)` });
     return;
   }
@@ -5266,7 +6561,10 @@ async function handleCloudFloor(client, msg) {
       citizen.currentFloor = floor;
       try { await saveCitizenFor(client.account.username, citizen); } catch (err) { reportDbError('ws cloud floor save', err); }
     }
+    if (floor === CLOUD_FLOOR6 && tier >= CLOUD_VAULT.ownerTier) { try { await ensureCloudVaultFor(citizenAccountId(client.account.username)); } catch (_) {} }
+    client.cloudTier = tier;
     safeSend(client.ws, { type: 'cloud-citizen', citizen: publicCitizen(citizen, client.account.username) });
+    if (floor === CLOUD_FLOOR6) broadcastVaultState();
   }
   moveClientToFloor(client, floor, { announce: true });
 }
@@ -5300,8 +6598,15 @@ function handleCloudSay(client, msg) {
     x: client.cloudX,
     y: client.cloudY,
     floor: client.cloudFloor || 1,
+    house: client.cloudHouse ? client.cloudHouse.ownerId : undefined,
     createdAt: new Date(now).toISOString()
   };
+  if (client.cloudHouse) {
+    cloudBubbles.push(bubble);
+    pruneCloudBubbles();
+    cloudHouseBroadcast(client.cloudHouse.ownerId, { type: 'cloud-say', bubble });
+    return;
+  }
   cloudBubbles.push(bubble);
   pruneCloudBubbles();
   cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-say', bubble });
@@ -5355,6 +6660,14 @@ function leaveCloud(client) {
   client.cloudKoUntil = 0;
   client.cloudHp = CLOUD_FIGHT_HP_MAX;
   client.cloudInArena = false;
+  if (client.cloudHouse) {
+    // v4.4.0: 집 안에 있던 채 연결이 끊기면 같은 집 사람들에게 알립니다.
+    const houseOwner = client.cloudHouse.ownerId;
+    client.cloudHouse = null;
+    cloudClients.delete(client);
+    cloudHouseBroadcast(houseOwner, { type: 'cloud-house-peer-left', ownerId: houseOwner, id: client.id, reason: 'leave', count: cloudHouseOccupants(houseOwner).length });
+    return;
+  }
   cancelClientWork(client, 'leave');
   if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
   client.cloudJoined = false;
@@ -5495,6 +6808,21 @@ wss.on('connection', (ws, req) => {
       case 'cloud-respawn':
         handleCloudRespawn(client);
         break;
+      case 'cloud-jump':
+        handleCloudJump(client);
+        break;
+      case 'cloud-energy-sync':
+        handleCloudEnergySync(client).catch((err) => { console.error('[cloud] energy sync failed:', redactError(err)); });
+        break;
+      case 'cloud-face':
+        handleCloudFace(client, msg);
+        break;
+      case 'cloud-vault-hit':
+        handleCloudVaultHit(client, msg).catch((err) => { console.error('[cloud] vault hit failed:', redactError(err)); });
+        break;
+      case 'cloud-vault-open':
+        handleCloudVaultOpen(client, msg).catch((err) => { console.error('[cloud] vault open failed:', redactError(err)); });
+        break;
       case 'cloud-casino-bet':
         handleCloudCasinoBet(client, msg).catch((err) => {
           console.error('[cloud] casino bet failed:', redactError(err));
@@ -5512,6 +6840,15 @@ wss.on('connection', (ws, req) => {
         handleCloudFloor(client, msg).catch((err) => {
           console.error('[cloud] floor handling failed:', redactError(err));
         });
+        break;
+      case 'cloud-house-enter':
+        enterCloudHouse(client, msg).catch((err) => { console.error('[cloud] house enter failed:', redactError(err)); });
+        break;
+      case 'cloud-house-leave':
+        leaveCloudHouse(client, { reason: 'left' }).catch((err) => { console.error('[cloud] house leave failed:', redactError(err)); });
+        break;
+      case 'cloud-house-move':
+        handleCloudHouseMove(client, msg);
         break;
       case 'cloud-leave':
         leaveCloud(client);

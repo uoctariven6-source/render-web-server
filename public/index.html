@@ -408,7 +408,7 @@
           <span class="cloud-title-icon ico-slot" data-icon="cloud" data-size="22" aria-hidden="true"></span>
           <div class="cloud-title-text">
             <h2>구름 도시</h2>
-            <p id="cloud-subtitle">5층 구름 도시 · 일하고 결투장에서 겨루고 돌림판으로 돈을 뺏고, 차와 집을 사요</p>
+            <p id="cloud-subtitle">6층 천상 궁전 · 일하고 금고를 지키고 약탈하고, 6층 초고가 쇼핑과 코인 투자!</p>
           </div>
         </div>
         <div class="cloud-top-actions">
@@ -461,6 +461,7 @@
           <div class="cloud-hud-stats">
             <span class="cloud-stat cloud-coins-pill" title="보유 금액"><span class="cloud-stat-label">보유</span><strong id="cloud-coins">0원</strong></span>
             <span class="cloud-stat cloud-tier-pill" title="내 계급"><strong id="cloud-tier">1층 새내기</strong></span>
+            <span class="cloud-stat cloud-role-pill" id="cloud-role" hidden title="6층 역할"></span>
             <span class="cloud-stat cloud-energy-pill" title="일할 때 쓰는 기운 (근무 중이 아니면 5초마다 +1 자동 회복)"><span class="cloud-stat-label">기운</span><span class="cloud-energy-bar"><i id="cloud-energy-fill"></i></span><span id="cloud-energy">100</span></span>
             <span class="cloud-stat cloud-clock-pill" title="게임 시각 (실제 10초 = 게임 1시간)"><span class="cloud-stat-label">시각</span><strong id="cloud-clock">게임 00:00</strong></span>
           </div>
@@ -477,7 +478,7 @@
             <strong class="cloud-work-status-time" id="cloud-work-status-time">남은 00:00</strong>
           </div>
         </div>
-        <div id="cloud-floor-bar" class="cloud-floor-bar" role="group" aria-label="층 이동 엘리베이터 (1층~5층)"></div>
+        <div id="cloud-floor-bar" class="cloud-floor-bar" role="group" aria-label="층 이동 엘리베이터 (1층~6층)"></div>
         <!-- v4.0.2: 실시간 미니맵 + 현재 위치(가장 가까운 장소) — 누르면 확장 도시 지도 -->
         <button type="button" id="cloud-minimap" class="cloud-minimap" aria-label="도시 지도 열기" aria-expanded="false" title="눌러서 전체 도시 지도 보기">
           <span class="cloud-minimap-map" id="cloud-minimap-map" aria-hidden="true"></span>
@@ -534,6 +535,14 @@
           </button>
           <button type="button" id="cloud-respawn-btn" class="cloud-respawn-btn" hidden>다시 일어나기</button>
         </div>
+        <!-- v4.4.0: 화면 좌측 하단 가상 조이스틱 · 우측 하단 점프 버튼 · 하단 인벤토리 퀵슬롯 바 -->
+        <div id="cloud-joystick" class="cloud-joystick" hidden aria-label="이동 조이스틱">
+          <div class="cloud-joystick-base"><div class="cloud-joystick-knob" id="cloud-joystick-knob"></div></div>
+        </div>
+        <button type="button" id="cloud-jump-btn" class="cloud-jump-btn" hidden title="점프 (Space)" aria-label="점프">
+          <span class="cloud-jump-label">점프</span><kbd class="cloud-jump-key">Space</kbd>
+        </button>
+        <div id="cloud-hotbar" class="cloud-hotbar" role="toolbar" aria-label="하단 인벤토리 · 퀵슬롯" hidden></div>
         <div id="cloud-ko-banner" class="cloud-ko-banner" hidden role="status" aria-live="polite"></div>
       </div>
 
@@ -552,7 +561,7 @@
             <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 2층 이상 무기 전투(F) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">조이스틱/WASD 이동 · 점프(Space) · 무기 장착 중 화면 클릭/터치로 그 방향 자동 공격(F) · 미니맵 클릭 자동 이동 · 하단 퀵슬롯으로 장착/사용</p>
       </div>
     </main>
   </div>

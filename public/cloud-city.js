@@ -1,4 +1,6 @@
 // 수다방 v4.0 · 5층 구름 도시 빌더 (6000×3800) — 한 층의 도시를 통째로 만듭니다.
+// v4.4.0: 6층 「천상 궁전」 신설 — 하늘/황금 대리석·네온/크리스탈 랜드마크 · 천상 레스토랑 · 천상 부티크(스킨) ·
+//   천상 주거(억 단위 저택) · 귀족 금고(8개 금고 슬롯) · 구름 코인 거래소 · 황금 궁전 · 크리스탈 정원
 // v4.3.0: 19번째 장소 「무기 매장 (2F+)」 — 공원 블록을 나눠 배치 · 3D 진열대(칼·총·폭탄·전투기) · 1층 잠금 안내
 // 대로·사거리·횡단보도·가로수·가로등·신호등, 높은 천장의 오픈형 건물,
 // 실제로 앉을 수 있는 좌석(seat), 클릭/근접 상호작용 지점(interact)을 모두 등록합니다.
@@ -61,6 +63,16 @@ export const FLOOR_PALETTES = [
     skyTop: '#060b24', skyMid: '#1a2358', skyBot: '#4a3a8a', fog: '#1c2458', fogNear: 2700, fogFar: 8600,
     hemiSky: '#9fb0ff', hemiGround: '#3a3a7a', hemiI: 0.6, key: '#ffe9b0', keyI: 1.45, keyPos: [420, 760, 320],
     fill: '#7a8cff', fillI: 0.42, rim: '#ffd76a', rimI: 0.5, exposure: 0.96, sun: 0.5, moon: 0.9, stars: 0.9
+  },
+  // v4.4.0: 6층 · 천상 궁전 — 황금 대리석 바닥 · 하늘빛 크리스털 · 금빛 네온 랜드마크
+  {
+    id: 'celestial', name: '6층 · 천상 궁전', accent: '#ffd24d', roof: '#ffe08a', trim: '#fffbe8',
+    ground: '#f4e8cf', road: '#c9a75c', lane: '#fff6d6', sidewalk: '#fff8e8', block: '#faf0da',
+    grass: '#c8ece4', leaf: '#7fe6d6', leaf2: '#c4f8ee', trunk: '#b8905a', water: '#a8e8ff',
+    wall: '#fffaf0', wall2: '#ffeec4', wall3: '#eaf4ff', glass: '#ffe9a8', counter: '#ffe3a0', table: '#fff5dc', chair: '#e8b84a',
+    skyTop: '#1a0e4a', skyMid: '#7a55c8', skyBot: '#ffe0a8', fog: '#f0dcff', fogNear: 2800, fogFar: 9200,
+    hemiSky: '#fff6e0', hemiGround: '#d9b978', hemiI: 0.64, key: '#fff0c8', keyI: 1.55, keyPos: [420, 840, 360],
+    fill: '#c8b8ff', fillI: 0.42, rim: '#ffd76a', rimI: 0.58, exposure: 0.96, sun: 0.8, moon: 0.45, stars: 0.55
   }
 ];
 
@@ -70,7 +82,8 @@ export const FLOOR_JOBS = [
   [{ id: 'finance', name: '클라우드 금융' }, { id: 'boutique', name: '부티크' }],
   [{ id: 'tech', name: '테크 랩' }, { id: 'design', name: '디자인 스튜디오' }],
   [{ id: 'gallery', name: '아트 갤러리' }, { id: 'law', name: '하늘 법무법인' }],
-  [{ id: 'council', name: '하늘 의회' }, { id: 'venture', name: '벤처 캐피탈' }]
+  [{ id: 'council', name: '하늘 의회' }, { id: 'venture', name: '벤처 캐피탈' }],
+  null // v4.4.0: 6층 천상 궁전 — 일터 대신 귀족 금고·코인 거래소·초호화 상점
 ];
 
 export const CITY_BLOCKS = [
@@ -104,6 +117,22 @@ export function inArena(wx, wy) {
 // v4.3.0: 2층 이상 전용 무기 매장 — 1층에서는 잠금 안내만 표시됩니다.
 export const WEAPON_SHOP = { id: 'weapon', minFloor: 2, name: '무기 매장' };
 
+// v4.4.0: 6층 천상 궁전 전용 블록 (server.js CLOUD_VAULT.slots·CLOUD_ITEMS shop 값과 일치)
+export const CITY_BLOCKS_6F = [
+  { id: 'skydining', name: '천상 레스토랑', wx: 735, wy: 440, w: 1160, d: 640, h: 250, kind: 'sky_dining' },
+  { id: 'skyboutique', name: '천상 부티크', wx: 2250, wy: 440, w: 1180, d: 640, h: 244, kind: 'sky_boutique' },
+  { id: 'skyhousing', name: '천상 주거', wx: 3750, wy: 440, w: 1160, d: 640, h: 240, kind: 'sky_housing' },
+  { id: 'skyvault', name: '귀족 금고', wx: 735, wy: 1425, w: 1160, d: 640, h: 270, kind: 'vault' },
+  { id: 'coin', name: '구름 코인 거래소', wx: 3750, wy: 1425, w: 1160, d: 640, h: 240, kind: 'coin' },
+  { id: 'palace', name: '황금 궁전', wx: 5265, wy: 1425, w: 1160, d: 640, h: 320, kind: 'palace' },
+  { id: 'crystal', name: '크리스탈 정원', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'crystal' }
+];
+// 6F 귀족 금고 8개 슬롯 좌표 (server.js CLOUD_VAULT.slots 와 같은 값) — 앞쪽(남쪽 +y)에 경찰 NPC 가 섭니다.
+export const VAULT_SLOTS = [
+  { x: 345, y: 1285 }, { x: 605, y: 1285 }, { x: 865, y: 1285 }, { x: 1125, y: 1285 },
+  { x: 345, y: 1545 }, { x: 605, y: 1545 }, { x: 865, y: 1545 }, { x: 1125, y: 1545 }
+];
+
 export const CITY_ROADS = {
   horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
   vertical: [{ x: 1500, w: 180 }, { x: 3000, w: 240 }, { x: 4500, w: 180 }]
@@ -123,7 +152,7 @@ export const HOUSE_KINDS = [
   { id: 'penthouse', name: '하늘 펜트하우스', w: 230, d: 200, h: 320, color: 4 }
 ];
 
-const ELEVATOR_COLORS = ['#6b8cff', '#34c39b', '#ff9b54', '#f26aa0', '#ffd76a'];
+const ELEVATOR_COLORS = ['#6b8cff', '#34c39b', '#ff9b54', '#f26aa0', '#ffd76a', '#f0f6ff'];
 // v4.1.0: 돌림판 도박장 — 색 섹터가 그려진 원형 휠 텍스처 (서버 CLOUD_CASINO_COLORS와 같은 색)
 export const ROULETTE_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
 function makeRouletteTexture() {
@@ -164,9 +193,10 @@ function makeRouletteTexture() {
 // group 은 world 좌표(0..6000, 0..3800)를 그대로 사용하도록 (-WORLD_W/2, 0, -WORLD_H/2)에 놓입니다.
 // ---------------------------------------------------------------------------
 export function buildFloorCity(floor = 1) {
-  const f = Math.max(1, Math.min(5, floor | 0));
+  const f = Math.max(1, Math.min(6, floor | 0));
   const P = FLOOR_PALETTES[f];
   const JOBS = FLOOR_JOBS[f];
+  const BLOCKS = f === 6 ? CITY_BLOCKS_6F : CITY_BLOCKS;
   const root = new THREE.Group();
   root.name = `cloud-city-floor-${f}`;
   root.position.set(-WORLD_W / 2, 0, -WORLD_H / 2);
@@ -178,10 +208,11 @@ export function buildFloorCity(floor = 1) {
   const labels = []; // v4.0.2: 16개 장소 + 광장·엘리베이터 공중 장소명 표지판
   const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null, roulette: null };
   const stats = {
-    floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
+    floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 6,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
-    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false, weaponShop: false, weaponLocked: false, weaponDisplays: 0
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false, weaponShop: false, weaponLocked: false, weaponDisplays: 0,
+    sixthFloor: f === 6, vaultSlots: 0, vaults: 0, crystalSpires: 0, neonStrips: 0, skyBlocks: 0
   };
 
   const M = {
@@ -475,7 +506,7 @@ export function buildFloorCity(floor = 1) {
   }
 
   // ---- block aprons (lawns / plazas) -----------------------------------------
-  for (const b of CITY_BLOCKS) {
+  for (const b of BLOCKS) {
     const lawn = ['park', 'sports', 'housing', 'garden', 'farm'].includes(b.kind);
     box(root, lawn ? M.grass : M.block, b.w, 0.8, b.d, b.wx, 0.4, b.wy, { receive: true });
     // sidewalk border
@@ -496,8 +527,8 @@ export function buildFloorCity(floor = 1) {
     cyl(root, M.glassSolid, 44, 48, 300, cx, 26 + 150, cy, { cast: true });
     cyl(root, M.metal, 8, 8, 300, cx - 22, 176, cy + 22, {});
     cyl(root, M.metal, 8, 8, 300, cx + 22, 176, cy + 22, {});
-    // 5 floor rings in distinct colors
-    for (let i = 0; i < 5; i += 1) {
+    // 6 floor rings in distinct colors
+    for (let i = 0; i < 6; i += 1) {
       const col = ELEVATOR_COLORS[i];
       const ring = torus(root, mat(col, { roughness: 0.4, emissive: col, emissiveDay: 0.4, emissiveNight: 1.8 }), 50 - i * 1.5, 7, cx, 58 + i * 54, cy, { rx: Math.PI / 2, radial: 8, tubular: 36 });
       animated.elevatorRings.push({ mesh: ring, phase: i * 0.9 });
@@ -534,6 +565,8 @@ export function buildFloorCity(floor = 1) {
     for (const [dx, dy] of [[-300, -260], [300, -260], [-300, 260], [300, 260]]) addLamp(cx + dx, cy + dy);
   }
 
+  // v4.4.0: 1~5층 블록 (6층은 아래 6F 전용 블록으로 구성됩니다)
+  if (f !== 6) {
   // ---- 2) 구름 식당 -----------------------------------------------------------
   {
     const b = CITY_BLOCKS.find((x) => x.kind === 'restaurant');
@@ -1298,11 +1331,297 @@ export function buildFloorCity(floor = 1) {
     }
   }
 
+  } // end 1~5F blocks
+
+
+  // ---- v4.4.0: 6층 천상 궁전 전용 블록 — 하늘·황금 대리석·네온·크리스탈 랜드마크 -------------------------
+  if (f === 6) {
+    const goldMat = mat('#ffd76a', { roughness: 0.3, metalness: 0.4, emissive: '#ffd76a', emissiveDay: 0.18, emissiveNight: 0.9 });
+    const goldLite = mat('#fff3c4', { roughness: 0.25, metalness: 0.35, emissive: '#fff3c4', emissiveDay: 0.2, emissiveNight: 0.8 });
+    const marbleW = mat('#fff8e8', { roughness: 0.3, metalness: 0.15 });
+    const crystalMat = mat('#9fe8ff', { roughness: 0.08, metalness: 0.4, opacity: 0.78, transparent: true, emissive: '#8fe0ff', emissiveDay: 0.45, emissiveNight: 1.8 });
+    const pinkCrystal = mat('#ff9fe0', { roughness: 0.08, metalness: 0.4, opacity: 0.78, transparent: true, emissive: '#ff8fd8', emissiveDay: 0.45, emissiveNight: 1.8 });
+    const neon = mat('#ffe066', { roughness: 0.3, emissive: '#ffd24d', emissiveDay: 0.9, emissiveNight: 2.6 });
+    const darkMarble = mat('#4a3a86', { roughness: 0.35, metalness: 0.3 });
+    const hallBase = { wallMat: M.wall, wallMat2: M.wall2, roofMat: M.roof };
+    const addNeonFrame = (wx, wy, w, d, y) => {
+      box(root, neon, w, 4, 5, wx, y, wy - d / 2 + 4, {});
+      box(root, neon, w, 4, 5, wx, y, wy + d / 2 - 4, {});
+      box(root, neon, 5, 4, d, wx - w / 2 + 4, y, wy, {});
+      box(root, neon, 5, 4, d, wx + w / 2 - 4, y, wy, {});
+      stats.neonStrips += 4;
+    };
+    const addCrystalSpire = (x, y, h, m = crystalMat) => {
+      octa(root, m, 16, x, FLOOR_Y + h, y).scale.set(0.6, h / 16, 0.6);
+      stats.crystalSpires += 1;
+    };
+
+    // 6-1) 천상 레스토랑 — 6층 초고가 음식 (한 접시 100만 원 이상)
+    {
+      const b = BLOCKS.find((x) => x.kind === 'sky_dining');
+      buildHall(b, { label: '천상 레스토랑', ...hallBase });
+      const { wx, wy, w, d, h } = b;
+      addNeonFrame(wx, wy, w, d, h + 20);
+      // 황금 대리석 카운터 + 주방 배경
+      box(root, goldMat, w - 280, 64, 56, wx, FLOOR_Y + 32, wy - d / 2 + 92, { cast: true });
+      box(root, goldLite, w - 300, 8, 46, wx, FLOOR_Y + 68, wy - d / 2 + 92, {});
+      box(root, M.wall3, w - 200, 150, 18, wx, FLOOR_Y + 78, wy - d / 2 + 38, {});
+      for (let i = 0; i < 7; i += 1) {
+        const cx = wx - 360 + i * 120;
+        sph(root, i % 2 ? goldMat : crystalMat, 15, cx, FLOOR_Y + 74, wy - d / 2 + 84, 1, 0.6, 1);
+        cyl(root, goldLite, 5, 5, 26, cx, FLOOR_Y + 94, wy - d / 2 + 66);
+      }
+      // 크리스털 샹들리에 4개
+      for (let i = 0; i < 4; i += 1) {
+        const cx = wx - w / 2 + (w * (i + 0.5)) / 4;
+        torus(root, goldMat, 26, 2.6, cx, FLOOR_Y + h - 62, wy, { rx: Math.PI / 2, radial: 8, tubular: 28 });
+        for (let k = 0; k < 5; k += 1) octa(root, k % 2 ? crystalMat : pinkCrystal, 5.5, cx + Math.cos(k * 1.257) * 20, FLOOR_Y + h - 84, wy + Math.sin(k * 1.257) * 20).scale.set(0.7, 1.7, 0.7);
+        stats.crystalSpires += 5;
+      }
+      // 6개 테이블 × 4의자
+      const cols = [wx - 390, wx - 130, wx + 130, wx + 390];
+      const rows = [wy - 60, wy + 150];
+      let ti = 0;
+      for (const rz of rows) for (const cx of cols.slice(0, 3)) { addTable(cx, rz, 30, 4, `skydine-t${ti}`, { top: 19 }); ti += 1; }
+      box(root, goldMat, 140, 12, 36, wx, FLOOR_Y + 72, wy - d / 2 + 92, {});
+      addInteract(null, box(root, neon, 120, 12, 34, wx, FLOOR_Y + 74, wy - d / 2 + 92, {}), { type: 'shop', shop: 'sky_dining', label: '천상 레스토랑에서 주문하기', x: wx, y: wy - d / 2 + 132, marker: false });
+      addSpotRing(wx, wy - d / 2 + 134, '#ffd24d', 24, FLOOR_Y);
+      const banner = makeLabelSprite('트러플 캐비어 1,000,000 · 황금 스테이크 2,500,000 · 다이아 샴페인 1,500,000 · 천상 디저트 3,000,000', { scaleH: 22, w: 700, h: 60, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+      banner.position.set(wx, FLOOR_Y + 140, wy - d / 2 + 48);
+      root.add(banner);
+      stats.skyBlocks += 1;
+    }
+
+    // 6-2) 천상 부티크 — 6층 전용 매우 비싼 화려한 스킨 3종
+    {
+      const b = BLOCKS.find((x) => x.kind === 'sky_boutique');
+      buildHall(b, { label: '천상 부티크', ...hallBase });
+      const { wx, wy, w, d, h } = b;
+      addNeonFrame(wx, wy, w, d, h + 20);
+      const skins = [
+        { skin: 'skin_golden_knight', cfg: { v: 1, body: 'fairy', theme: 'sunset', eyes: 'happy', hair: 'bun', accessory: 'crown', pedestal: 'ring', aura: 'glow' } },
+        { skin: 'skin_diamond_prism', cfg: { v: 1, body: 'star', theme: 'midnight', eyes: 'sparkle', hair: 'twin', accessory: 'halo', pedestal: 'starlight', aura: 'sparkles' } },
+        { skin: 'skin_galaxy_emperor', cfg: { v: 1, body: 'moon', theme: 'midnight', eyes: 'sparkle', hair: 'bangs', accessory: 'crown', pedestal: 'starlight', aura: 'orbit' } }
+      ];
+      skins.forEach((sk, i) => {
+        const mx = wx - 360 + i * 360;
+        const my = wy - 110;
+        cyl(root, goldMat, 62, 70, 30, mx, FLOOR_Y + 15, my, { cast: true });
+        cyl(root, darkMarble, 54, 62, 10, mx, FLOOR_Y + 34, my, {});
+        const av = buildAvatar(normalizeAvatarCfg(sk.cfg), AVATAR_SCALE * 1.25, [], null, sk.skin);
+        av.group.position.set(mx, FLOOR_Y + 38, my);
+        av.group.rotation.y = 0.12;
+        root.add(av.group);
+        av.tick(0, 0, { sitting: false, dt: 0.016 });
+        animated.mannequins.push(av);
+        stats.mannequins += 1;
+        const tag = makeLabelSprite(sk.skin === 'skin_golden_knight' ? '황금 기사 갑옷 · 5,000만' : sk.skin === 'skin_diamond_prism' ? '다이아몬드 프리즘 · 1억 5천만' : '은하수 황제 로브 · 5억', { scaleH: 16, w: 230, h: 44, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+        tag.position.set(mx, FLOOR_Y + 168, my - 20);
+        root.add(tag);
+      });
+      // 유리 진열장 (크리스털)
+      for (let i = 0; i < 3; i += 1) {
+        const dx = wx - 360 + i * 360;
+        const dy = wy + 130;
+        box(root, goldLite, 190, 34, 62, dx, FLOOR_Y + 17, dy, { cast: true });
+        box(root, M.glassSolid, 182, 52, 56, dx, FLOOR_Y + 62, dy, {});
+        octa(root, i === 0 ? goldMat : i === 1 ? crystalMat : pinkCrystal, 16, dx, FLOOR_Y + 80, dy).scale.set(0.9, 1.2, 0.9);
+      }
+      box(root, goldMat, 280, 58, 52, wx, FLOOR_Y + 29, wy + d / 2 - 96, { cast: true });
+      addInteract(null, box(root, neon, 100, 10, 30, wx, FLOOR_Y + 64, wy + d / 2 - 96, {}), { type: 'shop', shop: 'sky_boutique', label: '천상 부티크 · 스킨 구매', x: wx, y: wy + d / 2 - 54, marker: false });
+      addSpotRing(wx, wy + d / 2 - 46, '#ffd24d', 24, FLOOR_Y);
+      const banner = makeLabelSprite('황금 기사 갑옷 50,000,000 · 다이아몬드 프리즘 슈트 150,000,000 · 은하수 황제 로브 500,000,000', { scaleH: 20, w: 700, h: 56, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+      banner.position.set(wx, FLOOR_Y + 142, wy - d / 2 + 48);
+      root.add(banner);
+      stats.skyBlocks += 1;
+    }
+
+    // 6-3) 천상 주거 — 억 단위 6층 전용 초호화 저택
+    {
+      const b = BLOCKS.find((x) => x.kind === 'sky_housing');
+      buildHall(b, { label: '천상 주거', ...hallBase });
+      const { wx, wy, w, d, h } = b;
+      addNeonFrame(wx, wy, w, d, h + 20);
+      const homes = [
+        { id: 'sky_penthouse', name: '스카이 펜트하우스', price: '1억', color: '#dfe8ff' },
+        { id: 'royal_palace', name: '로열 팰리스', price: '3억', color: '#ffe08a' },
+        { id: 'golden_palace', name: '황금 궁전 저택', price: '10억', color: '#ffd24d' }
+      ];
+      homes.forEach((hm, i) => {
+        const hx = wx - 360 + i * 360;
+        const hy = wy - 70;
+        box(root, M.sidewalk, 280, 2, 230, hx, FLOOR_Y + 1.4, hy, { receive: true });
+        box(root, mat(hm.color, { roughness: 0.35, metalness: 0.25, emissive: '#ffd76a', emissiveDay: 0.1, emissiveNight: 0.5 }), 230, 130, 180, hx, FLOOR_Y + 67, hy, { cast: true });
+        box(root, goldMat, 250, 12, 200, hx, FLOOR_Y + 138, hy, {});
+        cone(root, goldMat, 160, 64, hx, FLOOR_Y + 176, hy, { four: true, ry: Math.PI / 4, cast: true });
+        for (const px of [-100, -35, 35, 100]) cyl(root, goldLite, 8, 8, 120, hx + px, FLOOR_Y + 62, hy + 96, { cast: true });
+        sph(root, i === 1 ? pinkCrystal : crystalMat, 12, hx, FLOOR_Y + 216, hy, 1, 1.5, 1);
+        stats.crystalSpires += 1;
+        box(root, darkMarble, 42, 70, 8, hx, FLOOR_Y + 37, hy + 92, {});
+        const nm = makeLabelSprite(`${hm.name} · ${hm.price}`, { scaleH: 18, w: 230, h: 46, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+        nm.position.set(hx, FLOOR_Y + 150, hy + 104);
+        root.add(nm);
+        stats.houses += 1;
+      });
+      box(root, goldMat, 280, 58, 52, wx, FLOOR_Y + 29, wy + d / 2 - 96, { cast: true });
+      addInteract(null, box(root, neon, 100, 10, 30, wx, FLOOR_Y + 64, wy + d / 2 - 96, {}), { type: 'shop', shop: 'sky_housing', label: '천상 주거 · 초호화 저택 보기 / 구매', x: wx, y: wy + d / 2 - 54, marker: false });
+      addSpotRing(wx, wy + d / 2 - 46, '#ffd24d', 24, FLOOR_Y);
+      const restRing = addSpotRing(wx - 470, wy + d / 2 - 70, '#ffb86b', 20, FLOOR_Y);
+      restRing.userData.interact = { type: 'rest', label: '천상 저택에서 휴식하기', x: wx - 470, y: wy + d / 2 - 70, floor: f };
+      pickables.push(restRing);
+      interactives.push({ ...restRing.userData.interact });
+      stats.skyBlocks += 1;
+    }
+
+    // 6-4) 귀족 금고 — 8개 금고 슬롯 (5층 귀족의 재산과 연결 · 앞에 경찰 NPC 배치)
+    {
+      const b = BLOCKS.find((x) => x.kind === 'vault');
+      buildHall(b, { label: '귀족 금고', ...hallBase });
+      const { wx, wy, w, d, h } = b;
+      addNeonFrame(wx, wy, w, d, h + 20);
+      // 중앙 안내 데스크
+      box(root, goldMat, 220, 56, 48, wx, FLOOR_Y + 28, wy + d / 2 - 78, { cast: true });
+      box(root, goldLite, 240, 8, 56, wx, FLOOR_Y + 60, wy + d / 2 - 78, {});
+      addInteract(null, box(root, neon, 90, 10, 30, wx, FLOOR_Y + 66, wy + d / 2 - 78, {}), { type: 'vault', slot: -1, label: '귀족 금고 안내 · 경찰 관리', x: wx, y: wy + d / 2 - 40, marker: false });
+      addSpotRing(wx, wy + d / 2 - 32, '#ffd24d', 26, FLOOR_Y);
+      // 8개 금고 문 (황금 대리석 벽 + 거대한 원형 다이얼)
+      VAULT_SLOTS.forEach((slot, i) => {
+        box(root, darkMarble, 104, 138, 30, slot.x, FLOOR_Y + 69, slot.y - 10, { cast: true });
+        box(root, goldMat, 92, 124, 22, slot.x, FLOOR_Y + 66, slot.y + 4, { cast: true });
+        const wheel = torus(root, goldLite, 26, 4.5, slot.x, FLOOR_Y + 72, slot.y + 17, { radial: 8, tubular: 28 });
+        sph(root, neon, 7, slot.x, FLOOR_Y + 72, slot.y + 19, 1, 1, 0.7);
+        for (let k = 0; k < 4; k += 1) box(root, goldLite, 4, 22, 6, slot.x + Math.cos(k * Math.PI / 2) * 22, FLOOR_Y + 72 + Math.sin(k * Math.PI / 2) * 22, slot.y + 17, { rz: k * Math.PI / 2 });
+        const num = makeLabelSprite(`금고 ${i + 1}`, { scaleH: 12, w: 96, h: 32, bg: 'rgba(255,251,236,0.95)', fg: '#5a3d00', border: '#ffd24d' });
+        num.position.set(slot.x, FLOOR_Y + 152, slot.y + 6);
+        root.add(num);
+        const doorMesh = box(root, goldMat, 92, 124, 24, slot.x, FLOOR_Y + 66, slot.y + 6, {});
+        addInteract(null, doorMesh, { type: 'vault', slot: i, label: `귀족 금고 ${i + 1}`, x: slot.x, y: slot.y + 48, marker: false });
+        stats.vaultSlots += 1;
+      });
+      const banner = makeLabelSprite('5층 귀족: 보유 현금 20%로 경찰 고용 · 추가 1,000만 · 레벨업 100만(최대 10Lv) / 2~4층 강도: 경찰을 모두 물리치고 재산 20% 약탈', { scaleH: 20, w: 760, h: 56, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+      banner.position.set(wx, FLOOR_Y + 196, wy - d / 2 + 48);
+      root.add(banner);
+      stats.vaults = VAULT_SLOTS.length;
+      stats.skyBlocks += 1;
+    }
+
+    // 6-5) 구름 코인 거래소 — 시세가 주기적으로 변동하는 코인(투자) 거래
+    {
+      const b = BLOCKS.find((x) => x.kind === 'coin');
+      buildHall(b, { label: '구름 코인 거래소', ...hallBase });
+      const { wx, wy, w, d, h } = b;
+      addNeonFrame(wx, wy, w, d, h + 20);
+      // 대형 시세 전광판
+      box(root, darkMarble, w - 160, 128, 14, wx, FLOOR_Y + 86, wy - d / 2 + 48, { cast: true });
+      const board = makeLabelSprite('CLD 10,000 · MNT 25,000 · AUR 80,000 · SKY 500,000', { scaleH: 26, w: 640, h: 68, bg: 'rgba(18,14,46,0.96)', fg: '#ffe27a', border: '#ffd24d' });
+      board.position.set(wx, FLOOR_Y + 150, wy - d / 2 + 58);
+      root.add(board);
+      const sub = makeLabelSprite('구름 코인 거래소 · 시세는 5초마다 변동 · 매수 / 매도', { scaleH: 18, w: 470, h: 46, bg: 'rgba(255,251,236,0.97)', fg: '#5a3d00', border: '#ffd24d' });
+      sub.position.set(wx, FLOOR_Y + 116, wy - d / 2 + 84);
+      root.add(sub);
+      // 초록/빨강 캔들 차트 장식
+      for (let i = 0; i < 14; i += 1) {
+        const cx = wx - 440 + i * 66;
+        const up = i % 3 !== 1;
+        const bh = 24 + ((i * 53) % 84);
+        box(root, up ? M.green : M.red, 26, bh, 16, cx, FLOOR_Y + 22 + bh / 2, wy - d / 2 + 96, {});
+      }
+      // 중앙 거대 황금 코인 조각상
+      cyl(root, goldMat, 76, 82, 20, wx, FLOOR_Y + 10, wy + 20, { cast: true });
+      cyl(root, goldLite, 56, 56, 12, wx, FLOOR_Y + 84, wy + 20, { rx: Math.PI / 2, cast: true });
+      torus(root, goldMat, 56, 5, wx, FLOOR_Y + 84, wy + 20, { radial: 8, tubular: 36 });
+      sph(root, neon, 18, wx, FLOOR_Y + 84, wy + 27, 1, 1, 0.5);
+      cyl(root, goldMat, 8, 12, 74, wx, FLOOR_Y + 37, wy + 20, {});
+      box(root, goldMat, 280, 58, 52, wx, FLOOR_Y + 29, wy + d / 2 - 96, { cast: true });
+      addInteract(null, box(root, neon, 100, 10, 30, wx, FLOOR_Y + 64, wy + d / 2 - 96, {}), { type: 'shop', shop: 'coin', label: '구름 코인 거래소에서 거래하기', x: wx, y: wy + d / 2 - 54, marker: false });
+      addSpotRing(wx, wy + d / 2 - 46, '#ffd24d', 24, FLOOR_Y);
+      stats.skyBlocks += 1;
+    }
+
+    // 6-6) 황금 궁전 — 6층의 상징인 초대형 황금·크리스털 랜드마크
+    {
+      const b = BLOCKS.find((x) => x.kind === 'palace');
+      const { wx, wy } = b;
+      // 계단식 기단
+      box(root, marbleW, 900, 18, 520, wx, 9, wy + 10, { cast: true, receive: true });
+      box(root, goldLite, 760, 16, 420, wx, 26, wy, { cast: true });
+      box(root, marbleW, 620, 14, 320, wx, 41, wy, {});
+      // 중앙 궁전 몸체 · 기둥 · 돔
+      box(root, mat('#fff3d0', { roughness: 0.35, metalness: 0.2 }), 560, 240, 300, wx, 166, wy, { cast: true });
+      for (let i = 0; i < 8; i += 1) {
+        const px = wx - 350 + i * 100;
+        cyl(root, goldMat, 14, 16, 220, px, 148, wy + 168, { cast: true });
+        cyl(root, goldLite, 20, 22, 12, px, 262, wy + 168, {});
+        sph(root, neon, 8, px, 274, wy + 168, 1, 1.1, 1);
+      }
+      sph(root, goldMat, 150, wx, 300, wy, 1, 0.82, 1);
+      torus(root, goldLite, 156, 8, wx, 286, wy, { rx: Math.PI / 2, radial: 10, tubular: 40 });
+      // 크리스털 첨탑 5개
+      [[-230, 420, 110], [-110, 480, 130], [0, 560, 170], [110, 480, 130], [230, 420, 110]].forEach(([dx, sy, sh], i) => {
+        cyl(root, goldMat, 14, 20, sy - 300, wx + dx, 300 + (sy - 300) / 2, wy, { cast: true });
+        octa(root, i % 2 ? crystalMat : pinkCrystal, 20, wx + dx, sy + 20, wy).scale.set(0.75, sh / 22, 0.75);
+        stats.crystalSpires += 1;
+      });
+      // 궁전 입구 + 안내
+      const gate = box(root, darkMarble, 130, 170, 16, wx, 112, wy + 156, { cast: true });
+      const gateTrim = torus(root, neon, 72, 5, wx, 120, wy + 166, { radial: 8, tubular: 32 });
+      addInteract(null, gateTrim, { type: 'info', label: '황금 궁전 안내', x: wx, y: wy + 200, marker: false });
+      // 금빛 깃발 + 궁전 앞 광장 분수
+      for (const side of [-1, 1]) {
+        cyl(root, goldLite, 5, 5, 140, wx + side * 330, 70, wy + 190, { cast: true });
+        box(root, neon, 60, 34, 3, wx + side * 356, 128, wy + 190, {});
+        stats.neonStrips += 1;
+      }
+      cyl(root, goldLite, 70, 80, 16, wx, 18, wy + 250, { cast: true });
+      cyl(root, M.water, 58, 58, 4, wx, 28, wy + 250, {});
+      sph(root, crystalMat, 16, wx, 58, wy + 250, 1, 1.6, 1);
+      addBench('palace-bench-0', wx - 150, wy + 280, Math.PI);
+      addBench('palace-bench-1', wx + 150, wy + 280, Math.PI);
+      addAirSign('sign-palace', '황금 궁전', wx, wy - 20, 670, { scaleH: 78, baseY: 590, blockId: 'palace' });
+      // 궁전 위 크리스털 빛기둥
+      box(root, neon, 12, 360, 12, wx - 260, 500, wy - 130, {});
+      box(root, neon, 12, 360, 12, wx + 260, 500, wy - 130, {});
+      stats.towers += 1;
+      stats.buildings += 1;
+      stats.skyBlocks += 1;
+    }
+
+    // 6-7) 크리스탈 정원 — 거대 크리스털 군락과 하늘빛 연못
+    {
+      const b = BLOCKS.find((x) => x.kind === 'crystal');
+      const { wx, wy } = b;
+      cyl(root, M.water, 190, 190, 2.6, wx - 260, 1.5, wy - 40, {});
+      torus(root, goldMat, 196, 7, wx - 260, 2.4, wy - 40, { rx: Math.PI / 2, radial: 8, tubular: 36 });
+      sph(root, pinkCrystal, 30, wx - 260, 34, wy - 40, 1, 1.8, 1);
+      // 크리스털 군락
+      const clusters = [[-60, 40], [40, -80], [150, 60], [240, -30], [-60, 180], [330, 150]];
+      clusters.forEach(([dx, dy], i) => {
+        for (let k = 0; k < 4; k += 1) {
+          const cm = (i + k) % 2 ? crystalMat : pinkCrystal;
+          const h = 90 + ((i * 37 + k * 29) % 110);
+          const mesh = octa(root, cm, 18 + k * 4, wx + dx + (k - 1.5) * 24, 36 + h / 2, wy + dy + (k % 2) * 18);
+          mesh.scale.set(0.62, h / 34, 0.62);
+          mesh.rotation.z = (k - 1.5) * 0.14;
+          stats.crystalSpires += 1;
+        }
+      });
+      cyl(root, marbleW, 60, 70, 18, wx, 9, wy + 40, { cast: true });
+      sph(root, neon, 22, wx, 70, wy + 40, 1, 1.7, 1);
+      torus(root, goldMat, 80, 4, wx, 66, wy + 40, { rx: Math.PI / 2, radial: 8, tubular: 32 });
+      [[-330, 180, 0.4], [120, 210, Math.PI], [380, -10, -0.6], [-40, -190, 0]].forEach(([dx, dy, yaw], i) => addBench(`crystal-bench-${i}`, wx + dx, wy + dy, yaw));
+      for (const [lx, ly] of [[wx - 480, wy - 250], [wx + 480, wy - 250], [wx - 480, wy + 250], [wx + 480, wy + 250]]) addLamp(lx, ly);
+      addCrystalSpire(wx + 470, wy + 290, 120, pinkCrystal);
+      addCrystalSpire(wx - 470, wy + 290, 100, crystalMat);
+      addAirSign('sign-crystal', '크리스탈 정원', wx, wy + 40, 300, { scaleH: 70, baseY: 0, blockId: 'crystal' });
+      stats.skyBlocks += 1;
+    }
+  }
+
   // ---- what the world needs ------------------------------------------------------
   batch.build(root, { castShadow: true });
 
   function floorAt(wx, wy) {
-    for (const b of CITY_BLOCKS) {
+    for (const b of BLOCKS) {
       if (!b.h) continue;
       if (Math.abs(wx - b.wx) <= b.w / 2 - 10 && Math.abs(wy - b.wy) <= b.d / 2 - 10) return FLOOR_Y;
     }
@@ -1333,5 +1652,166 @@ export function buildFloorCity(floor = 1) {
     group: root, pickables, seats, interactives, labels, floorAt, tick, stats, spots: CITY_SPOTS, palette: P,
     setRoulette(angle) { if (animated.roulette) animated.roulette.angle = Number(angle) || 0; },
     getRouletteAngle() { return animated.roulette ? animated.roulette.angle : 0; }
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// v4.4.0 · 집(하우스) 프라이빗 실내 인스턴스 — 주인과 초대받은 사람만 들어오는 나만의 방
+//   실내 좌표는 월드 좌표계 중앙(3000,1900)의 1120×760 방을 그대로 사용합니다 (server.js CLOUD_HOUSE.room).
+// ---------------------------------------------------------------------------
+export const HOUSE_ROOM = { minX: 2440, maxX: 3560, minY: 1520, maxY: 2280, center: { x: 3000, y: 1900 } };
+
+export function buildHouseInterior(homeId = 'studio', opts = {}) {
+  const f = ['sky_penthouse', 'royal_palace', 'golden_palace'].includes(homeId) ? 6 : 1;
+  const P = FLOOR_PALETTES[f];
+  const luxury = f === 6;
+  const root = new THREE.Group();
+  root.name = `cloud-house-${homeId}`;
+  const pickables = [];
+  const seats = [];
+  const interactives = [];
+  const animated = { sparkles: [], fire: null, water: null };
+
+  const M = {
+    floor: mat(luxury ? '#f0dfb4' : '#d9b98c', { roughness: 0.62, metalness: luxury ? 0.2 : 0 }),
+    wall: mat(luxury ? '#fff6dc' : '#f4ece0', { roughness: 0.85 }),
+    wall2: mat(luxury ? '#ffe7a8' : '#e6d2bc', { roughness: 0.85 }),
+    trim: mat(luxury ? '#ffd24d' : '#c99b6e', { roughness: 0.5, metalness: luxury ? 0.35 : 0.05, emissive: luxury ? '#ffd24d' : '#000000', emissiveDay: luxury ? 0.15 : 0, emissiveNight: luxury ? 0.7 : 0 }),
+    wood: mat('#b8865a', { roughness: 0.85 }),
+    cloth: mat(luxury ? '#6a3ea8' : '#7c9bff', { roughness: 0.85 }),
+    cloth2: mat(luxury ? '#ffe9a8' : '#ffd7c2', { roughness: 0.85 }),
+    white: mat('#ffffff', { roughness: 0.7 }),
+    dark: mat('#3a4066', { roughness: 0.6 }),
+    glass: mat(luxury ? '#ffe9a8' : '#bfe4ff', { roughness: 0.15, metalness: 0.1, opacity: 0.4, transparent: true }),
+    glow: mat('#fff3b0', { roughness: 0.3, emissive: '#ffe066', emissiveDay: 0.6, emissiveNight: 2.4 }),
+    red: mat('#ff8a7a', { roughness: 0.6, emissive: '#ff8a7a', emissiveDay: 0.1, emissiveNight: 0.5 }),
+    crystal: mat('#9fe8ff', { roughness: 0.08, metalness: 0.4, opacity: 0.78, transparent: true, emissive: '#8fe0ff', emissiveDay: 0.45, emissiveNight: 1.8 })
+  };
+
+  function addSeat(id, wx, wy, yaw, opts2 = {}) {
+    const top = opts2.top == null ? 18 : opts2.top;
+    box(root, opts2.cushion || M.cloth, 34, 7, 30, wx, top - 3.5, wy, { ry: yaw });
+    const bx = wx - Math.sin(yaw) * 15;
+    const bz = wy - Math.cos(yaw) * 15;
+    box(root, opts2.back || M.wood, 34, 34, 6, bx, top + 14, bz, { ry: yaw });
+    box(root, M.dark, 4, top - 6, 4, wx, (top - 6) / 2, wy, {});
+    const seat = { id, type: 'seat', x: wx, y: top, z: wy, yaw, kind: opts2.kind || 'chair', floor: f, pickRadius: 40 };
+    seats.push(seat);
+    return seat;
+  }
+
+  function addFurnitureBox(w, h, d, x, y, z, m, o = {}) { return box(root, m, w, h, d, x, y, z, o); }
+
+  // ---- 바닥 · 벽 · 천장 들보 (남쪽 앞면은 컷어웨이로 열어 Orbit 시점에서 잘 보이게) ----
+  const floorSlab = box(root, M.floor, 1120, 4, 760, 3000, -2, 1900, { receive: true });
+  pickables.push(floorSlab);
+  box(root, mat(luxury ? '#7a4da8' : '#ffd7c2', { roughness: 0.92 }), 620, 1.2, 430, 3000, 0.8, 1950, { receive: true }); // rug
+  // 벽
+  box(root, M.wall, 1120, 176, 14, 3000, 88, 1527, { cast: true });
+  box(root, M.wall2, 14, 176, 760, 2447, 88, 1900, { cast: true });
+  box(root, M.wall2, 14, 176, 760, 3553, 88, 1900, { cast: true });
+  box(root, M.wall2, 1120, 34, 14, 3000, 17, 2273, {});
+  // 기둥 · 들보 · 샹들리에
+  for (const [cx, cz] of [[2466, 1548], [3534, 1548], [2466, 2252], [3534, 2252]]) cyl(root, M.trim, 9, 10, 176, cx, 88, cz, { cast: true });
+  box(root, M.trim, 1120, 12, 14, 3000, 182, 1534, {});
+  box(root, M.trim, 14, 12, 760, 2460, 182, 1900, {});
+  box(root, M.trim, 14, 12, 760, 3540, 182, 1900, {});
+  cyl(root, M.dark, 2, 2, 46, 3000, 158, 1900, {});
+  torus(root, M.trim, 42, 3, 3000, 132, 1900, { rx: Math.PI / 2, radial: 8, tubular: 30 });
+  for (let k = 0; k < 5; k += 1) octa(root, luxury ? (k % 2 ? M.crystal : M.trim) : M.glow, 7, 3000 + Math.cos(k * 1.257) * 33, 122, 1900 + Math.sin(k * 1.257) * 33);
+  // 북쪽 창문 (구름 하늘)
+  box(root, M.glass, 360, 110, 4, 3000, 100, 1536, {});
+  box(root, M.trim, 380, 8, 8, 3000, 158, 1536, {});
+  box(root, M.trim, 380, 8, 8, 3000, 42, 1536, {});
+  box(root, M.trim, 8, 124, 8, 2810, 100, 1536, {});
+  box(root, M.trim, 8, 124, 8, 3190, 100, 1536, {});
+  box(root, M.trim, 6, 124, 6, 3000, 100, 1536, {});
+
+  // ---- 침실 구역 (서쪽) : 침대 + 베개 + 이불 ----
+  box(root, M.wood, 150, 26, 230, 2620, 13, 1710, { cast: true });
+  box(root, M.white, 140, 16, 218, 2620, 34, 1712, { cast: true });
+  box(root, M.cloth2, 140, 9, 130, 2620, 46, 1752, {});
+  box(root, M.white, 62, 12, 40, 2590, 48, 1622, {});
+  box(root, M.white, 62, 12, 40, 2650, 48, 1622, {});
+  box(root, M.wood, 160, 90, 14, 2620, 60, 1588, { cast: true });
+  if (luxury) { box(root, M.trim, 170, 8, 20, 2620, 108, 1588, {}); sph(root, M.crystal, 12, 2620, 124, 1588, 1, 1.4, 1); }
+
+  // ---- 거실 : 소파 3석 + 테이블 + 의자 2개 ----
+  addSeat('house-sofa-0', 3230, 1800, Math.PI, { top: 19, kind: 'sofa', cushion: M.cloth, back: M.cloth });
+  addSeat('house-sofa-1', 3280, 1800, Math.PI, { top: 19, kind: 'sofa', cushion: M.cloth, back: M.cloth });
+  addSeat('house-sofa-2', 3330, 1800, Math.PI, { top: 19, kind: 'sofa', cushion: M.cloth, back: M.cloth });
+  box(root, M.wood, 150, 6, 90, 3280, 34, 1950, { cast: true });
+  cyl(root, M.wood, 8, 8, 30, 3280, 17, 1950, {});
+  addSeat('house-chair-0', 3200, 1990, 0.3, { top: 18 });
+  addSeat('house-chair-1', 3360, 1990, -0.3, { top: 18 });
+
+  // ---- 책장 · 벽난로 · 화분 · 그림 ----
+  box(root, M.wood, 170, 130, 34, 3340, 65, 1560, { cast: true });
+  for (let k = 0; k < 4; k += 1) box(root, mat(['#ff8fa3', '#8fd3ff', '#ffd76a', '#9fe0b2'][k % 4], { roughness: 0.6 }), 150, 18, 26, 3340, 18 + k * 28, 1578, {});
+  box(root, M.wall2, 180, 150, 26, 2540, 75, 1990, { cast: true }); // 벽난로 굴뚝 벽 (서쪽)
+  box(root, M.dark, 110, 70, 10, 2470, 36, 1990, { rx: 0 }); // (장식)
+  const fire = sph(root, M.red, 16, 2500, 30, 2070, 1, 1.2, 1);
+  animated.fire = fire;
+  for (const [px, py] of [[3480, 1620], [2500, 2180]]) { cyl(root, M.wood, 16, 13, 26, px, 13, py, {}); sph(root, M.cloth, 24, px, 44, py, 1, 0.9, 1); }
+  // 벽 그림 (황금 프레임)
+  box(root, M.trim, 120, 80, 4, 3000, 108, 1536, {});
+  box(root, mat(luxury ? '#8f6bff' : '#9fd9ff', { roughness: 0.5, emissive: luxury ? '#8f6bff' : '#9fd9ff', emissiveDay: 0.1, emissiveNight: 0.5 }), 104, 64, 3, 3000, 108, 1540, {});
+  box(root, M.trim, 120, 80, 4, 2740, 108, 1536, {});
+  box(root, mat('#ffd7a8', { roughness: 0.6 }), 104, 64, 3, 2740, 108, 1540, {});
+
+  // 6층 초호화 저택 추가 장식 (황금 기둥·크리스털·금빛 트로피)
+  if (luxury) {
+    for (const [cx, cz] of [[2700, 1870], [3300, 1870]]) cyl(root, M.trim, 10, 11, 150, cx, 75, cz, { cast: true });
+    for (let k = 0; k < 6; k += 1) {
+      const st = octa(root, k % 2 ? M.crystal : M.trim, 4.4, 0, 0, 0);
+      animated.sparkles.push({ mesh: st, cx: 3000 + Math.cos(k) * 300, cz: 1900 + Math.sin(k * 1.7) * 200, baseY: 80 + k * 10, phase: k * 0.9 });
+    }
+    sph(root, M.trim, 16, 3000, 36, 2080, 1, 1.3, 1); // 중앙 금빛 조각
+    cyl(root, M.trim, 26, 30, 20, 3000, 10, 2080, {});
+  }
+
+  // ---- 현관 매트 & 나가기 상호작용 (남쪽 입구) ----
+  box(root, mat(luxury ? '#ffd24d' : '#7c9bff', { roughness: 0.5, emissive: luxury ? '#ffd24d' : '#7c9bff', emissiveDay: 0.2, emissiveNight: 0.8 }), 170, 2, 46, 3000, 1.0, 2206, {});
+  const exitMat = box(root, mat(luxury ? '#ffd24d' : '#7c9bff', { roughness: 0.5 }), 170, 3, 46, 3000, 1.4, 2206, {});
+  const exitRec = { type: 'house-exit', kind: 'house-exit', label: '집 밖으로 나가기', x: 3000, y: 2200, floor: f, marker: false };
+  exitMat.userData.interact = exitRec;
+  pickables.push(exitMat);
+  interactives.push(exitRec);
+
+  // 이름 표지판 (집 주인 · 집 이름)
+  const owner = String(opts.ownerNickname || '주인').slice(0, 20);
+  const homeName = String(opts.homeName || '내 집').slice(0, 30);
+  const sign = makeLabelSprite(`${owner}님의 집 · ${homeName}`, {
+    scaleH: 30, w: 460, h: 82,
+    bg: luxury ? 'rgba(255,251,236,0.97)' : 'rgba(255,255,255,0.96)',
+    fg: luxury ? '#5a3d00' : '#17224d',
+    border: luxury ? '#ffd24d' : P.accent, fontPx: 34
+  });
+  sign.position.set(3000, 150, 1620);
+  root.add(sign);
+  const privateSign = makeLabelSprite('주인과 초대받은 사람만 입장 가능', {
+    scaleH: 16, w: 320, h: 46,
+    bg: 'rgba(244,246,252,0.95)', fg: '#4a5478', border: luxury ? '#ffd24d' : P.accent
+  });
+  privateSign.position.set(3000, 120, 1640);
+  root.add(privateSign);
+
+  function tick(dt, tMs) {
+    const t = (tMs || 0) / 1000;
+    if (animated.fire) animated.fire.scale.setScalar(1 + Math.sin(t * 7.5) * 0.12);
+    for (const sObj of animated.sparkles) {
+      const m = sObj.mesh;
+      m.position.set(sObj.cx + Math.cos(t * 0.7 + sObj.phase) * 16, sObj.baseY + Math.sin(t * 1.9 + sObj.phase) * 8, sObj.cz + Math.sin(t * 0.7 + sObj.phase) * 16);
+      m.rotation.y = t * 1.4 + sObj.phase;
+    }
+  }
+
+  return {
+    group: root, pickables, seats, interactives, labels: [], tick,
+    floorAt: () => 0,
+    stats: { floor: f, house: homeId, luxury, seats: seats.length, interactives: interactives.length, pickables: pickables.length, rooms: 1 },
+    palette: P, spots: {},
+    setRoulette() {}, getRouletteAngle() { return 0; }
   };
 }

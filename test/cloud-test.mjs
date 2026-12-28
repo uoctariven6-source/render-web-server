@@ -144,7 +144,7 @@ try {
   srv = await startServer('cloud-1');
 
   const health = await waitForServer();
-  check('GET /api/health -> version 4.4.1, storage postgres', health.version === '4.4.1' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
+  check('GET /api/health -> version 5.0.0, storage postgres', health.version === '5.0.0' && health.storage === 'postgres' && health.db.connected === true, JSON.stringify(health));
 
   // --- register two accounts
   const regA = await call('POST', '/api/auth/register', { body: { username: TEST_USER, password: TEST_PW, nickname: '구름계정' } });
@@ -158,7 +158,7 @@ try {
   check('guest GET /api/friends -> 401 login_required', guestFriends.status === 401 && guestFriends.json.code === 'login_required');
   const guestInfo = await call('GET', '/api/cloud/avatar');
   check('GET /api/cloud/avatar tells a guest there is no saved avatar', guestInfo.status === 200 && guestInfo.json.guest === true && guestInfo.json.cloudAvatar === null);
-  check('/api/cloud/info exposes the 6000×3800 city world + hearing radius 780 + 6 floors', (await call('GET', '/api/cloud/info')).json.world.width === 6000 && (await call('GET', '/api/cloud/info')).json.world.height === 3800 && (await call('GET', '/api/cloud/info')).json.hearingRadius === 780 && (await call('GET', '/api/cloud/info')).json.maxFloor === 6);
+  check('v5.0.0 /api/cloud/info exposes the 6000×3800 city world + hearing radius 780 + 8 floors', (await call('GET', '/api/cloud/info')).json.world.width === 6000 && (await call('GET', '/api/cloud/info')).json.world.height === 3800 && (await call('GET', '/api/cloud/info')).json.hearingRadius === 780 && (await call('GET', '/api/cloud/info')).json.maxFloor === 8);
 
   // --- account saves a cloud avatar via HTTP PUT
   const putAvatar = await call('PUT', '/api/cloud/avatar', { body: { cloudAvatar: AVATAR_A }, cookie: regA.cookie });
@@ -267,7 +267,7 @@ try {
   await stopServer(srv);
   srv = await startServer('cloud-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.4.1, db connected', health2.version === '4.4.1' && health2.db.connected === true);
+  check('restart: /api/health version 5.0.0, db connected', health2.version === '5.0.0' && health2.db.connected === true);
   const me2 = await call('GET', '/api/auth/me', { cookie: regA.cookie });
   check('restart: session cookie still valid for zz_cloud_user', me2.status === 200 && me2.json.account && me2.json.account.username === TEST_USER);
   const avatarAfter = await call('GET', '/api/cloud/avatar', { cookie: regA.cookie });

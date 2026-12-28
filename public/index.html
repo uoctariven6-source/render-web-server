@@ -27,6 +27,8 @@
   <link rel="modulepreload" href="/cloud-avatar.js" />
   <link rel="modulepreload" href="/cloud-city.js" />
   <link rel="modulepreload" href="/cloud-3d.js" />
+  <link rel="modulepreload" href="/cloud-royale.js" />
+  <link rel="modulepreload" href="/cloud-ground.js" />
 </head>
 <body>
   <!-- ============================== 앱 셸: 레일 + 목록 + 채팅 ============================== -->
@@ -422,6 +424,16 @@
           <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-recenter-btn" title="내 위치로 시점 되돌리기">
             <span class="ico-slot" data-icon="target" data-size="14" aria-hidden="true"></span><span class="cloud-tool-label">내 위치</span>
           </button>
+          <!-- v5.0.0: 지상(사막 서바이벌) 낙하 · 게임 화면 전체화면 토글 · 1인칭(FPS) 토글 -->
+          <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-ground-btn" title="지상 버튼 — 구름 아래 사막으로 낙하">
+            <span class="cloud-tool-label">지상</span>
+          </button>
+          <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-fullscreen-btn" aria-pressed="false" title="게임 화면 전체화면 (3D 뷰 꽉 차게 보기 / 나가기)">
+            <span class="cloud-tool-label" id="cloud-fullscreen-label">전체화면</span>
+          </button>
+          <button type="button" class="btn secondary small cloud-tool-btn" id="cloud-fps-toggle" aria-pressed="false" title="1인칭/3인칭 시점 전환 (총 들면 기본 1인칭)" hidden>
+            <span class="cloud-tool-label" id="cloud-fps-toggle-label">1인칭</span>
+          </button>
           <button type="button" class="btn primary small" id="cloud-avatar-btn" title="내 구름 아바타 꾸미기">
             <span class="ico-slot" data-icon="palette" data-size="14" aria-hidden="true"></span><span class="cloud-avatar-btn-label">내 아바타 꾸미기</span>
           </button>
@@ -544,6 +556,71 @@
         </button>
         <div id="cloud-hotbar" class="cloud-hotbar" role="toolbar" aria-label="하단 인벤토리 · 퀵슬롯" hidden></div>
         <div id="cloud-ko-banner" class="cloud-ko-banner" hidden role="status" aria-live="polite"></div>
+        <!-- v5.0.0: 1인칭(FPS) 크로스헤어 · 조준선 · 탈것 내구도 HUD · 8층 닥터 둠 HUD -->
+        <div id="cloud-crosshair" class="cloud-crosshair" hidden aria-hidden="true"><i></i><i></i><b></b></div>
+        <div id="cloud-vehicle-hud" class="cloud-vehicle-hud" hidden aria-label="탈것 내구도">
+          <span class="cloud-vehicle-name" id="cloud-vehicle-name">탈것</span>
+          <span class="cloud-vehicle-bar"><i id="cloud-vehicle-fill"></i></span>
+          <strong id="cloud-vehicle-hp">0/0</strong>
+          <button type="button" class="btn secondary small" id="cloud-vehicle-repair-btn" hidden>수리</button>
+          <button type="button" class="btn primary small" id="cloud-vehicle-summon-btn" hidden>재소환</button>
+        </div>
+        <div id="cloud-doom-hud" class="cloud-doom-hud" hidden aria-label="8층 닥터 둠">
+          <strong>닥터 둠</strong><span class="cloud-doom-badge">무적 · INVINCIBLE</span>
+          <span id="cloud-doom-hint">공격해도 피해 0 · 쓰러지면 잃는 것 없이 1층 귀환</span>
+        </div>
+        <!-- v5.0.0: 6층 천상 뽑기 연출 (빛기둥 · 폭죽 · 등급별 카드 공개) -->
+        <div id="cloud-gacha-overlay" class="cloud-gacha-overlay" hidden role="dialog" aria-label="천상 뽑기 결과">
+          <div class="cloud-gacha-lightpillars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div id="cloud-gacha-fireworks" class="cloud-gacha-fireworks" aria-hidden="true"></div>
+          <div class="cloud-gacha-stage">
+            <p class="cloud-gacha-kicker">천상 뽑기 성</p>
+            <div id="cloud-gacha-cards" class="cloud-gacha-cards"></div>
+            <button type="button" class="btn primary cloud-gacha-close" id="cloud-gacha-close">확인</button>
+          </div>
+        </div>
+        <!-- v5.0.0: 7층 클래시 로얄 미니게임 -->
+        <div id="cloud-royale-overlay" class="cloud-royale-overlay" hidden role="dialog" aria-label="클래시 로얄">
+          <div class="cloud-royale-head">
+            <strong>클래시 로얄 · 7층 클래시 아레나</strong>
+            <span id="cloud-royale-status">상대를 기다리는 중…</span>
+            <button type="button" class="btn secondary small" id="cloud-royale-ai-btn">AI와 대전</button>
+            <button type="button" class="icon-btn small" id="cloud-royale-close" aria-label="클래시 로얄 닫기">
+              <span class="ico-slot" data-icon="close" data-size="13" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="cloud-royale-body">
+            <canvas id="cloud-royale-canvas" class="cloud-royale-canvas" width="480" height="760"></canvas>
+            <div class="cloud-royale-side">
+              <div class="cloud-royale-elixir"><span>엘릭서</span><span class="cloud-royale-elixir-bar"><i id="cloud-royale-elixir-fill"></i></span><strong id="cloud-royale-elixir-text">0/10</strong></div>
+              <div id="cloud-royale-cards" class="cloud-royale-cards"></div>
+              <div class="cloud-royale-towers" id="cloud-royale-towers"></div>
+              <div id="cloud-royale-log" class="cloud-royale-log"></div>
+            </div>
+          </div>
+        </div>
+        <!-- v5.0.0: 지상(사막 서바이벌) · 천국(힐링 공간) -->
+        <div id="cloud-ground-overlay" class="cloud-ground-overlay" hidden role="dialog" aria-label="지상 사막 서바이벌 · 천국">
+          <div id="cloud-ground-canvas-host" class="cloud-ground-canvas-host"></div>
+          <div class="cloud-ground-hud">
+            <div class="cloud-ground-stats">
+              <strong id="cloud-ground-title">지상 · 사막 서바이벌</strong>
+              <span class="cloud-chip" id="cloud-ground-credits">지상 크레딧 0</span>
+              <span class="cloud-chip" id="cloud-ground-gun">기본 총 Lv.1 · 공격력 5</span>
+              <span class="cloud-chip" id="cloud-ground-kills">처치 0/10</span>
+            </div>
+            <div class="cloud-ground-actions">
+              <button type="button" class="btn primary small" id="cloud-ground-upgrade-btn">지상 총 강화 (500 크레딧)</button>
+              <button type="button" class="btn secondary small" id="cloud-heaven-btn">천국 입장 (10킬 필요)</button>
+              <button type="button" class="btn ghost small" id="cloud-ground-leave-btn">구름 도시로 복귀</button>
+            </div>
+            <p class="cloud-ground-hint" id="cloud-ground-hint">터치/클릭으로 기본 총을 쏴 자동으로 배회하는 거미 NPC를 처치하고 지상 크레딧을 모으세요. 사람을 10명 쓰러뜨리면 천국이 열려요. 기존 보유 자본·아이템은 지상에서 쓸 수 없어요.</p>
+          </div>
+        </div>
+        <div id="cloud-fall-overlay" class="cloud-fall-overlay" hidden aria-hidden="true">
+          <div class="cloud-fall-streaks"></div>
+          <p id="cloud-fall-text">구름 아래로 낙하 중…</p>
+        </div>
       </div>
 
       <div class="cloud-composer">
@@ -972,5 +1049,7 @@
   <script src="/icons.js"></script>
   <script src="/app.js"></script>
   <script type="module" src="/cloud-3d.js"></script>
+  <script type="module" src="/cloud-royale.js"></script>
+  <script type="module" src="/cloud-ground.js"></script>
 </body>
 </html>

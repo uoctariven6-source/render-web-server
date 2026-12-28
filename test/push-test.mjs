@@ -1,4 +1,4 @@
-// End-to-end PWA Web Push test for 수다방 v4.4.1 (Neon Postgres, isolated schema).
+// End-to-end PWA Web Push test for 수다방 v5.0.0 (Neon Postgres, isolated schema).
 //
 // Verifies:
 //   1) push_subscriptions 스키마 (endpoint PK, p256dh, auth, account_id, guest_id, rooms_json, muted, updated_at)
@@ -264,8 +264,8 @@ try {
   check('rooms_json 은 jsonb', roomsType && roomsType.data_type === 'jsonb', JSON.stringify(roomsType));
 
   const health = await (await fetch(`${BASE}/api/health`)).json();
-  check('GET /api/health -> version 4.4.1, push.enabled true',
-    health.version === '4.4.1' && health.push && health.push.enabled === true, JSON.stringify(health));
+  check('GET /api/health -> version 5.0.0, push.enabled true',
+    health.version === '5.0.0' && health.push && health.push.enabled === true, JSON.stringify(health));
   const vapid = await call(BASE, 'GET', '/api/push/vapid-public-key');
   check('GET /api/push/vapid-public-key -> enabled true + 공개키 반환 (개인키 미노출)',
     vapid.status === 200 && vapid.json.ok === true && vapid.json.enabled === true && vapid.json.publicKey === VAPID.publicKey &&

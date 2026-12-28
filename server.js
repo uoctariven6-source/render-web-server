@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.4.1';
+const APP_VERSION = '5.0.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -42,11 +42,23 @@ const MAX_MESSAGE_LENGTH = 500;
 // sender's floor so hundreds of citizens never clutter each other's view.
 const CLOUD_WORLD = { width: 6000, height: 3800 };
 const CLOUD_CITY_CENTER = { x: 3000, y: 1900 };
-// v4.4.0: 6층 신설 — 계급(tier)은 1~5 그대로이고, 층은 1~6층(6층은 2층 이상이면 누구나 입장).
-const CLOUD_CITY_FLOORS = 6;
+// v5.0.0: 7층(클래시 로얄) · 8층(닥터 둠) 신설 — 계급(tier)은 1~5 그대로이고, 층은 1~8층.
+//   6층·7층은 2층 이상(tier>=2), 8층은 3층 이상(tier>=3) 입장 가능.
+const CLOUD_CITY_FLOORS = 8;
 const CLOUD_MAX_TIER = 5;
 const CLOUD_FLOOR6 = 6;
 const CLOUD_FLOOR6_MIN_TIER = 2; // 1층 새내기(tier 1)는 6층 진입 불가 (403 floor_restricted)
+const CLOUD_FLOOR7 = 7;
+const CLOUD_FLOOR7_MIN_TIER = 2;
+const CLOUD_FLOOR8 = 8;
+const CLOUD_FLOOR8_MIN_TIER = 3;
+function cloudFloorMinTier(floor) {
+  const f = Math.floor(Number(floor) || 1);
+  if (f === CLOUD_FLOOR6) return CLOUD_FLOOR6_MIN_TIER;
+  if (f === CLOUD_FLOOR7) return CLOUD_FLOOR7_MIN_TIER;
+  if (f === CLOUD_FLOOR8) return CLOUD_FLOOR8_MIN_TIER;
+  return 1;
+}
 const CLOUD_SPAWN_MARGIN = { x: 120, y: 120 };
 // Central plaza ring (fountain ring) on every floor — where citizens arrive.
 const CLOUD_SPAWN_RING = { minR: 150, maxR: 380 };
@@ -59,7 +71,8 @@ const CLOUD_ENERGY_MAX = 100;
 const CLOUD_REST_COOLDOWN_MS = 30000;
 // v4.3.0: 한국 돈(원) · 시간 기준 — 실제 10초 = 게임 1시간, 1층 일터 게임 1시간당 10,000원 · 현실 한국 물가
 const CLOUD_GAME_HOUR_MS = 10000;
-const CLOUD_WORK_HOUR_OPTIONS = [1, 2, 3]; // 1시간(10초) / 2시간(20초) / 3시간(30초)
+// v5.0.0: 일터 근무 시간을 최대 12시간(게임 1시간 = 10초 → 최대 120초)까지 선택 가능
+const CLOUD_WORK_HOUR_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const CLOUD_WORK_CLAIM_GRACE_MS = 5 * 60 * 1000; // 근무 종료 후 급여를 받을 수 있는 시간
 const CLOUD_WORK_SEAT_PATTERN = /^work(\d)-chair-(\d)(\d)$/;
 // v4.3.0: 천천히 자연 기운 회복 — 근무 중이 아닐 때 5초마다 +1 (최대 100)
@@ -98,15 +111,32 @@ const CLOUD_FLOORS = [
   { floor: 5, name: '5층 · 별빛 스카이', theme: 'starlight', payMult: 4.2 },
   // v4.4.0: 6층 천상 궁전 — 하늘/황금 대리석·네온/크리스탈 랜드마크의 초고가 특별 층.
   // tier 2~4 는 강도, tier 5 는 귀족(금고 주인) 역할.
-  { floor: 6, name: '6층 · 천상 궁전', theme: 'celestial', payMult: 6.0, minTier: 2, special: true }
+  { floor: 6, name: '6층 · 천상 궁전', theme: 'celestial', payMult: 6.0, minTier: 2, special: true },
+  // v5.0.0: 7층 클래시 로얄 아레나 · 8층 닥터 둠의 성
+  { floor: 7, name: '7층 · 클래시 아레나', theme: 'royale', payMult: 6.0, minTier: 2, special: true, kind: 'royale' },
+  { floor: 8, name: '8층 · 닥터 둠의 성', theme: 'doom', payMult: 6.0, minTier: 3, special: true, kind: 'doom' }
 ];
 // v4.4.0: 6층 진입 규칙 — 2층 이상(tier>=2)이면 6층 입장 가능. tier 1 은 예외적으로 불가.
 function cloudCanEnterFloor(tier, floor) {
   const t = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(tier) || 1)));
   const f = Math.floor(Number(floor) || 1);
   if (f < 1 || f > CLOUD_CITY_FLOORS) return false;
-  if (f === CLOUD_FLOOR6) return t >= CLOUD_FLOOR6_MIN_TIER;
+  const minTier = cloudFloorMinTier(f);
+  if (minTier > 1) return t >= minTier;
   return f <= t;
+}
+// v5.0.0: 층 입장 거절 사유 — 특별 층(6/7/8)은 floor_restricted, 그 외는 floor_locked
+function cloudFloorDeny(tier, floor) {
+  const t = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(tier) || 1)));
+  const f = Math.floor(Number(floor) || 1);
+  if (f < 1 || f > CLOUD_CITY_FLOORS) return { code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` };
+  if (cloudCanEnterFloor(t, f)) return null;
+  const minTier = cloudFloorMinTier(f);
+  if (minTier > 1) {
+    const label = f === CLOUD_FLOOR6 ? '6층 천상 궁전' : f === CLOUD_FLOOR7 ? '7층 클래시 아레나' : '8층 닥터 둠의 성';
+    return { code: 'floor_restricted', message: `${label}은(는) ${minTier}층 이상부터 입장할 수 있어요.`, requiredTier: minTier };
+  }
+  return { code: 'floor_locked', message: `${f}층은 아직 잠겨 있어요. (내 계급: ${t}층)`, requiredTier: f };
 }
 // v4.4.0: 6층에서의 역할 — tier 2~4 강도(robber), tier 5 귀족(금고 주인, noble)
 function cloudRoleFor(tier, floor) {
@@ -124,7 +154,9 @@ function cloudRoleLabel(role) {
 }
 function cloudMaxFloorForTier(tier) {
   const t = Math.max(1, Math.min(CLOUD_MAX_TIER, Math.floor(Number(tier) || 1)));
-  return t >= CLOUD_FLOOR6_MIN_TIER ? CLOUD_CITY_FLOORS : 1;
+  if (t >= CLOUD_FLOOR8_MIN_TIER) return CLOUD_FLOOR8;
+  if (t >= CLOUD_FLOOR6_MIN_TIER) return CLOUD_FLOOR7;
+  return 1;
 }
 const CLOUD_LUCK_TIERS = [
   { id: 'mishap', label: '아차, 실수!', max: 0.08, mult: 0.65, bonus: 0, message: '일이 살짝 꼬였어요. 그래도 내일은 잘될 거예요.' },
@@ -134,21 +166,42 @@ const CLOUD_LUCK_TIERS = [
   { id: 'jackpot', label: '잭팟!', max: 0.97, mult: 2.5, bonus: 1000, message: '잭팟! 뜻밖의 큰 보너스가 터졌어요!' },
   { id: 'fever', label: '피버 타임!!', max: 1.0, mult: 3.5, bonus: 2500, message: '피버 타임!! 오늘 운이 하늘을 뚫었어요!' }
 ];
-// Authoritative item catalog (v4.3.0 — 현실 한국 가격 · 시급 10,000원 기준). kind: food | cafe | mart | accessory | vehicle | home | weapon
+// Authoritative item catalog (v5.0.0 — 현실 한국 물가 · 무기 10종 · 음식 대폭 확장 · 6층 뽑기 수집품)
+// kind: food | cafe | mart | accessory | vehicle | home | weapon | skin | collectible
 const CLOUD_ITEMS = {
+  // ---- 식당 (현실 한국 물가) ----
   cloud_soup: { id: 'cloud_soup', name: '구름 수프', kind: 'food', shop: 'restaurant', price: 8000, energy: 25, workMult: 1.1, workUses: 2, desc: '기운 +25 · 다음 근무 1번 보상 1.1배' },
   cloud_burger: { id: 'cloud_burger', name: '구름 버거 세트', kind: 'food', shop: 'restaurant', price: 9500, energy: 35, workMult: 1.15, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.15배' },
   pasta: { id: 'pasta', name: '별빛 파스타', kind: 'food', shop: 'restaurant', price: 16000, energy: 45, workMult: 1.25, workUses: 3, desc: '기운 +45 · 다음 근무 1번 보상 1.25배' },
   steak: { id: 'steak', name: '별빛 스테이크', kind: 'food', shop: 'restaurant', price: 35000, energy: 70, workMult: 1.4, workUses: 3, desc: '기운 +70 · 다음 근무 1번 보상 1.4배' },
+  ramyeon_set: { id: 'ramyeon_set', name: '라면 정식', kind: 'food', shop: 'restaurant', price: 5500, energy: 22, workMult: 1.08, workUses: 1, desc: '기운 +22 · 다음 근무 1번 보상 1.08배' },
+  kimchi_fried_rice: { id: 'kimchi_fried_rice', name: '김치볶음밥', kind: 'food', shop: 'restaurant', price: 10000, energy: 32, workMult: 1.15, workUses: 2, desc: '기운 +32 · 다음 근무 1번 보상 1.15배' },
+  bibimbap: { id: 'bibimbap', name: '구름 비빔밥', kind: 'food', shop: 'restaurant', price: 11000, energy: 34, workMult: 1.15, workUses: 2, desc: '기운 +34 · 다음 근무 1번 보상 1.15배' },
+  chicken_hof: { id: 'chicken_hof', name: '후라이드 치킨 한 마리', kind: 'food', shop: 'restaurant', price: 24000, energy: 55, workMult: 1.3, workUses: 3, desc: '기운 +55 · 다음 근무 1번 보상 1.3배' },
+  sushi_platter: { id: 'sushi_platter', name: '모둠 초밥', kind: 'food', shop: 'restaurant', price: 32000, energy: 62, workMult: 1.35, workUses: 2, desc: '기운 +62 · 다음 근무 1번 보상 1.35배' },
+  galbi_set: { id: 'galbi_set', name: '한우 갈비 세트', kind: 'food', shop: 'restaurant', price: 68000, energy: 85, workMult: 1.55, workUses: 3, desc: '기운 +85 · 다음 근무 1번 보상 1.55배' },
+  // ---- 카페 ----
   americano: { id: 'americano', name: '구름 아메리카노', kind: 'cafe', shop: 'cafe', price: 4500, energy: 15, workMult: 1.1, workUses: 1, desc: '기운 +15 · 다음 근무 1번 보상 1.1배' },
   latte: { id: 'latte', name: '솜사탕 라떼', kind: 'cafe', shop: 'cafe', price: 5500, energy: 20, workMult: 1.15, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.15배' },
   cake: { id: 'cake', name: '무지개 케이크', kind: 'cafe', shop: 'cafe', price: 7000, energy: 20, workMult: 1.1, workUses: 2, desc: '기운 +20 · 다음 근무 1번 보상 1.1배' },
   dessert_set: { id: 'dessert_set', name: '디저트 세트', kind: 'cafe', shop: 'cafe', price: 14000, energy: 30, workMult: 1.3, workUses: 2, desc: '기운 +30 · 다음 근무 1번 보상 1.3배' },
+  cold_brew: { id: 'cold_brew', name: '콜드브루', kind: 'cafe', shop: 'cafe', price: 5500, energy: 20, workMult: 1.12, workUses: 1, desc: '기운 +20 · 다음 근무 1번 보상 1.12배' },
+  vanilla_latte: { id: 'vanilla_latte', name: '바닐라 라떼', kind: 'cafe', shop: 'cafe', price: 6000, energy: 22, workMult: 1.15, workUses: 2, desc: '기운 +22 · 다음 근무 1번 보상 1.15배' },
+  croissant: { id: 'croissant', name: '크루아상', kind: 'cafe', shop: 'cafe', price: 4800, energy: 16, workMult: 1.1, workUses: 1, desc: '기운 +16 · 다음 근무 1번 보상 1.1배' },
+  tiramisu: { id: 'tiramisu', name: '티라미수', kind: 'cafe', shop: 'cafe', price: 8500, energy: 24, workMult: 1.2, workUses: 2, desc: '기운 +24 · 다음 근무 1번 보상 1.2배' },
+  club_sandwich: { id: 'club_sandwich', name: '클럽 샌드위치', kind: 'cafe', shop: 'cafe', price: 11000, energy: 30, workMult: 1.2, workUses: 2, desc: '기운 +30 · 다음 근무 1번 보상 1.2배' },
+  // ---- 마트 ----
   energy_drink: { id: 'energy_drink', name: '번개 에너지 드링크', kind: 'mart', shop: 'mart', price: 3000, energy: 40, desc: '기운 +40' },
   snack_box: { id: 'snack_box', name: '간식 꾸러미', kind: 'mart', shop: 'mart', price: 2500, energy: 15, desc: '기운 +15' },
   picnic_set: { id: 'picnic_set', name: '구름 피크닉 세트', kind: 'mart', shop: 'mart', price: 15000, energy: 35, workMult: 1.2, workUses: 2, desc: '기운 +35 · 다음 근무 1번 보상 1.2배' },
   lucky_clover: { id: 'lucky_clover', name: '행운의 네잎클로버', kind: 'mart', shop: 'mart', price: 20000, charm: 0.3, charmUses: 4, desc: '다음 근무 4번 운 판정에 행운 보정 +0.3' },
   cloud_gift: { id: 'cloud_gift', name: '구름 선물 상자', kind: 'mart', shop: 'mart', price: 30000, charm: 0.2, charmUses: 2, energy: 10, desc: '소중한 선물 · 기운 +10 · 운 보정 +0.2 (2회)' },
+  triangle_kimbap: { id: 'triangle_kimbap', name: '삼각김밥', kind: 'mart', shop: 'mart', price: 2000, energy: 12, desc: '기운 +12 · 출출할 때 딱 좋아요' },
+  banana_milk: { id: 'banana_milk', name: '바나나 우유', kind: 'mart', shop: 'mart', price: 3200, energy: 15, desc: '기운 +15 · 달콤한 한 모금' },
+  cup_noodle: { id: 'cup_noodle', name: '컵라면', kind: 'mart', shop: 'mart', price: 1800, energy: 14, desc: '기운 +14 · 뜨끈한 야식' },
+  protein_shake: { id: 'protein_shake', name: '프로틴 쉐이크', kind: 'mart', shop: 'mart', price: 4500, energy: 38, desc: '기운 +38 · 운동 후 한 잔' },
+  lunch_box: { id: 'lunch_box', name: '도시락', kind: 'mart', shop: 'mart', price: 9800, energy: 48, workMult: 1.2, workUses: 2, desc: '기운 +48 · 다음 근무 1번 보상 1.2배' },
+  // ---- 악세서리 ----
   cap: { id: 'cap', name: '구름 야구 모자', kind: 'accessory', shop: 'accessory', price: 15000, slot: 'head', desc: '머리에 쓰는 캐주얼 모자' },
   beanie: { id: 'beanie', name: '포근 비니', kind: 'accessory', shop: 'accessory', price: 19000, slot: 'head', desc: '겨울에도 따뜻한 니트 비니' },
   sunglasses: { id: 'sunglasses', name: '별빛 선글라스', kind: 'accessory', shop: 'accessory', price: 35000, slot: 'face', desc: '눈을 가려 주는 멋쟁이 선글라스' },
@@ -158,42 +211,71 @@ const CLOUD_ITEMS = {
   crown: { id: 'crown', name: '황금 왕관', kind: 'accessory', shop: 'accessory', price: 150000, slot: 'head', desc: '당당한 황금 왕관' },
   halo: { id: 'halo', name: '빛나는 헤일로', kind: 'accessory', shop: 'accessory', price: 220000, slot: 'head', desc: '머리 위에 떠 있는 천사의 고리' },
   wings: { id: 'wings', name: '구름 날개', kind: 'accessory', shop: 'accessory', price: 350000, slot: 'back', desc: '등에 달린 폭신한 구름 날개' },
-  compact: { id: 'compact', name: '구름 소형차', kind: 'vehicle', shop: 'dealer', price: 300000, speed: 440, desc: '도심에 딱 맞는 귀여운 소형차 · 이동 속도 440' },
-  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 800000, speed: 540, desc: '편안한 승차감의 세단 · 이동 속도 540' },
-  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 2500000, minTier: 3, speed: 720, desc: '번개처럼 빠른 스포츠카 · 이동 속도 720' },
-  cloud_convertible: { id: 'cloud_convertible', name: '구름 오픈카', kind: 'vehicle', shop: 'dealer', price: 5000000, minTier: 4, speed: 920, desc: '바람을 가르는 하늘색 오픈카 · 이동 속도 920' },
-  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 350000, desc: '아늑한 첫 보금자리' },
-  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 900000, desc: '정겨운 연립주택' },
-  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 2200000, minTier: 2, desc: '테라스가 있는 빌라' },
-  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 4500000, minTier: 3, desc: '2층 구조의 넓은 타운하우스' },
-  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 10000000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택' },
-  // v4.3.0: 2층 이상 전용 무기 매장 — 칼 · 총 · 폭탄 · 전투기 (모두 2층 이상에서만 구매/장착/사용)
-  combat_knife: { id: 'combat_knife', name: '전술 단검', kind: 'weapon', shop: 'weapon', weapon: 'melee', price: 35000, damage: 25, range: 160, cooldownMs: 550, minFloor: 2, desc: '근접 베기 · 데미지 25 · 사거리 160 · 쿨타임 0.55초 · 2층 이상 전용' },
-  pistol: { id: 'pistol', name: '권총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 120000, damage: 30, range: 520, cooldownMs: 700, minFloor: 2, desc: '원거리 사격 · 데미지 30 · 사거리 520 · 쿨타임 0.7초 · 2층 이상 전용' },
-  rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 280000, damage: 38, range: 650, cooldownMs: 600, minFloor: 2, desc: '고위력 원거리 사격 · 데미지 38 · 사거리 650 · 쿨타임 0.6초 · 2층 이상 전용' },
-  grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', shop: 'weapon', weapon: 'aoe', price: 65000, damage: 45, range: 420, cooldownMs: 1200, aoeRadius: 150, minFloor: 2, desc: '투척 폭발 · 범위 데미지 45 · 사거리 420 · 쿨타임 1.2초 · 2층 이상 전용' },
-  cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', shop: 'weapon', weapon: 'jet', price: 1500000, damage: 55, range: 850, cooldownMs: 950, rideSpeed: 620, minFloor: 2, desc: '2층 이상 탑승/출격 · 미사일/기관포 데미지 55 · 사거리 850 · 쿨타임 0.95초 · 이동 속도 대폭 증가 · 2층 이상 전용' },
-  // v4.4.0: 6층 천상 궁전 — 초고가 음식/음료 (하나에 100만 원 이상) · 천상 레스토랑
+  // ---- 자동차 (현실 한국 가격대) ----
+  compact: { id: 'compact', name: '구름 경차', kind: 'vehicle', shop: 'dealer', price: 14500000, speed: 440, durability: 120, desc: '도심에 딱 맞는 경차 · 이동 속도 440 · 내구도 120' },
+  sedan: { id: 'sedan', name: '구름 세단', kind: 'vehicle', shop: 'dealer', price: 32000000, speed: 540, durability: 180, desc: '준중형 세단 · 이동 속도 540 · 내구도 180' },
+  sports: { id: 'sports', name: '번개 스포츠카', kind: 'vehicle', shop: 'dealer', price: 160000000, minTier: 3, speed: 720, durability: 240, desc: '번개처럼 빠른 스포츠카 · 이동 속도 720 · 내구도 240' },
+  cloud_convertible: { id: 'cloud_convertible', name: '구름 컨버터블', kind: 'vehicle', shop: 'dealer', price: 250000000, minTier: 4, speed: 920, durability: 300, desc: '바람을 가르는 하늘색 컨버터블 · 이동 속도 920 · 내구도 300' },
+  // ---- 주거 (현실 한국 부동산 가격대) ----
+  studio: { id: 'studio', name: '구름 원룸', kind: 'home', shop: 'housing', price: 60000000, desc: '아늑한 첫 보금자리 · 6,000만 원' },
+  row_house: { id: 'row_house', name: '구름 연립주택', kind: 'home', shop: 'housing', price: 150000000, desc: '정겨운 연립주택 · 1억 5천만 원' },
+  villa: { id: 'villa', name: '별빛 빌라', kind: 'home', shop: 'housing', price: 280000000, minTier: 2, desc: '테라스가 있는 빌라 · 2억 8천만 원' },
+  townhouse: { id: 'townhouse', name: '구름 타운하우스', kind: 'home', shop: 'housing', price: 550000000, minTier: 3, desc: '2층 구조의 넓은 타운하우스 · 5억 5천만 원' },
+  penthouse: { id: 'penthouse', name: '하늘 펜트하우스', kind: 'home', shop: 'housing', price: 1200000000, minTier: 4, desc: '도시가 내려다보이는 최고급 주택 · 12억 원' },
+  // ---- v5.0.0: 무기 10종 (2층 이상 전용 · 기본 단검 Lv1 공격력 5 = 20대를 때려야 HP 100) ----
+  combat_knife: { id: 'combat_knife', name: '기본 단검', kind: 'weapon', shop: 'weapon', weapon: 'melee', price: 35000, damage: 5, range: 150, cooldownMs: 550, minFloor: 2, desc: '가장 기초적인 근접 무기 · Lv1 공격력 5 (HP 100을 20번에) · 강화하면 조금씩 상승 · 사거리 150 · 쿨타임 0.55초 · 2층 이상 전용' },
+  pistol: { id: 'pistol', name: '권총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 4500000, damage: 12, range: 520, cooldownMs: 650, minFloor: 2, desc: '원거리 사격 · 공격력 12 · 사거리 520 · 쿨타임 0.65초 · 1인칭 조준 · 2층 이상 전용' },
+  smg: { id: 'smg', name: '기관단총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 9000000, damage: 8, range: 480, cooldownMs: 220, minFloor: 2, desc: '초고속 연사 · 공격력 8 · 사거리 480 · 쿨타임 0.22초 · 2층 이상 전용' },
+  shotgun: { id: 'shotgun', name: '샷건', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 12000000, damage: 28, range: 260, cooldownMs: 900, minFloor: 2, desc: '근거리 고위력 산탄 · 공격력 28 · 사거리 260 · 쿨타임 0.9초 · 2층 이상 전용' },
+  rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 18000000, damage: 16, range: 650, cooldownMs: 420, minFloor: 2, desc: '고위력 원거리 연사 · 공격력 16 · 사거리 650 · 쿨타임 0.42초 · 2층 이상 전용' },
+  sniper: { id: 'sniper', name: '저격총', kind: 'weapon', shop: 'weapon', weapon: 'ranged', price: 25000000, damage: 55, range: 1100, cooldownMs: 1600, minFloor: 2, desc: '초장거리 저격 · 공격력 55 · 사거리 1100 · 쿨타임 1.6초 · 2층 이상 전용' },
+  grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', shop: 'weapon', weapon: 'aoe', price: 800000, damage: 30, range: 420, cooldownMs: 1200, aoeRadius: 150, minFloor: 2, desc: '투척 폭발 · 범위 공격력 30 · 사거리 420 · 쿨타임 1.2초 · 2층 이상 전용' },
+  bazooka: { id: 'bazooka', name: '바주카', kind: 'weapon', shop: 'weapon', weapon: 'launcher', price: 45000000, damage: 70, range: 900, cooldownMs: 2200, aoeRadius: 180, minFloor: 2, desc: '로켓 발사기 · 범위 공격력 70 · 사거리 900 · 쿨타임 2.2초 · 2층 이상 전용' },
+  tank: { id: 'tank', name: '탱크', kind: 'weapon', shop: 'weapon', weapon: 'tank', price: 80000000, damage: 45, range: 800, cooldownMs: 1400, aoeRadius: 120, rideSpeed: 300, durability: 900, minFloor: 2, desc: '탑승 포격 · 공격력 45 · 사거리 800 · 이동 속도 300 · 내구도 900 · 2층 이상 전용' },
+  cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', shop: 'weapon', weapon: 'jet', price: 65000000, damage: 30, range: 850, cooldownMs: 500, rideSpeed: 620, durability: 500, minFloor: 2, desc: '탑승/출격 전투기 · 공격력 30 · 사거리 850 · 연사 0.5초 · 이동 속도 620 · 내구도 500 · 2층 이상 전용' },
+  // ---- v4.4.0: 6층 천상 궁전 — 초고가 음식/음료 (하나에 100만 원 이상) · 천상 레스토랑 ----
   truffle_caviar: { id: 'truffle_caviar', name: '트러플 캐비어', kind: 'food', shop: 'sky_dining', price: 1000000, energy: 60, workMult: 1.8, workUses: 3, minFloor: 6, desc: '6층 초호화 요리 · 기운 +60 · 다음 근무 1.8배 (3회) · 6층 전용' },
   sky_golden_steak: { id: 'sky_golden_steak', name: '황금 스테이크', kind: 'food', shop: 'sky_dining', price: 2500000, energy: 80, workMult: 2.0, workUses: 3, minFloor: 6, desc: '금가루를 입힌 6층 명품 스테이크 · 기운 +80 · 다음 근무 2.0배 (3회) · 6층 전용' },
   diamond_champagne: { id: 'diamond_champagne', name: '다이아 샴페인', kind: 'cafe', shop: 'sky_dining', price: 1500000, energy: 70, workMult: 1.7, workUses: 3, minFloor: 6, desc: '다이아몬드처럼 반짝이는 샴페인 · 기운 +70 · 다음 근무 1.7배 (3회) · 6층 전용' },
   celestial_dessert: { id: 'celestial_dessert', name: '천상 디저트', kind: 'food', shop: 'sky_dining', price: 3000000, energy: 100, workMult: 2.2, workUses: 4, minFloor: 6, desc: '하늘의 별을 담은 디저트 · 기운 +100 · 다음 근무 2.2배 (4회) · 6층 전용' },
-  // v4.4.0: 6층 천상 주거 — 억 단위 초호화 저택
+  // ---- v4.4.0: 6층 천상 주거 — 억 단위 초호화 저택 ----
   sky_penthouse: { id: 'sky_penthouse', name: '6층 스카이 펜트하우스', kind: 'home', shop: 'sky_housing', price: 100000000, minFloor: 6, desc: '구름 위 하늘을 품은 초호화 펜트하우스 · 1억 원 · 6층 전용' },
   royal_palace: { id: 'royal_palace', name: '6층 로열 팰리스', kind: 'home', shop: 'sky_housing', price: 300000000, minFloor: 6, desc: '황금 대리석으로 지은 왕실 궁전 · 3억 원 · 6층 전용' },
   golden_palace: { id: 'golden_palace', name: '6층 황금 궁전', kind: 'home', shop: 'sky_housing', price: 1000000000, minFloor: 6, desc: '천상 궁전의 주인이 되는 황금 궁전 · 10억 원 · 6층 전용' },
-  // v4.4.0: 6층 전용 매우매우 비싼 화려한 스킨 — 천상 부티크 (5천만~수억 원대 · 3D 아바타 외형·오라·날개·파티클 변화)
+  // ---- v4.4.0: 6층 전용 매우매우 비싼 화려한 스킨 — 천상 부티크 ----
   skin_golden_knight: { id: 'skin_golden_knight', name: '황금 기사 갑옷', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 50000000, minFloor: 6, skinFx: 'golden', desc: '찬란한 황금 갑옷 · 황금 날개 · 금빛 오라와 반짝임 · 5,000만 원 · 6층 전용' },
   skin_diamond_prism: { id: 'skin_diamond_prism', name: '다이아몬드 프리즘 슈트', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 150000000, minFloor: 6, skinFx: 'prism', desc: '다이아몬드 프리즘 갑옷 · 회오리 크리스탈 파티클 · 무지개 오라 · 1억 5천만 원 · 6층 전용' },
-  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 500000000, minFloor: 6, skinFx: 'galaxy', desc: '별이 흐르는 은하수 황제 로브 · 은하 날개 · 행성 궤도 오라 · 5억 원 · 6층 전용' }
+  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', kind: 'skin', slot: 'skin', shop: 'sky_boutique', price: 500000000, minFloor: 6, skinFx: 'galaxy', desc: '별이 흐르는 은하수 황제 로브 · 은하 날개 · 행성 궤도 오라 · 5억 원 · 6층 전용' },
+  // ---- v5.0.0: 6층 천상 뽑기 성 (1회 500,000원) — 등급별 희귀(1만)·초희귀(10만)·영웅(100만)·신화(1,000만)·전설(약 1억) ----
+  gacha_sticker: { id: 'gacha_sticker', name: '천상 스티커', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 10000, desc: '희귀 수집품 · 구름과 별이 반짝이는 스티커' },
+  gacha_postcard: { id: 'gacha_postcard', name: '천상 엽서', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 11000, desc: '희귀 수집품 · 천상 궁전의 풍경이 담긴 엽서' },
+  gacha_keyring: { id: 'gacha_keyring', name: '천상 열쇠고리', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 12000, desc: '희귀 수집품 · 황금빛 열쇠고리' },
+  gacha_pen: { id: 'gacha_pen', name: '크리스탈 펜', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 14000, desc: '희귀 수집품 · 반짝이는 크리스탈 만년필' },
+  gacha_mug: { id: 'gacha_mug', name: '황금 머그컵', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 15000, desc: '희귀 수집품 · 금빛으로 빛나는 머그컵' },
+  gacha_badge: { id: 'gacha_badge', name: '별빛 배지', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'rare', price: 18000, desc: '희귀 수집품 · 별빛이 새겨진 배지' },
+  gacha_figure: { id: 'gacha_figure', name: '구름 피규어', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'super_rare', price: 110000, desc: '초희귀 수집품 · 한정판 구름 피규어' },
+  gacha_watch: { id: 'gacha_watch', name: '천상 손목시계', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'super_rare', price: 120000, desc: '초희귀 수집품 · 시간이 멈춘 듯한 손목시계' },
+  gacha_chain: { id: 'gacha_chain', name: '구름 목걸이', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'super_rare', price: 150000, desc: '초희귀 수집품 · 구름 펜던트 목걸이' },
+  gacha_earphone: { id: 'gacha_earphone', name: '스텔라 이어폰', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'super_rare', price: 180000, desc: '초희귀 수집품 · 별빛 사운드 이어폰' },
+  gacha_lamp: { id: 'gacha_lamp', name: '천상 무드 램프', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'super_rare', price: 190000, desc: '초희귀 수집품 · 은은하게 빛나는 무드 램프' },
+  gacha_cloak: { id: 'gacha_cloak', name: '영웅의 망토', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'hero', price: 1100000, desc: '영웅 수집품 · 바람을 가르는 영웅의 망토' },
+  gacha_armor: { id: 'gacha_armor', name: '영웅의 투구', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'hero', price: 1200000, desc: '영웅 수집품 · 빛나는 영웅의 투구' },
+  gacha_ring: { id: 'gacha_ring', name: '영웅의 반지', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'hero', price: 1500000, desc: '영웅 수집품 · 힘이 깃든 영웅의 반지' },
+  gacha_sword: { id: 'gacha_sword', name: '영웅의 검', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'hero', price: 1800000, desc: '영웅 수집품 · 전설의 영웅이 쓰던 검' },
+  gacha_dragon_horn: { id: 'gacha_dragon_horn', name: '용의 뿔', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'mythic', price: 12000000, desc: '신화 수집품 · 고대 용의 뿔' },
+  gacha_phoenix_feather: { id: 'gacha_phoenix_feather', name: '불사조 깃털', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'mythic', price: 15000000, desc: '신화 수집품 · 영원히 타오르는 불사조 깃털' },
+  gacha_crown: { id: 'gacha_crown', name: '신화의 왕관', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'mythic', price: 18000000, desc: '신화 수집품 · 신들이 인정한 왕관' },
+  gacha_eternal_crown: { id: 'gacha_eternal_crown', name: '영원의 왕관', kind: 'collectible', shop: 'gacha', gacha: true, rarity: 'legend', price: 90000000, desc: '전설 수집품 · 천상 궁전의 주인만이 쓸 수 있다는 영원의 왕관' },
+  playboy_panties: { id: 'playboy_panties', name: '플레이보이 팬티', kind: 'skin', slot: 'skin', shop: 'gacha', gacha: true, rarity: 'legend', price: 100000000, skinFx: 'playboy', desc: '전설 수집품 · 장착 가능한 특수 스킨 · 분홍 토끼 엠블럼과 반짝이는 전설 오라 · 약 1억 원 상당' }
 };
 
 // v4.4.0: 6층 귀족 금고 & 경찰 · 강도 시스템
 // 금고 좌표는 public/cloud-city.js 의 VAULT_SLOTS 와 같은 값 (6F 귀족 금고 홀 안 8개 금고).
 const CLOUD_VAULT = {
   floor: CLOUD_FLOOR6,
-  minTier: 2, // 강도 tier 2~4
+  minTier: 2, // 강도 tier 2~4 · v5.0.0: 귀족(tier 5)도 다른 귀족의 금고를 약탈할 수 있음
   ownerTier: 5, // 귀족(금고 주인) tier 5
+  nobleCanRaid: true, // v5.0.0: 5층 귀족도 다른 귀족의 금고 약탈 가능
   robberyPercent: 20, // 약탈 시 귀족 보유 현금의 20%
   firstPolicePercent: 20, // 첫 경찰 고용: 보유 현금의 20%
   extraPoliceCost: 10000000, // 추가 경찰 1명당 1,000만 원
@@ -225,6 +307,139 @@ const CLOUD_COIN_MARKETS = [
 ];
 const CLOUD_MARKET_TICK_MS = 5000;
 const CLOUD_MARKET_MIN_PRICE = 1000;
+const CLOUD_MARKET_HISTORY_MAX = 60;
+// v5.0.0: 시세 등락 이유 설명 템플릿 (상승/하락/보합)
+const CLOUD_MARKET_NEWS = {
+  up: [
+    '구름 중앙은행의 금리 인하 발표로 매수세가 몰렸어요.',
+    '천상 정원 축제 개최 소식에 투자 심리가 살아났어요.',
+    '대형 고래 투자자의 대량 매수 주문이 체결됐어요.',
+    '구름 도시 경기 회복 지표가 발표되며 기대감이 커졌어요.',
+    '신규 거래소 유동성 공급 확대로 수요가 늘었어요.'
+  ],
+  down: [
+    '차익 실현 매물이 쏟아지며 가격이 조정받았어요.',
+    '구름 도시 규제 강화 소식에 투자 심리가 위축됐어요.',
+    '대형 투자자의 대량 매도로 하락 압력이 커졌어요.',
+    '글로벌 시장 불안으로 안전 자산 선호가 강해졌어요.',
+    '거래량이 줄며 단기 조정이 이어졌어요.'
+  ],
+  flat: [
+    '뚜렷한 재료 없이 보합권에서 등락했어요.',
+    '매수·매도 세력이 팽팽해 좁은 범위에서 움직였어요.'
+  ]
+};
+
+// v5.0.0: 무기 무제한 강화 — 성공 시 레벨 +1, 실패 시 레벨 -1(최소 1). 레벨이 오를수록 비용 상승.
+const CLOUD_ENHANCE = {
+  maxLevel: 9999,
+  minLevel: 1,
+  // 공격력 = round(기본 공격력 × (1 + 0.1 × (레벨 - 1))) — 기본 단검 Lv1 5 → Lv2 6 → Lv11 10
+  damagePerLevel: 0.1,
+  // 강화 비용 = max(1,000, round(무기 가격 × 0.1 × 레벨^1.4))
+  costBaseRate: 0.1,
+  costExponent: 1.4,
+  minCost: 1000,
+  // 성공 확률 = max(30%, 95% - 2.5% × (레벨 - 1))
+  baseChance: 0.95,
+  chanceDropPerLevel: 0.025,
+  minChance: 0.3
+};
+function cloudWeaponDamageAt(item, level) {
+  const lv = Math.max(CLOUD_ENHANCE.minLevel, Math.min(CLOUD_ENHANCE.maxLevel, Math.floor(Number(level) || 1)));
+  const base = Number(item && item.damage) || 0;
+  return Math.max(1, Math.round(base * (1 + CLOUD_ENHANCE.damagePerLevel * (lv - 1))));
+}
+function cloudEnhanceCost(item, level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  const price = Number(item && item.price) || 0;
+  return Math.max(CLOUD_ENHANCE.minCost, Math.round(price * CLOUD_ENHANCE.costBaseRate * Math.pow(lv, CLOUD_ENHANCE.costExponent)));
+}
+function cloudEnhanceChance(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  return Math.max(CLOUD_ENHANCE.minChance, Math.round((CLOUD_ENHANCE.baseChance - CLOUD_ENHANCE.chanceDropPerLevel * (lv - 1)) * 1000) / 1000);
+}
+
+// v5.0.0: 6층 옆 천상 뽑기 성 — 1회 500,000원 · 등급별 가격대(희귀 1만 · 초희귀 10만 · 영웅 100만 · 신화 1,000만 · 전설 약 1억)
+const CLOUD_GACHA = {
+  floor: CLOUD_FLOOR6,
+  cost: 500000,
+  maxPulls: 10,
+  tiers: [
+    { id: 'rare', label: '희귀', priceRange: '1만 원대', color: '#4f8ad8', probability: 0.707 },
+    { id: 'super_rare', label: '초희귀', priceRange: '10만 원대', color: '#2aa876', probability: 0.22 },
+    { id: 'hero', label: '영웅', priceRange: '100만 원대', color: '#9b59d0', probability: 0.06 },
+    { id: 'mythic', label: '신화', priceRange: '1,000만 원대', color: '#e08a1e', probability: 0.012 },
+    { id: 'legend', label: '전설', priceRange: '약 1억 원대', color: '#e5484d', probability: 0.001 }
+  ]
+};
+function cloudGachaItemsOf(rarity) {
+  return Object.values(CLOUD_ITEMS).filter((i) => i.gacha && i.rarity === rarity);
+}
+function rollCloudGacha() {
+  let r = Math.random();
+  let tier = CLOUD_GACHA.tiers[0];
+  for (const t of CLOUD_GACHA.tiers) { if (r < t.probability) { tier = t; break; } r -= t.probability; }
+  const pool = cloudGachaItemsOf(tier.id);
+  const item = pool[Math.floor(Math.random() * pool.length)] || Object.values(CLOUD_ITEMS).find((i) => i.gacha);
+  return { tier, item };
+}
+
+// v5.0.0: PvP — 사람을 쓰러뜨리면 상대 보유 현금의 5%를 얻습니다. (8층 닥터 둠 사망 · 지상 서바이벌은 별도 규칙)
+const CLOUD_PVP_LOOT_PERCENT = 5;
+// v5.0.0: 탈것 내구도 — 무기로 계속 맞으면 부서짐 → 강제 하차 + 이펙트 + 재소환 쿨다운(20초) / 수리
+const CLOUD_VEHICLE_DURABILITY = { compact: 120, sedan: 180, sports: 240, cloud_convertible: 300, tank: 900, cloud_jet: 500 };
+const CLOUD_VEHICLE_RESPAWN_COOLDOWN_MS = 20000;
+const CLOUD_VEHICLE_REPAIR_PERCENT = 10;
+function cloudVehicleMaxHp(idOrItem) {
+  const id = typeof idOrItem === 'string' ? idOrItem : (idOrItem && idOrItem.id);
+  if (CLOUD_VEHICLE_DURABILITY[id]) return CLOUD_VEHICLE_DURABILITY[id];
+  const item = CLOUD_ITEMS[id];
+  if (item && item.durability) return Number(item.durability);
+  return 120;
+}
+// v5.0.0: 8층 닥터 둠 — 무적 보스 (invincible 플래그로 추후 조정 가능) · 강력한 공격 패턴 · 사망 시 잃는 것 없이 1층 귀환
+const CLOUD_DOOM = {
+  floor: CLOUD_FLOOR8,
+  name: '닥터 둠',
+  x: 3000, y: 1200,
+  invincible: true,
+  hp: 1000000,
+  attackDamage: 45,
+  attackRange: 520,
+  attackCooldownMs: 1400,
+  patternIntervalMs: 500,
+  returnFloor: 1,
+  noLossOnDeath: true
+};
+// v5.0.0: '지상' 사막 서바이벌 · '천국' — 지상 전용 자본/아이템 사용 불가, 기본 총만 사용
+const CLOUD_GROUND = {
+  unlocked: true,
+  width: 3000, height: 3000,
+  spawn: { x: 1500, y: 1500 },
+  spiders: 8,
+  spiderHp: 30,
+  spiderCredit: 150,
+  spiderRespawnMs: 2500,
+  basicGunDamage: 5,
+  basicGunRange: 520,
+  upgradeCostBase: 500,
+  upgradeCostStep: 400,
+  maxWeaponLevel: 20,
+  upgradeDamagePerLevel: 1,
+  heavenKillsRequired: 10
+};
+const CLOUD_HEAVEN = { id: 'heaven', name: '천국', beach: true, river: true, mountains: true, sunset: true, spawn: { x: 1500, y: 1500 } };
+// v5.0.0: 7층 클래시 로얄 미니게임 — 프린세스 타워 2 + 킹 타워 1 · 엘릭서 자동 충전 · 4장 덱 · AI/유저 대전
+const CLOUD_ROYALE = {
+  floor: CLOUD_FLOOR7,
+  elixirMax: 10,
+  elixirRegenMs: 2800,
+  deckSize: 4,
+  towers: { princess: 2, king: 1 },
+  arena: { w: 900, h: 1500 },
+  cards: ['knight', 'archer', 'giant', 'goblin']
+};
 // v4.4.0: 집(하우스) 프라이빗 인스턴스 — 실내 좌표 경계(월드 좌표계의 중앙 방)와 스폰 위치
 const CLOUD_HOUSE = {
   room: { minX: 2440, maxX: 3560, minY: 1520, maxY: 2280 },
@@ -727,6 +942,17 @@ const SCHEMA_SQL = [
   `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS energy_regen_at TIMESTAMPTZ`,
   // v4.4.0: 코인 보유 수량(무손실 컬럼) · 6층 귀족 금고/경찰 · 코인 시세
   `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS coin_holdings_json JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  // v5.0.0: 지상 사막 서바이벌 전용 상태(크레딧·처치 수·천국 해금·총 레벨) — 무손실 컬럼
+  `ALTER TABLE cloud_citizens ADD COLUMN IF NOT EXISTS ground_json JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  // v5.0.0: 코인 시세 히스토리(차트용) — 무손실 테이블
+  `CREATE TABLE IF NOT EXISTS cloud_market_history (
+    id BIGSERIAL PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    price BIGINT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS cloud_market_history_symbol_idx ON cloud_market_history (symbol, id DESC)`,
   `CREATE TABLE IF NOT EXISTS cloud_vaults (
     owner_id TEXT PRIMARY KEY,
     slot INTEGER NOT NULL DEFAULT 0,
@@ -1285,6 +1511,10 @@ function cloudParticipantOf(client) {
     hp: cloudHpOf(client),
     ko: cloudIsKnockedOut(client),
     koMs: cloudKoRemainingMs(client),
+    weaponLevel: (client.cloudWeapon && client.cloudWeaponLevels && client.cloudWeaponLevels[client.cloudWeapon]) || 1,
+    vehicleHp: client.cloudVehicleHp ? { ...client.cloudVehicleHp } : null,
+    vehicleDown: Boolean(client.cloudVehicleDown),
+    inGround: Boolean(client.cloudInGround),
     joinedAt: client.cloudJoinedAt || null
   };
 }
@@ -1308,13 +1538,23 @@ function cloudInArena(x, y) {
 function cloudFightPublic() {
   const weapons = Object.values(CLOUD_ITEMS).filter((i) => i.kind === 'weapon').map((w) => ({
     id: w.id, name: w.name, price: w.price, weapon: w.weapon, damage: w.damage, range: w.range,
-    cooldownMs: w.cooldownMs, aoeRadius: w.aoeRadius || 0, rideSpeed: w.rideSpeed || 0, minFloor: w.minFloor || CLOUD_WEAPON_MIN_FLOOR
+    cooldownMs: w.cooldownMs, aoeRadius: w.aoeRadius || 0, rideSpeed: w.rideSpeed || 0,
+    durability: cloudVehicleMaxHp(w.id), minFloor: w.minFloor || CLOUD_WEAPON_MIN_FLOOR
   }));
   return {
     arena: { ...CLOUD_ARENA },
     hpMax: CLOUD_FIGHT_HP_MAX, damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
     cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, koMs: CLOUD_FIGHT_KO_MS, knockback: CLOUD_FIGHT_KNOCKBACK,
     freeFromFloor: CLOUD_FIGHT_FREE_FLOOR, weaponMinFloor: CLOUD_WEAPON_MIN_FLOOR, aoeRadius: CLOUD_FIGHT_AOE_RADIUS,
+    enhance: {
+      maxLevel: CLOUD_ENHANCE.maxLevel, minLevel: CLOUD_ENHANCE.minLevel, damagePerLevel: CLOUD_ENHANCE.damagePerLevel,
+      costBaseRate: CLOUD_ENHANCE.costBaseRate, costExponent: CLOUD_ENHANCE.costExponent, minCost: CLOUD_ENHANCE.minCost,
+      baseChance: CLOUD_ENHANCE.baseChance, chanceDropPerLevel: CLOUD_ENHANCE.chanceDropPerLevel, minChance: CLOUD_ENHANCE.minChance
+    },
+    pvpLootPercent: CLOUD_PVP_LOOT_PERCENT,
+    vehicleDurability: { ...CLOUD_VEHICLE_DURABILITY },
+    vehicleRespawnCooldownMs: CLOUD_VEHICLE_RESPAWN_COOLDOWN_MS,
+    weaponHitRadius: 46,
     weapons
   };
 }
@@ -1438,11 +1678,27 @@ function citizenAccountId(username) {
 }
 
 function defaultEquipped() {
-  return { accessories: [], vehicle: null, home: null, weapon: null, skin: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
+  return { accessories: [], vehicle: null, home: null, weapon: null, skin: null, weaponLevels: {}, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } };
+}
+
+// v5.0.0: 지상 사막 서바이벌 전용 상태 — 기존 보유 자본·아이템과 완전히 분리
+function defaultGround() {
+  return { credits: 0, kills: 0, spiderKills: 0, weaponLevel: 1, heavenUnlocked: false };
+}
+function normalizeGround(raw) {
+  const out = defaultGround();
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    out.credits = Math.max(0, Math.floor(Number(raw.credits) || 0));
+    out.kills = Math.max(0, Math.floor(Number(raw.kills) || 0));
+    out.spiderKills = Math.max(0, Math.floor(Number(raw.spiderKills) || 0));
+    out.weaponLevel = Math.max(1, Math.min(CLOUD_GROUND.maxWeaponLevel, Math.floor(Number(raw.weaponLevel) || 1)));
+    out.heavenUnlocked = Boolean(raw.heavenUnlocked) || out.kills >= CLOUD_GROUND.heavenKillsRequired;
+  }
+  return out;
 }
 
 function defaultCitizen() {
-  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, energyRegenAt: Date.now(), owned: [], equipped: defaultEquipped(), holdings: {} };
+  return { coins: 0, totalEarned: 0, tier: 1, currentFloor: 1, energy: CLOUD_ENERGY_MAX, energyRegenAt: Date.now(), owned: [], equipped: defaultEquipped(), holdings: {}, ground: defaultGround() };
 }
 
 // v4.4.0: 코인 보유 수량 { CLD: 3, SKY: 1 } — 양의 정수만 유지
@@ -1466,6 +1722,14 @@ function normalizeEquipped(raw) {
     if (typeof raw.home === 'string' && CLOUD_ITEMS[raw.home] && CLOUD_ITEMS[raw.home].kind === 'home') out.home = raw.home;
     if (typeof raw.weapon === 'string' && CLOUD_ITEMS[raw.weapon] && CLOUD_ITEMS[raw.weapon].kind === 'weapon') out.weapon = raw.weapon;
     if (typeof raw.skin === 'string' && CLOUD_ITEMS[raw.skin] && CLOUD_ITEMS[raw.skin].kind === 'skin') out.skin = raw.skin;
+    // v5.0.0: 무기별 무제한 강화 레벨 { weaponId: level } (최소 1, 최대 9999)
+    if (raw.weaponLevels && typeof raw.weaponLevels === 'object' && !Array.isArray(raw.weaponLevels)) {
+      for (const [id, lv] of Object.entries(raw.weaponLevels)) {
+        if (!CLOUD_ITEMS[id] || CLOUD_ITEMS[id].kind !== 'weapon') continue;
+        const n = Math.floor(Number(lv) || 1);
+        if (n >= 1) out.weaponLevels[id] = Math.max(CLOUD_ENHANCE.minLevel, Math.min(CLOUD_ENHANCE.maxLevel, n));
+      }
+    }
     const b = raw.buffs && typeof raw.buffs === 'object' ? raw.buffs : {};
     out.buffs = {
       workMult: Math.max(1, Math.min(2, Number(b.workMult) || 1)),
@@ -1510,6 +1774,7 @@ function clampCitizen(c) {
   c.equipped = normalizeEquipped(c.equipped);
   c.owned = normalizeOwned(c.owned);
   c.holdings = normalizeHoldings(c.holdings);
+  c.ground = normalizeGround(c.ground);
   return c;
 }
 
@@ -1523,7 +1788,8 @@ function citizenFromRow(row) {
     energyRegenAt: row.energy_regen_at ? new Date(row.energy_regen_at).getTime() : Date.now(),
     owned: normalizeOwned(row.owned_items_json),
     equipped: normalizeEquipped(row.equipped_json),
-    holdings: normalizeHoldings(row.coin_holdings_json)
+    holdings: normalizeHoldings(row.coin_holdings_json),
+    ground: normalizeGround(row.ground_json)
   });
 }
 
@@ -1603,7 +1869,7 @@ async function loadCitizenFor(username, { skipRegen = false } = {}) {
   let citizen;
   if (db.pool) {
     const res = await dbQuery(
-      'SELECT coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json FROM cloud_citizens WHERE account_id = $1',
+      'SELECT coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json, ground_json FROM cloud_citizens WHERE account_id = $1',
       [citizenAccountId(username)]
     );
     citizen = res.rows[0] ? citizenFromRow(res.rows[0]) : defaultCitizen();
@@ -1626,14 +1892,14 @@ async function saveCitizenFor(username, citizen, { skipRegen = false } = {}) {
   const c = clampCitizen(citizen);
   if (db.pool) {
     await dbQuery(
-      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8::jsonb, $9::jsonb, $10::jsonb, NOW())
+      `INSERT INTO cloud_citizens (account_id, coins, total_earned, tier, current_floor, energy, energy_regen_at, owned_items_json, equipped_json, coin_holdings_json, ground_json, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0), $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, NOW())
        ON CONFLICT (account_id) DO UPDATE SET
          coins = EXCLUDED.coins, total_earned = EXCLUDED.total_earned, tier = EXCLUDED.tier,
          current_floor = EXCLUDED.current_floor, energy = EXCLUDED.energy, energy_regen_at = EXCLUDED.energy_regen_at,
          owned_items_json = EXCLUDED.owned_items_json, equipped_json = EXCLUDED.equipped_json,
-         coin_holdings_json = EXCLUDED.coin_holdings_json, updated_at = NOW()`,
-      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, c.energyRegenAt, JSON.stringify(c.owned), JSON.stringify(c.equipped), JSON.stringify(c.holdings || {})]
+         coin_holdings_json = EXCLUDED.coin_holdings_json, ground_json = EXCLUDED.ground_json, updated_at = NOW()`,
+      [citizenAccountId(username), c.coins, c.totalEarned, c.tier, c.currentFloor, c.energy, c.energyRegenAt, JSON.stringify(c.owned), JSON.stringify(c.equipped), JSON.stringify(c.holdings || {}), JSON.stringify(c.ground || defaultGround())]
     );
     return;
   }
@@ -1713,6 +1979,7 @@ function publicCitizen(c, username) {
     holdings,
     holdingsValue,
     holdingsCost,
+    ground: normalizeGround(c.ground),
     nextTierAt: next,
     canTierUp: next != null && c.totalEarned >= next,
     canAfford: {},
@@ -1899,14 +2166,35 @@ function cloudCatalog() {
     maxTier: CLOUD_MAX_TIER,
     floors: CLOUD_FLOORS.map((f) => ({
       ...f,
-      unlockAt: f.floor === CLOUD_FLOOR6 ? CLOUD_TIER_THRESHOLDS[CLOUD_FLOOR6_MIN_TIER] : CLOUD_TIER_THRESHOLDS[f.floor],
-      minTier: f.floor === CLOUD_FLOOR6 ? CLOUD_FLOOR6_MIN_TIER : null,
+      unlockAt: cloudFloorMinTier(f.floor) > 1 ? CLOUD_TIER_THRESHOLDS[cloudFloorMinTier(f.floor)] : CLOUD_TIER_THRESHOLDS[f.floor],
+      minTier: cloudFloorMinTier(f.floor) > 1 ? cloudFloorMinTier(f.floor) : null,
       roleFor: f.floor === CLOUD_FLOOR6 ? { robber: '2~4층 주민', noble: '5층 귀족' } : null
     })),
     sixFloor: {
       floor: CLOUD_FLOOR6, minTier: CLOUD_FLOOR6_MIN_TIER, name: '6층 · 천상 궁전', theme: 'celestial',
       roles: { robber: '강도', noble: '귀족 (금고 주인)' }, lockedForTier1: true
     },
+    sevenFloor: { floor: CLOUD_FLOOR7, minTier: CLOUD_FLOOR7_MIN_TIER, name: '7층 · 클래시 아레나', theme: 'royale', kind: 'royale' },
+    eightFloor: { floor: CLOUD_FLOOR8, minTier: CLOUD_FLOOR8_MIN_TIER, name: '8층 · 닥터 둠의 성', theme: 'doom', kind: 'doom' },
+    gacha: {
+      floor: CLOUD_GACHA.floor, cost: CLOUD_GACHA.cost, maxPulls: CLOUD_GACHA.maxPulls,
+      tiers: CLOUD_GACHA.tiers.map((t) => ({ ...t, items: cloudGachaItemsOf(t.id).map((i) => ({ id: i.id, name: i.name, price: i.price, kind: i.kind, rarity: i.rarity, skinFx: i.skinFx || null, desc: i.desc })) })),
+      legendItem: 'playboy_panties'
+    },
+    enhance: {
+      unlimited: true, maxLevel: CLOUD_ENHANCE.maxLevel, minLevel: CLOUD_ENHANCE.minLevel,
+      damagePerLevel: CLOUD_ENHANCE.damagePerLevel, costBaseRate: CLOUD_ENHANCE.costBaseRate,
+      costExponent: CLOUD_ENHANCE.costExponent, minCost: CLOUD_ENHANCE.minCost,
+      baseChance: CLOUD_ENHANCE.baseChance, chanceDropPerLevel: CLOUD_ENHANCE.chanceDropPerLevel, minChance: CLOUD_ENHANCE.minChance
+    },
+    pvpLootPercent: CLOUD_PVP_LOOT_PERCENT,
+    transfer: { anywhere: true, anyFloor: true },
+    vehicleDurability: { ...CLOUD_VEHICLE_DURABILITY },
+    vehicleRespawnCooldownMs: CLOUD_VEHICLE_RESPAWN_COOLDOWN_MS,
+    ground: { ...CLOUD_GROUND, heaven: { ...CLOUD_HEAVEN } },
+    heaven: { ...CLOUD_HEAVEN, killsRequired: CLOUD_GROUND.heavenKillsRequired },
+    doom: { ...CLOUD_DOOM },
+    royale: { ...CLOUD_ROYALE },
     vault: {
       floor: CLOUD_VAULT.floor, minTier: CLOUD_VAULT.minTier, ownerTier: CLOUD_VAULT.ownerTier,
       robberyPercent: CLOUD_VAULT.robberyPercent, firstPolicePercent: CLOUD_VAULT.firstPolicePercent,
@@ -1955,6 +2243,11 @@ function applyCitizenToLiveClients(username, citizen) {
     client.cloudWeapon = citizen.equipped.weapon || null;
     client.cloudSkin = citizen.equipped.skin || null;
     client.cloudTier = citizen.tier; // v4.4.0: 승급/픽스처 변경 후에도 역할·층 판정이 최신 계급을 쓰도록 동기화
+    client.cloudWeaponLevels = { ...(citizen.equipped.weaponLevels || {}) }; // v5.0.0: 강화 레벨 동기화
+    // v5.0.0: 장착/강화/수리 시 탈것 파괴 상태를 풀고 최신 장착 상태로 되돌립니다.
+    client.cloudVehicleDown = false;
+    client.cloudVehicleDownUntil = 0;
+    client.cloudVehicleHp = null;
     if (client.cloudFloor !== citizen.currentFloor) {
       moveClientToFloor(client, citizen.currentFloor, { announce: true, silentSelf: false });
       continue;
@@ -1972,10 +2265,26 @@ let cloudMarketsLoaded = false;
 let cloudMarketTimer = null;
 const memoryVaults = new Map(); // ownerId -> { ownerId, slot, police: [], lastRobbedAt }
 const cloudPoliceCooldown = new Map(); // `${ownerId}:${policeId}` -> last attack ms
+const cloudGroundSpiderKills = new Map(); // v5.0.0: `${username}:${spiderId}` -> last kill ms
+const cloudRoyaleWaiters = []; // v5.0.0: 7층 클래시 로얄 매칭 대기열
+
+const cloudMarketHistory = new Map(); // symbol -> [{ t, price, reason }]
+function pickMarketReason(direction) {
+  const pool = CLOUD_MARKET_NEWS[direction] || CLOUD_MARKET_NEWS.flat;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+function pushMarketHistory(symbol, price, reason, t = Date.now()) {
+  let list = cloudMarketHistory.get(symbol);
+  if (!list) { list = []; cloudMarketHistory.set(symbol, list); }
+  list.push({ t, price, reason: reason || '' });
+  if (list.length > CLOUD_MARKET_HISTORY_MAX) list.splice(0, list.length - CLOUD_MARKET_HISTORY_MAX);
+  return list;
+}
 
 function seedCloudMarkets() {
   for (const m of CLOUD_COIN_MARKETS) {
-    if (!cloudMarketState.has(m.symbol)) cloudMarketState.set(m.symbol, { symbol: m.symbol, price: m.price, prevPrice: m.price, updatedAt: Date.now() });
+    if (!cloudMarketState.has(m.symbol)) cloudMarketState.set(m.symbol, { symbol: m.symbol, price: m.price, prevPrice: m.price, updatedAt: Date.now(), reason: '기준 시세로 거래를 시작했어요.' });
+    if (!cloudMarketHistory.has(m.symbol)) pushMarketHistory(m.symbol, m.price, '기준 시세로 거래를 시작했어요.');
   }
 }
 seedCloudMarkets();
@@ -1993,12 +2302,23 @@ async function ensureCloudMarketsLoaded() {
         cloudMarketState.set(m.symbol, {
           symbol: m.symbol, price: Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(Number(row.price) || m.price)),
           prevPrice: Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(Number(row.prev_price) || m.price)),
-          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now()
+          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+          reason: '이전 시세에서 이어서 거래 중이에요.'
         });
       } else {
         const cur = cloudMarketState.get(m.symbol) || { symbol: m.symbol, price: m.price, prevPrice: m.price, updatedAt: Date.now() };
         await dbQuery('INSERT INTO cloud_markets (symbol, price, prev_price, updated_at) VALUES ($1, $2, $3, NOW()) ON CONFLICT (symbol) DO NOTHING', [m.symbol, cur.price, cur.prevPrice]);
       }
+    }
+    // v5.0.0: 저장된 시세 히스토리(최근 60개)를 불러와 차트를 이어 그립니다.
+    const hist = await dbQuery(
+      `SELECT id, symbol, price, reason, recorded_at FROM (
+         SELECT id, symbol, price, reason, recorded_at, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY id DESC) AS rn FROM cloud_market_history
+       ) t WHERE rn <= $1 ORDER BY id ASC`, [CLOUD_MARKET_HISTORY_MAX]
+    );
+    for (const m of CLOUD_COIN_MARKETS) {
+      const list = hist.rows.filter((r) => r.symbol === m.symbol).map((r) => ({ t: new Date(r.recorded_at).getTime(), price: Number(r.price) || m.price, reason: r.reason || '' }));
+      if (list.length >= 2) cloudMarketHistory.set(m.symbol, list.slice(-CLOUD_MARKET_HISTORY_MAX));
     }
   } catch (err) {
     reportDbError('cloud markets load', err);
@@ -2011,9 +2331,13 @@ function publicMarkets() {
     const st = cloudMarketState.get(m.symbol) || { price: m.price, prevPrice: m.price, updatedAt: Date.now() };
     const price = Math.max(CLOUD_MARKET_MIN_PRICE, Math.floor(st.price));
     const prevPrice = Math.max(1, Math.floor(st.prevPrice));
+    const changePct = Math.round(((price - prevPrice) / prevPrice) * 10000) / 100;
+    const direction = changePct > 0 ? 'up' : (changePct < 0 ? 'down' : 'flat');
+    const history = (cloudMarketHistory.get(m.symbol) || []).map((h) => ({ t: h.t, price: h.price, reason: h.reason || '' }));
+    const reason = st.reason || (direction === 'up' ? '상승세예요.' : direction === 'down' ? '하락세예요.' : '보합세예요.');
     return {
       symbol: m.symbol, id: m.id, name: m.name, price, prevPrice,
-      changePct: Math.round(((price - prevPrice) / prevPrice) * 10000) / 100,
+      changePct, direction, reason, history,
       updatedAt: st.updatedAt || Date.now(), vol: m.vol, basePrice: m.price
     };
   });
@@ -2025,14 +2349,17 @@ async function tickCloudMarkets({ force = false } = {}) {
   const now = Date.now();
   let changed = false;
   for (const m of CLOUD_COIN_MARKETS) {
-    const cur = cloudMarketState.get(m.symbol) || { price: m.price, prevPrice: m.price };
+    const cur = cloudMarketState.get(m.symbol) || { price: m.price, prevPrice: m.price, reason: '' };
     const roll = (Math.random() * 2 - 1) * m.vol;
     let next = Math.round(cur.price * (1 + roll));
     next = Math.max(CLOUD_MARKET_MIN_PRICE, Math.min(500000000, next));
     if (next === cur.price) next = Math.max(CLOUD_MARKET_MIN_PRICE, cur.price + (roll >= 0 ? Math.max(1, Math.round(cur.price * 0.01)) : -Math.max(1, Math.round(cur.price * 0.01))));
     if (next === cur.price) continue;
-    const entry = { symbol: m.symbol, price: next, prevPrice: cur.price, updatedAt: now };
+    const direction = next > cur.price ? 'up' : (next < cur.price ? 'down' : 'flat');
+    const reason = pickMarketReason(direction);
+    const entry = { symbol: m.symbol, price: next, prevPrice: cur.price, updatedAt: now, reason };
     cloudMarketState.set(m.symbol, entry);
+    pushMarketHistory(m.symbol, next, reason, now);
     changed = true;
     if (db.pool) {
       try {
@@ -2041,6 +2368,7 @@ async function tickCloudMarkets({ force = false } = {}) {
            ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, prev_price = EXCLUDED.prev_price, updated_at = NOW()`,
           [m.symbol, next, cur.price]
         );
+        await dbQuery('INSERT INTO cloud_market_history (symbol, price, reason, recorded_at) VALUES ($1, $2, $3, NOW())', [m.symbol, next, reason]);
       } catch (err) { reportDbError('cloud market tick save', err); }
     }
   }
@@ -4108,7 +4436,7 @@ app.post('/api/cloud/work/start', async (req, res, next) => {
     if (!job) return res.status(404).json({ ok: false, code: 'unknown_job', error: '그런 일터는 없어요.' });
     const hours = Number(body.hours);
     if (!Number.isInteger(hours) || !CLOUD_WORK_HOUR_OPTIONS.includes(hours)) {
-      return res.status(400).json({ ok: false, code: 'invalid_hours', error: '근무 시간은 1시간(10초) / 2시간(20초) / 3시간(30초) 중에서 골라 주세요.' });
+      return res.status(400).json({ ok: false, code: 'invalid_hours', error: '근무 시간은 1시간(10초) ~ 12시간(120초) 사이에서 골라 주세요.' });
     }
     const seatId = typeof body.seatId === 'string' ? body.seatId.slice(0, 48) : '';
     if (!workSeatMatchesJob(job, seatId)) {
@@ -4423,12 +4751,10 @@ app.post('/api/cloud/floor', async (req, res, next) => {
       return res.status(400).json({ ok: false, code: 'invalid_floor', error: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
     }
     const citizen = await loadCitizenFor(account.username);
-    // v4.4.0: 6층은 tier 1 예외적으로 진입 불가(403 floor_restricted), 2층 이상은 누구나 진입 가능
-    if (floor === CLOUD_FLOOR6 && citizen.tier < CLOUD_FLOOR6_MIN_TIER) {
-      return res.status(403).json({ ok: false, code: 'floor_restricted', error: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)', requiredTier: CLOUD_FLOOR6_MIN_TIER, tier: citizen.tier, floor: CLOUD_FLOOR6 });
-    }
-    if (floor !== CLOUD_FLOOR6 && floor > citizen.tier) {
-      return res.status(403).json({ ok: false, code: 'floor_locked', error: `${floor}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층 · ${floor}층 해금 누적 수익 ${formatWon(CLOUD_TIER_THRESHOLDS[floor])})`, requiredTier: floor, tier: citizen.tier });
+    // v5.0.0: 6·7층은 tier>=2, 8층은 tier>=3 (그 외 1<=floor<=tier)
+    const deny = cloudFloorDeny(citizen.tier, floor);
+    if (deny) {
+      return res.status(deny.code === 'floor_restricted' ? 403 : 403).json({ ...deny, ok: false, error: deny.message, tier: citizen.tier, floor });
     }
     citizen.currentFloor = floor;
     await saveCitizenFor(account.username, citizen);
@@ -4623,6 +4949,330 @@ async function handleCloudCoinTrade(req, res, next, side) {
 }
 app.post('/api/cloud/coin/buy', (req, res, next) => handleCloudCoinTrade(req, res, next, 'buy'));
 app.post('/api/cloud/coin/sell', (req, res, next) => handleCloudCoinTrade(req, res, next, 'sell'));
+
+// ---------------------------------------------------------------------------
+// v5.0.0 HTTP API — 무기 무제한 강화 · 6층 뽑기(500,000원) · 어디서나 송금 ·
+//   탈것 수리 · 지상 사막 서바이벌 · 천국 입장
+// ---------------------------------------------------------------------------
+app.post('/api/cloud/weapon/enhance', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const weaponId = typeof body.weaponId === 'string' ? body.weaponId : '';
+    const item = CLOUD_ITEMS[weaponId];
+    if (!item || item.kind !== 'weapon') return res.status(404).json({ ok: false, code: 'unknown_weapon', error: '그런 무기는 없어요.' });
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      if (citizen.currentFloor < CLOUD_WEAPON_MIN_FLOOR) {
+        return { status: 403, body: { ok: false, code: 'floor_restricted', error: '무기 강화는 2층 이상에서만 할 수 있어요.', requiredFloor: CLOUD_WEAPON_MIN_FLOOR, currentFloor: citizen.currentFloor } };
+      }
+      if (ownedQty(citizen, weaponId) <= 0) return { status: 403, body: { ok: false, code: 'not_owned', error: '아직 가지고 있지 않은 무기예요.' } };
+      if (!citizen.equipped.weaponLevels) citizen.equipped.weaponLevels = {};
+      const level = Math.max(CLOUD_ENHANCE.minLevel, Math.floor(Number(citizen.equipped.weaponLevels[weaponId]) || 1));
+      if (level >= CLOUD_ENHANCE.maxLevel) return { status: 400, body: { ok: false, code: 'max_level', error: '이미 최고 강화 레벨이에요.' } };
+      const cost = cloudEnhanceCost(item, level);
+      if (citizen.coins < cost) {
+        return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+      }
+      citizen.coins -= cost;
+      const chance = cloudEnhanceChance(level);
+      const success = Math.random() < chance;
+      // v5.0.0: 무제한 강화 — 성공 시 +1, 실패 시 -1 (최소 1), 상한 없음
+      const nextLevel = success ? level + 1 : Math.max(CLOUD_ENHANCE.minLevel, level - 1);
+      citizen.equipped.weaponLevels[weaponId] = nextLevel;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      return {
+        status: 200,
+        body: {
+          ok: true, weaponId, name: item.name, success, level: nextLevel, prevLevel: level, cost, chance,
+          damage: cloudWeaponDamageAt(item, nextLevel), prevDamage: cloudWeaponDamageAt(item, level),
+          nextCost: cloudEnhanceCost(item, nextLevel), nextChance: cloudEnhanceChance(nextLevel),
+          maxLevel: CLOUD_ENHANCE.maxLevel, unlimited: true, citizen: publicCitizen(citizen, account.username)
+        }
+      };
+    });
+    if (out.status === 200) {
+      try { applyCitizenToLiveClients(account.username, await loadCitizenFor(account.username)); } catch (_) {}
+    }
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud weapon enhance', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/gacha/pull', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const count = Math.max(1, Math.min(CLOUD_GACHA.maxPulls, Math.floor(Number(body.count) || 1)));
+    const totalCost = CLOUD_GACHA.cost * count;
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      if (citizen.currentFloor !== CLOUD_GACHA.floor) {
+        return { status: 403, body: { ok: false, code: 'floor_restricted', error: '천상 뽑기 성은 6층에 있어요. 6층에서 뽑을 수 있어요.', requiredFloor: CLOUD_GACHA.floor, currentFloor: citizen.currentFloor } };
+      }
+      if (citizen.coins < totalCost) {
+        return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(totalCost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost: totalCost, costEach: CLOUD_GACHA.cost } };
+      }
+      citizen.coins -= totalCost;
+      const results = [];
+      for (let i = 0; i < count; i += 1) {
+        const rolled = rollCloudGacha();
+        const it = rolled.item;
+        const hadBefore = ownedQty(citizen, it.id) > 0;
+        addOwned(citizen, it.id, 1);
+        results.push({
+          rarity: rolled.tier.id, rarityLabel: rolled.tier.label, rarityColor: rolled.tier.color, priceRange: rolled.tier.priceRange,
+          item: { id: it.id, name: it.name, kind: it.kind, price: it.price, rarity: it.rarity, skinFx: it.skinFx || null, desc: it.desc },
+          isNew: !hadBefore
+        });
+      }
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      return { status: 200, body: { ok: true, count, costEach: CLOUD_GACHA.cost, totalCost, results, citizen: publicCitizen(citizen, account.username) } };
+    });
+    if (out.status === 200) sendCitizenSnapshotToAccount(account.username, await loadCitizenFor(account.username));
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud gacha pull', err);
+    next(err);
+  }
+});
+
+// v5.0.0: 어디서나 누구나 돈 송금 — 층·위치와 무관하게 계정 아이디로 보냅니다.
+async function performCloudTransfer(account, body) {
+  const fromUsername = account.username;
+  let targetRaw = '';
+  if (typeof body.toUsername === 'string' && body.toUsername.trim()) targetRaw = body.toUsername.trim().toLowerCase();
+  else if (typeof body.to === 'string' && body.to.trim()) {
+    targetRaw = body.to.trim();
+    if (targetRaw.startsWith('acct:')) targetRaw = targetRaw.slice(5);
+    targetRaw = targetRaw.toLowerCase();
+  }
+  const amount = Math.floor(Number(body.amount));
+  if (!targetRaw) return { status: 400, body: { ok: false, code: 'invalid_target', error: '돈을 보낼 상대 아이디를 입력해 주세요.' } };
+  if (!Number.isFinite(amount) || amount < 1) return { status: 400, body: { ok: false, code: 'invalid_amount', error: '보낼 금액은 1원 이상이어야 해요.' } };
+  if (amount > 1000000000000) return { status: 400, body: { ok: false, code: 'invalid_amount', error: '한 번에 보낼 수 있는 금액을 넘었어요.' } };
+  if (targetRaw === fromUsername) return { status: 400, body: { ok: false, code: 'self_transfer', error: '자기 자신에게는 보낼 수 없어요.' } };
+  const targetAcct = await findAccountByUsername(targetRaw);
+  if (!targetAcct) return { status: 404, body: { ok: false, code: 'no_account', error: '그 아이디의 계정을 찾을 수 없어요.', to: targetRaw } };
+  if (targetAcct.is_banned) return { status: 403, body: { ok: false, code: 'account_banned', error: '차단된 계정에는 보낼 수 없어요.' } };
+  const out = await cloudTransferCoins(fromUsername, targetAcct.username, amount);
+  if (!out.ok) {
+    if (out.code === 'insufficient_coins') return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(amount)}, 보유 ${formatWon(out.coins)})`, coins: out.coins, amount } };
+    return { status: 400, body: { ok: false, code: out.code || 'transfer_failed', error: '송금하지 못했어요.' } };
+  }
+  const senderPublic = publicCitizen(out.fromCitizen, fromUsername);
+  const receiverPublic = publicCitizen(out.toCitizen, targetAcct.username);
+  sendCitizenSnapshotToAccount(targetAcct.username, out.toCitizen);
+  for (const c of cloudClients) {
+    if (c.account && c.account.username === targetAcct.username) {
+      safeSend(c.ws, { type: 'cloud-transfer', fromId: citizenAccountId(fromUsername), fromNickname: account.nickname || fromUsername, amount, coins: out.toCitizen.coins, message: `${account.nickname || fromUsername}님이 ${formatWon(amount)}을(를) 보냈어요!` });
+    }
+  }
+  return { status: 200, body: { ok: true, amount, to: { username: targetAcct.username, nickname: targetAcct.nickname || targetAcct.username }, anywhere: true, citizen: senderPublic, receiver: receiverPublic } };
+}
+app.post('/api/cloud/transfer', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const out = await performCloudTransfer(account, req.body && typeof req.body === 'object' ? req.body : {});
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud transfer', err);
+    next(err);
+  }
+});
+
+// v5.0.0: 탈것 수리 — 파괴된 차량/탱크/전투기를 무기 가격의 10%로 즉시 복구합니다.
+app.post('/api/cloud/vehicle/repair', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      const downClients = Array.from(cloudClients).filter((c) => c.account && c.account.username === account.username && c.cloudVehicleDown && (!body.vehicleId || c.cloudVehicleDownId === body.vehicleId));
+      if (!downClients.length) return { status: 400, body: { ok: false, code: 'nothing_to_repair', error: '파괴된 탈것이 없어요.' } };
+      const vehicleId = body.vehicleId || downClients[0].cloudVehicleDownId || citizen.equipped.vehicle || null;
+      const item = vehicleId ? CLOUD_ITEMS[vehicleId] : null;
+      if (!item || (item.kind !== 'vehicle' && item.kind !== 'weapon')) return { status: 404, body: { ok: false, code: 'unknown_vehicle', error: '수리할 탈것을 찾을 수 없어요.' } };
+      const cost = Math.max(1000, Math.round(item.price * CLOUD_VEHICLE_REPAIR_PERCENT / 100));
+      if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+      citizen.coins -= cost;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      for (const c of downClients) {
+        if (c.cloudVehicleDownId && c.cloudVehicleDownId !== vehicleId) continue;
+        if (vehicleId === 'cloud_jet' || vehicleId === 'tank') c.cloudWeapon = vehicleId; else c.cloudVehicle = vehicleId;
+        const maxHp = cloudRestoreVehicleRuntime(c, vehicleId);
+        safeSend(c.ws, { type: 'cloud-vehicle-state', vehicleId, hp: maxHp, maxHp, cooldownUntil: 0, repaired: true });
+      }
+      return { status: 200, body: { ok: true, vehicleId, cost, repaired: true, citizen: publicCitizen(citizen, account.username) } };
+    });
+    if (out.status === 200) sendCitizenSnapshotToAccount(account.username, await loadCitizenFor(account.username));
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud vehicle repair', err);
+    next(err);
+  }
+});
+
+// v5.0.0: '지상' 사막 서바이벌 — 기존 자본·아이템과 분리된 지상 전용 상태(크레딧·처치·총 레벨)
+app.get('/api/cloud/ground', async (req, res, next) => {
+  try {
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    if (!account) {
+      return res.json({ ok: true, guest: true, ground: defaultGround(), config: { ...CLOUD_GROUND, heaven: { ...CLOUD_HEAVEN } } });
+    }
+    if (account.is_banned) return res.status(403).json({ ok: false, code: 'account_banned', error: '차단된 계정이에요.' });
+    const citizen = await loadCitizenFor(account.username);
+    const ground = normalizeGround(citizen.ground);
+    res.json({
+      ok: true, guest: false, ground,
+      gun: { level: ground.weaponLevel, damage: CLOUD_GROUND.basicGunDamage + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeDamagePerLevel, range: CLOUD_GROUND.basicGunRange, nextCost: ground.weaponLevel >= CLOUD_GROUND.maxWeaponLevel ? null : CLOUD_GROUND.upgradeCostBase + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeCostStep },
+      heavenUnlocked: ground.heavenUnlocked, killsToHeaven: Math.max(0, CLOUD_GROUND.heavenKillsRequired - ground.kills),
+      config: { ...CLOUD_GROUND, heaven: { ...CLOUD_HEAVEN } }, heaven: { ...CLOUD_HEAVEN, killsRequired: CLOUD_GROUND.heavenKillsRequired }
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud ground state', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/ground/enter', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const citizen = await loadCitizenFor(account.username);
+    const ground = normalizeGround(citizen.ground);
+    // 지상에서는 기존 자본·아이템을 일절 사용할 수 없어요 (지상 전용 상태만 반환)
+    for (const c of cloudClients) {
+      if (c.account && c.account.username === account.username) {
+        c.cloudInGround = true; c.cloudInHeaven = false;
+        c.cloudGroundX = CLOUD_GROUND.spawn.x; c.cloudGroundY = CLOUD_GROUND.spawn.y; c.cloudGroundHp = CLOUD_FIGHT_HP_MAX;
+      }
+    }
+    res.json({
+      ok: true, entered: true, ground, spawn: CLOUD_GROUND.spawn, config: { ...CLOUD_GROUND, heaven: { ...CLOUD_HEAVEN } },
+      gun: { level: ground.weaponLevel, damage: CLOUD_GROUND.basicGunDamage + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeDamagePerLevel, range: CLOUD_GROUND.basicGunRange },
+      isolated: true, note: '지상에서는 기존 보유 자본과 아이템을 쓸 수 없어요. 기본 총과 지상 크레딧만으로 경쟁해요.'
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud ground enter', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/ground/spider', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const spiderId = Math.floor(Number(body.spiderId));
+    if (!Number.isInteger(spiderId) || spiderId < 0 || spiderId >= CLOUD_GROUND.spiders) {
+      return res.status(400).json({ ok: false, code: 'invalid_spider', error: `스파이더 번호는 0~${CLOUD_GROUND.spiders - 1} 이어야 해요.` });
+    }
+    const now = Date.now();
+    const key = `${account.username}:${spiderId}`;
+    const last = cloudGroundSpiderKills.get(key) || 0;
+    if (now - last < CLOUD_GROUND.spiderRespawnMs) {
+      return res.status(429).json({ ok: false, code: 'spider_respawning', error: '거미가 다시 나타나는 중이에요.', retryAfterMs: CLOUD_GROUND.spiderRespawnMs - (now - last) });
+    }
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      const ground = normalizeGround(citizen.ground);
+      cloudGroundSpiderKills.set(key, now);
+      ground.credits += CLOUD_GROUND.spiderCredit;
+      ground.spiderKills += 1;
+      citizen.ground = ground;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      return { status: 200, body: { ok: true, spiderId, gained: CLOUD_GROUND.spiderCredit, credits: ground.credits, spiderKills: ground.spiderKills, ground, respawnMs: CLOUD_GROUND.spiderRespawnMs } };
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud ground spider', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/ground/upgrade', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const out = await withCitizenLock(account.username, async () => {
+      const citizen = await loadCitizenFor(account.username);
+      const ground = normalizeGround(citizen.ground);
+      if (ground.weaponLevel >= CLOUD_GROUND.maxWeaponLevel) return { status: 400, body: { ok: false, code: 'max_level', error: '지상 총은 이미 최고 레벨이에요.' } };
+      const cost = CLOUD_GROUND.upgradeCostBase + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeCostStep;
+      if (ground.credits < cost) return { status: 400, body: { ok: false, code: 'insufficient_credits', error: `지상 크레딧이 부족해요. (필요 ${cost}, 보유 ${ground.credits})`, credits: ground.credits, cost } };
+      ground.credits -= cost;
+      ground.weaponLevel += 1;
+      citizen.ground = ground;
+      await saveCitizenFor(account.username, citizen, { skipRegen: true });
+      const damage = CLOUD_GROUND.basicGunDamage + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeDamagePerLevel;
+      return { status: 200, body: { ok: true, cost, level: ground.weaponLevel, damage, credits: ground.credits, nextCost: ground.weaponLevel >= CLOUD_GROUND.maxWeaponLevel ? null : CLOUD_GROUND.upgradeCostBase + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeCostStep, ground } };
+    });
+    res.status(out.status).json(out.body);
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud ground upgrade', err);
+    next(err);
+  }
+});
+
+app.post('/api/cloud/ground/leave', async (req, res, next) => {
+  try {
+    const session = await resolveRequestSession(req, res);
+    const account = session ? session.account : null;
+    if (account) {
+      for (const c of cloudClients) {
+        if (c.account && c.account.username === account.username) c.cloudInGround = false;
+      }
+    }
+    res.json({ ok: true, left: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// v5.0.0: '천국' 입장 — 지상에서 사람 10명 처치(heavenUnlocked)한 계정만 입장
+app.post('/api/cloud/heaven/enter', async (req, res, next) => {
+  try {
+    const account = await requireCloudAccount(req, res);
+    if (!account) return;
+    const citizen = await loadCitizenFor(account.username);
+    const ground = normalizeGround(citizen.ground);
+    if (!ground.heavenUnlocked) {
+      return res.status(403).json({
+        ok: false, code: 'heaven_locked',
+        error: `천국은 지상 서바이벌에서 사람을 ${CLOUD_GROUND.heavenKillsRequired}명 쓰러뜨려야 입장할 수 있어요. (지금 ${ground.kills}명)`,
+        kills: ground.kills, required: CLOUD_GROUND.heavenKillsRequired
+      });
+    }
+    for (const c of cloudClients) {
+      if (c.account && c.account.username === account.username) { c.cloudInHeaven = true; c.cloudInGround = false; }
+    }
+    res.json({
+      ok: true, entered: true, heaven: { ...CLOUD_HEAVEN, killsRequired: CLOUD_GROUND.heavenKillsRequired },
+      unlocks: { floor: CLOUD_FLOOR8, note: '천국은 바닷가·강·산·노을이 있는 힐링 공간이에요.' }, ground
+    });
+  } catch (err) {
+    if (res.headersSent) return;
+    if (db.pool) return storageUnavailable(res, 'cloud heaven enter', err);
+    next(err);
+  }
+});
+
 
 
 // ---------------------------------------------------------------------------
@@ -5730,6 +6380,8 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false,
   client.cloudInArena = false;
   client.cloudFloor = f;
   client.cloudSitting = null;
+  client.cloudInGround = false;
+  client.cloudInHeaven = false;
   const spawn = pos && Number.isFinite(Number(pos.x)) && Number.isFinite(Number(pos.y)) ? { x: clampCloudX(pos.x), y: clampCloudY(pos.y) } : cloudFloorSpawn(f);
   client.cloudX = spawn.x;
   client.cloudY = spawn.y;
@@ -5758,6 +6410,8 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false,
       hp: CLOUD_FIGHT_HP_MAX,
       ko: false,
       work: client.cloudWork || null,
+      doom: f === CLOUD_DOOM.floor ? { ...CLOUD_DOOM } : null,
+      royale: f === CLOUD_ROYALE.floor ? { ...CLOUD_ROYALE } : null,
       serverTime: new Date().toISOString()
     });
     if (f === CLOUD_FLOOR6) publicVaultList().then((list) => finish(list)).catch(() => finish([]));
@@ -5806,7 +6460,7 @@ async function handleCloudJoin(client, msg) {
     let citizen = defaultCitizen();
     if (account) {
       try { citizen = await loadCitizenFor(account.username); } catch (err) { reportDbError('ws cloud citizen load', err); citizen = defaultCitizen(); }
-      if (citizen.currentFloor > citizen.tier) citizen.currentFloor = citizen.tier;
+      if (!cloudCanEnterFloor(citizen.tier, citizen.currentFloor)) citizen.currentFloor = Math.min(citizen.tier, CLOUD_MAX_TIER);
     }
     let joinFloor = account ? citizen.currentFloor : 1;
     if (msg.floor !== undefined && msg.floor !== null) {
@@ -5815,13 +6469,10 @@ async function handleCloudJoin(client, msg) {
         safeSend(client.ws, { type: 'cloud-error', code: 'invalid_floor', message: `층은 1~${CLOUD_CITY_FLOORS} 사이여야 해요.` });
         return;
       }
-      // v4.4.0: 6층은 tier 1 진입 불가(floor_restricted), 2층 이상은 누구나 입장
-      if (want === CLOUD_FLOOR6 && citizen.tier < CLOUD_FLOOR6_MIN_TIER) {
-        safeSend(client.ws, { type: 'cloud-error', code: 'floor_restricted', message: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)' });
-        return;
-      }
-      if (want !== CLOUD_FLOOR6 && want > citizen.tier) {
-        safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${want}층은 아직 잠겨 있어요. (내 계급: ${citizen.tier}층)` });
+      // v5.0.0: 6·7층은 2층 이상, 8층은 3층 이상 입장 가능
+      const joinDeny = cloudFloorDeny(citizen.tier, want);
+      if (joinDeny) {
+        safeSend(client.ws, { type: 'cloud-error', ...joinDeny });
         return;
       }
       joinFloor = want;
@@ -5850,6 +6501,10 @@ async function handleCloudJoin(client, msg) {
     client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
     client.cloudVehicle = account ? citizen.equipped.vehicle : null;
     client.cloudWeapon = account ? (citizen.equipped.weapon || null) : null;
+    client.cloudWeaponLevels = account ? { ...(citizen.equipped.weaponLevels || {}) } : {};
+    client.cloudVehicleHp = null;
+    client.cloudVehicleDown = false;
+    client.cloudVehicleDownUntil = 0;
     client.cloudSkin = account ? (citizen.equipped.skin || null) : null;
     client.cloudYaw = null;
     client.cloudJumpAt = 0;
@@ -5904,6 +6559,8 @@ async function handleCloudJoin(client, msg) {
         casino: publicCasinoState(joinFloor),
         arena: { ...CLOUD_ARENA },
         fight: cloudFightPublic(),
+        doom: joinFloor === CLOUD_DOOM.floor ? { ...CLOUD_DOOM } : null,
+        royale: joinFloor === CLOUD_ROYALE.floor ? { ...CLOUD_ROYALE } : null,
         world: CLOUD_WORLD,
         center: CLOUD_CITY_CENTER,
         maxFloor: CLOUD_CITY_FLOORS,
@@ -5933,7 +6590,7 @@ function handleCloudMove(client, msg) {
   if (msg.floor !== undefined && msg.floor !== null) {
     const want = Number(msg.floor);
     if (want !== (client.cloudFloor || 1)) {
-      const locked = want > (client.cloudTier || 1);
+      const locked = !cloudCanEnterFloor(client.cloudTier || 1, want);
       safeSend(client.ws, { type: 'cloud-error', code: locked ? 'floor_locked' : 'floor_mismatch', message: locked ? `${want}층은 아직 잠겨 있어요.` : '지금 있는 층에서만 이동할 수 있어요.' });
       return;
     }
@@ -6013,26 +6670,103 @@ function handleCloudPose(client, msg) {
   }
 }
 
-// v4.2.0 · 구름 결투장 WebSocket 핸들러 — 공격(cloud-attack) · 다시 일어나기(cloud-respawn)
-// v4.3.0: 1층은 결투장 무대 안에서만 맨손 전투(무기 사용 불가 — floor_restricted),
-//         2층 이상은 도시 어디서나(일터 근무 중·도박장 착석 중 제외) 장착한 무기 또는 맨손으로 자유 전투.
-function cloudWeaponStatsOf(itemId) {
+// v5.0.0: 무기 능력치(강화 레벨 반영) — 공격력 = 기본 × (1 + 0.1×(레벨-1))
+function cloudWeaponStatsOf(itemId, levelIn = 1) {
   const item = itemId ? CLOUD_ITEMS[itemId] : null;
   if (!item || item.kind !== 'weapon') return null;
+  const level = Math.max(CLOUD_ENHANCE.minLevel, Math.min(CLOUD_ENHANCE.maxLevel, Math.floor(Number(levelIn) || 1)));
   return {
-    id: item.id, name: item.name, kind: item.weapon || 'melee',
-    damage: Number(item.damage) || CLOUD_FIGHT_DAMAGE, range: Number(item.range) || CLOUD_FIGHT_RANGE,
+    id: item.id, name: item.name, kind: item.weapon || 'melee', level,
+    damage: cloudWeaponDamageAt(item, level), baseDamage: Number(item.damage) || CLOUD_FIGHT_DAMAGE,
+    range: Number(item.range) || CLOUD_FIGHT_RANGE,
     cooldownMs: Number(item.cooldownMs) || CLOUD_FIGHT_COOLDOWN_MS,
-    aoeRadius: item.weapon === 'aoe' ? (Number(item.aoeRadius) || CLOUD_FIGHT_AOE_RADIUS) : 0,
-    rideSpeed: Number(item.rideSpeed) || 0
+    aoeRadius: (item.weapon === 'aoe' || item.weapon === 'launcher' || item.weapon === 'tank') ? (Number(item.aoeRadius) || CLOUD_FIGHT_AOE_RADIUS) : 0,
+    rideSpeed: Number(item.rideSpeed) || 0,
+    durability: cloudVehicleMaxHp(item.id)
   };
+}
+
+// v5.0.0: 탈것 판정 — 무기 jet/tank 를 들면 탑승, 아니면 장착 차량
+function cloudRidingVehicleOf(c) {
+  if (!c) return null;
+  if (c.cloudWeapon === 'cloud_jet' || c.cloudWeapon === 'tank') return c.cloudWeapon;
+  return c.cloudVehicle || null;
+}
+function cloudVehicleRuntime(c, id) {
+  const maxHp = cloudVehicleMaxHp(id);
+  if (!c.cloudVehicleHp || c.cloudVehicleHp.id !== id) {
+    c.cloudVehicleHp = { id, hp: maxHp, maxHp };
+  } else {
+    c.cloudVehicleHp.maxHp = maxHp;
+    c.cloudVehicleHp.hp = Math.min(maxHp, Math.max(0, Number(c.cloudVehicleHp.hp)));
+  }
+  return c.cloudVehicleHp;
+}
+// v5.0.0: 두 계정의 현금을 원자적으로 옮깁니다 (송금 · PvP 5% 약탈). 잠금은 아이디 정렬 순서로 획득합니다.
+function withCitizenLocks(usernames, fn) {
+  const uniq = Array.from(new Set((usernames || []).filter(Boolean))).sort();
+  const run = (i) => (i >= uniq.length ? Promise.resolve().then(fn) : withCitizenLock(uniq[i], () => run(i + 1)));
+  return run(0);
+}
+async function cloudTransferCoins(fromUsername, toUsername, amount) {
+  if (!fromUsername || !toUsername || fromUsername === toUsername) return { ok: false, code: 'invalid_target' };
+  const amt = Math.floor(Number(amount) || 0);
+  if (!Number.isInteger(amt) || amt < 1) return { ok: false, code: 'invalid_amount' };
+  return withCitizenLocks([fromUsername, toUsername], async () => {
+    const fromCit = await loadCitizenFor(fromUsername);
+    const toCit = await loadCitizenFor(toUsername);
+    if (fromCit.coins < amt) return { ok: false, code: 'insufficient_coins', coins: fromCit.coins, amount: amt };
+    fromCit.coins -= amt;
+    toCit.coins += amt;
+    await saveCitizenFor(fromUsername, fromCit, { skipRegen: true });
+    await saveCitizenFor(toUsername, toCit, { skipRegen: true });
+    return { ok: true, amount: amt, fromCitizen: fromCit, toCitizen: toCit };
+  });
+}
+// v5.0.0: PvP — 상대 보유 현금의 5% 획득 (8층 닥터 둠 사망 · 지상 서바이벌은 별도 규칙이라 호출하지 않습니다)
+async function cloudApplyPvpLoot(attackerUsername, victimUsername) {
+  if (!attackerUsername || !victimUsername || attackerUsername === victimUsername) return null;
+  return withCitizenLocks([attackerUsername, victimUsername], async () => {
+    const attackerCit = await loadCitizenFor(attackerUsername);
+    const victimCit = await loadCitizenFor(victimUsername);
+    const amount = Math.floor(victimCit.coins * CLOUD_PVP_LOOT_PERCENT / 100);
+    if (amount <= 0) return { amount: 0, attackerCitizen: attackerCit, victimCitizen: victimCit };
+    victimCit.coins = Math.max(0, victimCit.coins - amount);
+    attackerCit.coins += amount;
+    await saveCitizenFor(victimUsername, victimCit, { skipRegen: true });
+    await saveCitizenFor(attackerUsername, attackerCit, { skipRegen: true });
+    return { amount, percent: CLOUD_PVP_LOOT_PERCENT, attackerCitizen: attackerCit, victimCitizen: victimCit };
+  });
+}
+// v5.0.0: 탈것 파괴 — 강제 하차 + 이펙트 이벤트 + 재소환 쿨다운
+function cloudBreakVehicleRuntime(tgt, vehicleId, now) {
+  const wasRideWeapon = tgt.cloudWeapon === 'cloud_jet' || tgt.cloudWeapon === 'tank';
+  tgt.cloudVehicleDown = true;
+  tgt.cloudVehicleDownUntil = now + CLOUD_VEHICLE_RESPAWN_COOLDOWN_MS;
+  tgt.cloudVehicleDownId = vehicleId;
+  tgt.cloudVehicle = null;
+  if (wasRideWeapon) tgt.cloudWeapon = null;
+  cloudScopeBroadcast(tgt, { type: 'cloud-equip', id: tgt.id, accessories: tgt.cloudAccessories || [], vehicle: null, weapon: tgt.cloudWeapon || null, skin: tgt.cloudSkin || null }, {});
+  safeSend(tgt.ws, { type: 'cloud-vehicle-destroyed', vehicleId, cooldownMs: CLOUD_VEHICLE_RESPAWN_COOLDOWN_MS, cooldownUntil: tgt.cloudVehicleDownUntil });
+}
+function cloudRestoreVehicleRuntime(target, vehicleId) {
+  const item = CLOUD_ITEMS[vehicleId];
+  const ridingWeapon = item && item.kind === 'weapon' && (vehicleId === 'cloud_jet' || vehicleId === 'tank');
+  target.cloudVehicleDown = false;
+  target.cloudVehicleDownUntil = 0;
+  target.cloudVehicleDownId = null;
+  if (!ridingWeapon) target.cloudVehicle = vehicleId;
+  const maxHp = cloudVehicleMaxHp(vehicleId);
+  target.cloudVehicleHp = { id: vehicleId, hp: maxHp, maxHp };
+  cloudScopeBroadcast(target, { type: 'cloud-equip', id: target.id, accessories: target.cloudAccessories || [], vehicle: target.cloudVehicle || null, weapon: target.cloudWeapon || null, skin: target.cloudSkin || null }, {});
+  return maxHp;
 }
 
 function handleCloudAttack(client, msg) {
   if (!client.cloudJoined) return;
   const floor = client.cloudFloor || 1;
   const now = Date.now();
-  const reject = (code, message) => safeSend(client.ws, { type: 'cloud-error', code, message });
+  const reject = (code, message, extra = {}) => safeSend(client.ws, { type: 'cloud-error', code, message, ...extra });
   if (client.account && client.account.is_banned) return;
   if (client.cloudHouse) { reject('in_house', '집 안에서는 공격할 수 없어요.'); return; }
   if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
@@ -6045,11 +6779,14 @@ function handleCloudAttack(client, msg) {
     reject('floor_restricted', '무기는 2층 이상에서만 사용할 수 있어요.');
     return;
   }
-  let weapon = null;
+  let stats = { id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE, cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, aoeRadius: 0, rideSpeed: 0, level: 0 };
   if (weaponId) {
-    weapon = cloudWeaponStatsOf(weaponId);
-    if (!weapon) { reject('unknown_weapon', '그런 무기는 없어요.'); return; }
     if ((client.cloudWeapon || null) !== weaponId) { reject('weapon_not_equipped', '먼저 무기를 장착해 주세요.'); return; }
+    // v5.0.0: 무기 강화 레벨에 따른 공격력
+    const lvl = (client.cloudWeaponLevels && client.cloudWeaponLevels[weaponId]) || 1;
+    const w = cloudWeaponStatsOf(weaponId, lvl);
+    if (!w) { reject('unknown_weapon', '그런 무기는 없어요.'); return; }
+    stats = w;
   }
   if (!freeFight && !cloudInArena(ax, ay)) {
     reject('outside_arena', '구름 결투장 안에서만 공격할 수 있어요. (2층 이상은 어디서나 전투 가능)');
@@ -6057,38 +6794,147 @@ function handleCloudAttack(client, msg) {
   }
   if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 공격할 수 있어요.'); return; }
   if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 공격할 수 없어요.'); return; }
-  const stats = weapon || {
-    id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
-    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, aoeRadius: 0, rideSpeed: 0
-  };
   if (now - (client.cloudLastAttackAt || 0) < stats.cooldownMs) {
     reject('attack_cooldown', '아직 팔이 돌아오지 않았어요. 잠시만 기다려 주세요.');
     return;
   }
+
   const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
-  const target = Array.from(cloudClients).find((c) => c !== client && c.cloudJoined && !c.cloudHouse && c.id === targetId && (c.cloudFloor || 1) === floor);
-  if (!target) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
-  const tx = Number(target.cloudX) || 0;
-  const ty = Number(target.cloudY) || 0;
-  if (!freeFight && !cloudInArena(tx, ty)) { reject('outside_arena', '상대가 결투장 밖에 있어서 공격할 수 없어요.'); return; }
-  if (cloudIsKnockedOut(target)) { reject('target_knocked_out', '이미 쓰러진 상대예요.'); return; }
-  const targetBusy = Boolean(target.cloudSitting || (target.cloudWork && now < target.cloudWork.endsAt));
-  if (targetBusy) { reject('target_restricted', '일하거나 자리에 앉아 있는 상대는 공격할 수 없어요.'); return; }
-  const dist = Math.hypot(tx - ax, ty - ay);
-  if (dist > stats.range) {
-    reject('out_of_range', `사거리가 닿지 않아요. 가까이 다가가세요. (${Math.round(dist)} / ${stats.range})`);
-    return;
+  const rawAimX = Number(msg.aimX);
+  const rawAimY = Number(msg.aimY);
+  const hasAim = Number.isFinite(rawAimX) && Number.isFinite(rawAimY);
+  const aimMode = hasAim && !targetId;
+  let aimX = hasAim ? rawAimX : ax;
+  let aimY = hasAim ? rawAimY : ay;
+
+  const doomTargeted = (px, py) => floor === CLOUD_DOOM.floor && Math.hypot(px - CLOUD_DOOM.x, py - CLOUD_DOOM.y) <= 150;
+  const sendDoomBlocked = (px, py, shotEndX, shotEndY) => {
+    client.cloudLastAttackAt = now;
+    const payload = {
+      type: 'cloud-doom-hit', floor, attackerId: client.id, attackerNickname: client.nickname,
+      weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind, weaponLevel: stats.level || 0,
+      damage: 0, blocked: true, invincible: Boolean(CLOUD_DOOM.invincible), doomHp: CLOUD_DOOM.hp,
+      aim: { x: aimX, y: aimY, endX: Math.round(shotEndX), endY: Math.round(shotEndY) },
+      x: CLOUD_DOOM.x, y: CLOUD_DOOM.y, at: now,
+      text: `${CLOUD_DOOM.name}은(는) 무적이에요! (공격력 0)`
+    };
+    cloudBroadcastFloor(floor, payload, {});
+    safeSend(client.ws, { type: 'cloud-error', code: 'doom_invincible', message: `${CLOUD_DOOM.name}은(는) 무적이라 피해를 입지 않아요.` });
+    return payload;
+  };
+
+  const collectCandidates = () => Array.from(cloudClients).filter((c) => (
+    c !== client && c.cloudJoined && !c.cloudHouse && (c.cloudFloor || 1) === floor && !cloudIsKnockedOut(c)
+    && !(freeFight && (c.cloudSitting || (c.cloudWork && now < c.cloudWork.endsAt)))
+  ));
+
+  let targets = [];
+  let endX = aimX;
+  let endY = aimY;
+
+  if (aimMode) {
+    let dx = aimX - ax;
+    let dy = aimY - ay;
+    let len = Math.hypot(dx, dy);
+    if (len < 1) { dx = Math.sin(client.cloudYaw || 0); dy = Math.cos(client.cloudYaw || 0); len = 1; }
+    const ux = dx / len;
+    const uy = dy / len;
+    const travel = Math.min(len, stats.range);
+    endX = ax + ux * travel;
+    endY = ay + uy * travel;
+    // 닥터 둠은 무적 — 조준한 곳이 둠 근처면 무적 이펙트만
+    if (doomTargeted(endX, endY) || doomTargeted(aimX, aimY)) {
+      sendDoomBlocked(aimX, aimY, endX, endY);
+      return;
+    }
+    const isBlast = Boolean(stats.aoeRadius);
+    const hitRadius = stats.kind === 'melee' ? 75 : 48;
+    const cands = collectCandidates();
+    const scored = [];
+    for (const c of cands) {
+      const cx = Number(c.cloudX) || 0;
+      const cy = Number(c.cloudY) || 0;
+      if (isBlast) {
+        if (Math.hypot(cx - endX, cy - endY) <= stats.aoeRadius) scored.push({ c, d: 0, t: Math.hypot(cx - ax, cy - ay) });
+      } else {
+        const along = (cx - ax) * ux + (cy - ay) * uy;
+        if (along < 0 || along > travel + hitRadius) continue;
+        const perp = Math.abs((cx - ax) * (-uy) + (cy - ay) * ux);
+        if (perp <= hitRadius) scored.push({ c, d: perp, t: along });
+      }
+    }
+    scored.sort((p, q) => (p.t - q.t) || (p.d - q.d));
+    if (isBlast) targets = scored.map((s) => s.c);
+    else if (weaponId === 'shotgun') targets = scored.slice(0, 3).map((s) => s.c);
+    else targets = scored.slice(0, 1).map((s) => s.c);
+    if (!targets.length) {
+      // 빗나간 투사체 — 정확한 판정: 맞은 사람 없음, 궤적만 브로드캐스트
+      client.cloudLastAttackAt = now;
+      cloudBroadcastFloor(floor, {
+        type: 'cloud-attack', floor,
+        attackerId: client.id, attackerNickname: client.nickname,
+        weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind, weaponLevel: stats.level || 0,
+        targetId: null, targetNickname: '', damage: 0, hp: null, hpBefore: null, ko: false, koMs: 0,
+        cooldownMs: stats.cooldownMs, range: stats.range,
+        x: Math.round(endX), y: Math.round(endY), dist: Math.round(travel),
+        aim: { x: Math.round(aimX), y: Math.round(aimY), endX: Math.round(endX), endY: Math.round(endY), traveled: Math.round(travel) },
+        miss: true, hits: [], aoe: Boolean(stats.aoeRadius), aoeRadius: stats.aoeRadius || 0, at: now, text: null
+      }, {});
+      return;
+    }
+  } else {
+    if (!targetId) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
+    const target = Array.from(cloudClients).find((c) => c !== client && c.cloudJoined && !c.cloudHouse && c.id === targetId && (c.cloudFloor || 1) === floor);
+    if (!target) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
+    const tx = Number(target.cloudX) || 0;
+    const ty = Number(target.cloudY) || 0;
+    if (!freeFight && !cloudInArena(tx, ty)) { reject('outside_arena', '상대가 결투장 밖에 있어서 공격할 수 없어요.'); return; }
+    if (cloudIsKnockedOut(target)) { reject('target_knocked_out', '이미 쓰러진 상대예요.'); return; }
+    const targetBusy = Boolean(target.cloudSitting || (target.cloudWork && now < target.cloudWork.endsAt));
+    if (targetBusy) { reject('target_restricted', '일하거나 자리에 앉아 있는 상대는 공격할 수 없어요.'); return; }
+    const dist = Math.hypot(tx - ax, ty - ay);
+    if (dist > stats.range) {
+      reject('out_of_range', `사거리가 닿지 않아요. 가까이 다가가세요. (${Math.round(dist)} / ${stats.range})`);
+      return;
+    }
+    if (doomTargeted(tx, ty)) { sendDoomBlocked(tx, ty, tx, ty); return; }
+    aimX = tx;
+    aimY = ty;
+    endX = tx;
+    endY = ty;
+    if (stats.aoeRadius) {
+      targets = collectCandidates().filter((c) => c === target || Math.hypot((Number(c.cloudX) || 0) - tx, (Number(c.cloudY) || 0) - ty) <= stats.aoeRadius);
+    } else {
+      targets = [target];
+    }
   }
   client.cloudLastAttackAt = now;
 
-  const hitTarget = (tgt, blastX, blastY) => {
-    const hpBefore = cloudHpOf(tgt);
-    const hp = Math.max(0, hpBefore - stats.damage);
-    tgt.cloudHp = hp;
+  const hitTarget = (tgt) => {
     const curX = Number(tgt.cloudX) || 0;
     const curY = Number(tgt.cloudY) || 0;
-    const ddx = curX - blastX;
-    const ddy = curY - blastY;
+    let remaining = stats.damage;
+    let vehicleHit = null;
+    let vehicleDestroyed = null;
+    const riding = cloudRidingVehicleOf(tgt);
+    if (riding && !tgt.cloudVehicleDown) {
+      const vr = cloudVehicleRuntime(tgt, riding);
+      const vhpBefore = vr.hp;
+      const toVehicle = Math.min(vhpBefore, remaining);
+      vr.hp = Math.max(0, vhpBefore - toVehicle);
+      remaining = Math.max(0, remaining - toVehicle);
+      vehicleHit = { id: riding, name: (CLOUD_ITEMS[riding] || {}).name || riding, hp: vr.hp, hpBefore: vhpBefore, maxHp: vr.maxHp, damage: toVehicle };
+      if (vr.hp <= 0) {
+        vehicleDestroyed = { id: riding, name: vehicleHit.name };
+        cloudBreakVehicleRuntime(tgt, riding, now);
+      }
+    }
+    const damageToPlayer = vehicleHit ? remaining : stats.damage;
+    const hpBefore = cloudHpOf(tgt);
+    const hp = Math.max(0, hpBefore - damageToPlayer);
+    tgt.cloudHp = hp;
+    const ddx = curX - ax;
+    const ddy = curY - ay;
     const dd = Math.hypot(ddx, ddy);
     let nx = curX;
     let ny = curY;
@@ -6096,7 +6942,6 @@ function handleCloudAttack(client, msg) {
       nx = curX + (ddx / dd) * CLOUD_FIGHT_KNOCKBACK;
       ny = curY + (ddy / dd) * CLOUD_FIGHT_KNOCKBACK;
     }
-    // 1층은 결투장 경계 안으로 제한, 2층 이상은 도시 월드 경계 안으로 제한
     if (floor < CLOUD_FIGHT_FREE_FLOOR) {
       nx = Math.max(CLOUD_ARENA.x - CLOUD_ARENA.halfW + 8, Math.min(CLOUD_ARENA.x + CLOUD_ARENA.halfW - 8, nx));
       ny = Math.max(CLOUD_ARENA.y - CLOUD_ARENA.halfD + 8, Math.min(CLOUD_ARENA.y + CLOUD_ARENA.halfD - 8, ny));
@@ -6104,7 +6949,7 @@ function handleCloudAttack(client, msg) {
     tgt.cloudX = clampCloudX(nx);
     tgt.cloudY = clampCloudY(ny);
     let ko = false;
-    if (hp <= 0) {
+    if (hp <= 0 && hpBefore > 0) {
       ko = true;
       tgt.cloudKoUntil = now + CLOUD_FIGHT_KO_MS;
       if (tgt.cloudKoimer) clearTimeout(tgt.cloudKoimer);
@@ -6114,53 +6959,73 @@ function handleCloudAttack(client, msg) {
       if (typeof tgt.cloudKoimer.unref === 'function') tgt.cloudKoimer.unref();
     }
     return {
-      id: tgt.id, nickname: tgt.nickname, damage: stats.damage, hp, hpBefore, ko, koMs: ko ? CLOUD_FIGHT_KO_MS : 0,
+      id: tgt.id, nickname: tgt.nickname, damage: damageToPlayer, totalDamage: stats.damage,
+      hp, hpBefore, ko, koMs: ko ? CLOUD_FIGHT_KO_MS : 0,
       respawnAt: ko ? tgt.cloudKoUntil : 0,
       x: Math.round(tgt.cloudX * 10) / 10, y: Math.round(tgt.cloudY * 10) / 10,
-      dist: Math.round(Math.hypot(curX - ax, curY - ay))
+      dist: Math.round(Math.hypot(curX - ax, curY - ay)),
+      vehicle: vehicleHit, vehicleDestroyed
     };
   };
 
-  const hits = [];
-  if (stats.kind === 'aoe') {
-    // 수류탄: 목표 지점(tx,ty) 반경 aoeRadius 안의 상대들에게 범위 폭발 데미지
-    const radius = stats.aoeRadius || CLOUD_FIGHT_AOE_RADIUS;
-    for (const c of cloudClients) {
-      if (c === client || !c.cloudJoined || (c.cloudFloor || 1) !== floor) continue;
-      if (cloudIsKnockedOut(c)) continue;
-      if (freeFight && (c.cloudSitting || (c.cloudWork && now < c.cloudWork.endsAt))) continue;
-      if (c !== target) {
-        const ddx = (Number(c.cloudX) || 0) - tx;
-        const ddy = (Number(c.cloudY) || 0) - ty;
-        if (Math.hypot(ddx, ddy) > radius) continue;
-      }
-      hits.push(hitTarget(c, tx, ty));
-    }
-  } else {
-    hits.push(hitTarget(target, ax, ay));
-  }
+  const hits = targets.map((t) => hitTarget(t));
   if (!hits.length) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
-  const primary = hits.find((h) => h.id === target.id) || hits[0];
+  const primary = hits[0];
   const text = primary.ko ? `${client.nickname}님이 ${primary.nickname}님을 쓰러뜨렸어요!` : null;
   const event = {
     type: 'cloud-attack', floor,
     attackerId: client.id, attackerNickname: client.nickname,
-    weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind,
+    weapon: stats.id, weaponName: stats.name, weaponKind: stats.kind, weaponLevel: stats.level || 0,
     targetId: primary.id, targetNickname: primary.nickname,
-    damage: stats.damage, hp: primary.hp, hpBefore: primary.hpBefore, ko: primary.ko, koMs: primary.koMs,
+    damage: primary.damage, totalDamage: stats.damage, hp: primary.hp, hpBefore: primary.hpBefore, ko: primary.ko, koMs: primary.koMs,
     cooldownMs: stats.cooldownMs, range: stats.range,
     x: primary.x, y: primary.y, dist: primary.dist, at: now, text,
-    aoe: stats.kind === 'aoe', aoeRadius: stats.aoeRadius || 0,
+    aim: { x: Math.round(aimX), y: Math.round(aimY), endX: Math.round(endX), endY: Math.round(endY), traveled: Math.round(Math.hypot(endX - ax, endY - ay)) },
+    miss: false, aoe: Boolean(stats.aoeRadius), aoeRadius: stats.aoeRadius || 0,
     hits
   };
   cloudBroadcastFloor(floor, event, {});
   for (const h of hits) {
+    if (h.vehicle) {
+      cloudBroadcastFloor(floor, {
+        type: 'cloud-vehicle-hit', floor, attackerId: client.id, targetId: h.id, targetNickname: h.nickname,
+        vehicle: h.vehicle, destroyed: Boolean(h.vehicleDestroyed), x: h.x, y: h.y, at: now,
+        text: h.vehicleDestroyed ? `${h.nickname}님의 ${h.vehicle.name}이(가) 파괴됐어요!` : null
+      }, {});
+    }
     if (!h.ko) continue;
     cloudBroadcastFloor(floor, {
       type: 'cloud-ko', floor, attackerId: client.id, attackerNickname: client.nickname,
       targetId: h.id, targetNickname: h.nickname, respawnAt: h.respawnAt,
       koMs: CLOUD_FIGHT_KO_MS, text: `${client.nickname}님이 ${h.nickname}님을 쓰러뜨렸어요!`, at: now
     }, {});
+  }
+  // v5.0.0: PvP 5% 약탈 (사람을 쓰러뜨린 사람이 상대 보유 현금의 5% 획득)
+  if (client.account && hits.some((h) => h.ko)) {
+    const attackerUsername = client.account.username;
+    const pairs = targets.filter((t) => t.account && t.account.username !== attackerUsername).map((t) => ({ tgt: t, username: t.account.username }));
+    if (pairs.length) {
+      (async () => {
+        let attackerCit = null;
+        for (const pair of pairs) {
+          try {
+            const loot = await cloudApplyPvpLoot(attackerUsername, pair.username);
+            if (!loot) continue;
+            attackerCit = loot.attackerCitizen;
+            sendCitizenSnapshotToAccount(pair.username, loot.victimCitizen);
+            if (loot.amount > 0) {
+              cloudBroadcastFloor(floor, {
+                type: 'cloud-pvp-loot', floor,
+                attackerId: client.id, attackerNickname: client.nickname, victimId: pair.tgt.id, victimNickname: pair.tgt.nickname,
+                amount: loot.amount, percent: loot.percent, at: now,
+                text: `${client.nickname}님이 ${pair.tgt.nickname}님의 현금 5%(${formatWon(loot.amount)})를 빼앗았어요!`
+              }, {});
+            }
+          } catch (err) { reportDbError('cloud pvp loot', err); }
+        }
+        if (attackerCit) sendCitizenSnapshotToAccount(attackerUsername, attackerCit);
+      })();
+    }
   }
 }
 
@@ -6190,8 +7055,9 @@ async function handleCloudVaultHit(client, msg) {
   if (floor !== CLOUD_VAULT.floor) { reject('floor_restricted', '6층 귀족 금고 앞에서만 경찰과 전투할 수 있어요.'); return; }
   if (!client.account) { reject('login_required', '로그인한 계정만 금고에 도전할 수 있어요.'); return; }
   const tier = client.cloudTier || 1;
-  if (tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 자기 금고의 경찰을 공격할 수 없어요. (6층 강도는 2~4층 주민)'); return; }
-  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '6층 강도는 2~4층 주민만 할 수 있어요.'); return; }
+  // v5.0.0: 5층 귀족도 다른 귀족의 금고를 약탈할 수 있어요. (자기 금고만 제외)
+  if (!CLOUD_VAULT.nobleCanRaid && tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 자기 금고의 경찰을 공격할 수 없어요.'); return; }
+  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '6층 강도·귀족은 2층 이상 주민만 할 수 있어요.'); return; }
   if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
   if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 공격할 수 있어요.'); return; }
   if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 공격할 수 없어요.'); return; }
@@ -6218,7 +7084,8 @@ async function handleCloudVaultHit(client, msg) {
     cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, aoeRadius: 0
   };
   if (client.cloudWeapon) {
-    const w = cloudWeaponStatsOf(client.cloudWeapon);
+    const lvl = (client.cloudWeaponLevels && client.cloudWeaponLevels[client.cloudWeapon]) || 1;
+    const w = cloudWeaponStatsOf(client.cloudWeapon, lvl);
     if (w) stats = w;
   }
   client.cloudLastVaultAttackAt = now;
@@ -6287,8 +7154,9 @@ async function handleCloudVaultOpen(client, msg) {
   if (floor !== CLOUD_VAULT.floor) { reject('floor_restricted', '6층 귀족 금고에서만 약탈할 수 있어요.'); return; }
   if (!client.account) { reject('login_required', '로그인한 계정만 금고를 약탈할 수 있어요.'); return; }
   const tier = client.cloudTier || 1;
-  if (tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 금고를 약탈할 수 없어요. (6층 강도는 2~4층 주민)'); return; }
-  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '6층 강도는 2~4층 주민만 할 수 있어요.'); return; }
+  // v5.0.0: 5층 귀족도 다른 귀족의 금고를 약탈할 수 있어요. (자기 금고만 제외)
+  if (!CLOUD_VAULT.nobleCanRaid && tier >= CLOUD_VAULT.ownerTier) { reject('role_restricted', '귀족은 금고를 약탈할 수 없어요.'); return; }
+  if (tier < CLOUD_VAULT.minTier) { reject('role_restricted', '금고 약탈은 2층 이상 주민만 할 수 있어요.'); return; }
   if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 금고를 열 수 없어요. 잠시 후 다시 일어나요.'); return; }
   if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 금고를 열 수 있어요.'); return; }
   if (client.cloudWork && now < client.cloudWork.endsAt) { reject('working', '근무 중에는 금고를 열 수 없어요.'); return; }
@@ -6551,8 +7419,10 @@ async function handleCloudFloor(client, msg) {
     safeSend(client.ws, { type: 'cloud-error', code: 'floor_restricted', message: '6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)' });
     return;
   }
-  if (floor !== CLOUD_FLOOR6 && floor > tier) {
-    safeSend(client.ws, { type: 'cloud-error', code: 'floor_locked', message: `${floor}층은 아직 잠겨 있어요. (내 계급: ${tier}층)` });
+  // v5.0.0: 7층(2층 이상) · 8층(3층 이상) 진입 규칙
+  const floorDeny = cloudFloorDeny(tier, floor);
+  if (floorDeny) {
+    safeSend(client.ws, { type: 'cloud-error', ...floorDeny });
     return;
   }
   client.cloudTier = tier;
@@ -6654,12 +7524,332 @@ function handleCloudInvite(client, msg) {
   safeSend(client.ws, { type: 'cloud-invite-sent', ok: true, delivered, roomCode: rawCode });
 }
 
+// v5.0.0: 탈것 재소환 — 파괴된 탈것을 쿨다운(20초)이 지나면 무료로 다시 소환합니다.
+function handleCloudVehicleSummon(client, msg) {
+  if (!client.cloudJoined) return;
+  const now = Date.now();
+  if (!client.cloudVehicleDown) {
+    safeSend(client.ws, { type: 'cloud-vehicle-state', vehicleId: client.cloudVehicle, hp: client.cloudVehicleHp ? client.cloudVehicleHp.hp : cloudVehicleMaxHp(client.cloudVehicle), maxHp: cloudVehicleMaxHp(client.cloudVehicle), cooldownUntil: 0 });
+    return;
+  }
+  if (now < (client.cloudVehicleDownUntil || 0)) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'vehicle_cooldown', message: `탈것이 파괴돼 재소환까지 ${Math.ceil((client.cloudVehicleDownUntil - now) / 1000)}초 남았어요.`, cooldownUntil: client.cloudVehicleDownUntil });
+    return;
+  }
+  const vehicleId = client.cloudVehicleDownId || client.cloudVehicle || null;
+  if (!vehicleId) { safeSend(client.ws, { type: 'cloud-error', code: 'nothing_to_summon', message: '다시 소환할 탈것이 없어요.' }); return; }
+  const item = CLOUD_ITEMS[vehicleId];
+  if (vehicleId === 'cloud_jet' || vehicleId === 'tank') client.cloudWeapon = vehicleId;
+  else if (item && item.kind === 'vehicle') client.cloudVehicle = vehicleId;
+  const maxHp = cloudRestoreVehicleRuntime(client, vehicleId);
+  safeSend(client.ws, { type: 'cloud-vehicle-state', vehicleId, hp: maxHp, maxHp, cooldownUntil: 0, summoned: true });
+}
+
+async function handleCloudTransferWs(client, msg) {
+  if (!client.cloudJoined) return;
+  if (!client.account) { safeSend(client.ws, { type: 'cloud-error', code: 'login_required', message: '로그인해야 송금할 수 있어요.' }); return; }
+  const out = await performCloudTransfer(client.account, msg);
+  safeSend(client.ws, { type: out.status === 200 ? 'cloud-transfer-ok' : 'cloud-error', ...out.body, ...(out.status === 200 ? {} : { code: out.body.code, message: out.body.error }) });
+}
+
+// ---- v5.0.0: 지상 사막 서바이벌 --------------------------------
+function cloudGroundClients() {
+  return Array.from(cloudClients).filter((c) => c.cloudJoined && c.cloudInGround);
+}
+function cloudGroundParticipant(client) {
+  const lv = client.cloudGroundWeaponLevel || 1;
+  return {
+    id: client.id, nickname: client.nickname, cloudAvatar: client.cloudAvatar || null,
+    x: Number(client.cloudGroundX) || CLOUD_GROUND.spawn.x, y: Number(client.cloudGroundY) || CLOUD_GROUND.spawn.y,
+    hp: client.cloudGroundHp == null ? CLOUD_FIGHT_HP_MAX : client.cloudGroundHp,
+    ko: Boolean(client.cloudGroundKoUntil && client.cloudGroundKoUntil > Date.now()),
+    weaponLevel: lv, damage: CLOUD_GROUND.basicGunDamage + (lv - 1) * CLOUD_GROUND.upgradeDamagePerLevel
+  };
+}
+function cloudGroundBroadcast(payload, except = null) {
+  for (const c of cloudGroundClients()) {
+    if (except && c === except) continue;
+    safeSend(c.ws, payload);
+  }
+}
+async function handleCloudGroundJoin(client, msg) {
+  if (!client.cloudJoined) return;
+  if (client.cloudHouse) { safeSend(client.ws, { type: 'cloud-error', code: 'in_house', message: '먼저 집 밖으로 나와 주세요.' }); return; }
+  client.cloudInGround = true;
+  client.cloudInHeaven = false;
+  client.cloudGroundX = CLOUD_GROUND.spawn.x;
+  client.cloudGroundY = CLOUD_GROUND.spawn.y;
+  client.cloudGroundHp = CLOUD_FIGHT_HP_MAX;
+  client.cloudGroundKoUntil = 0;
+  let ground = defaultGround();
+  if (client.account) {
+    try {
+      const cit = await loadCitizenFor(client.account.username);
+      ground = normalizeGround(cit.ground);
+    } catch (_) {}
+  }
+  client.cloudGroundWeaponLevel = ground.weaponLevel;
+  const participants = cloudGroundClients().map(cloudGroundParticipant);
+  safeSend(client.ws, {
+    type: 'cloud-ground-joined', floor: 0, zone: 'ground',
+    you: cloudGroundParticipant(client), ground, participants,
+    config: { ...CLOUD_GROUND, heaven: { ...CLOUD_HEAVEN } },
+    gun: { level: ground.weaponLevel, damage: CLOUD_GROUND.basicGunDamage + (ground.weaponLevel - 1) * CLOUD_GROUND.upgradeDamagePerLevel, range: CLOUD_GROUND.basicGunRange },
+    isolated: true, note: '지상에서는 기존 보유 자본·아이템을 쓸 수 없어요. 기본 총과 지상 전용 크레딧만 사용해요.'
+  });
+  cloudGroundBroadcast({ type: 'cloud-ground-peer-joined', participant: cloudGroundParticipant(client), count: cloudGroundClients().length }, client);
+}
+function handleCloudGroundMove(client, msg) {
+  if (!client.cloudJoined || !client.cloudInGround) return;
+  const x = Number(msg.x);
+  const y = Number(msg.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const now = Date.now();
+  if (client.cloudGroundLastMoveAt && now - client.cloudGroundLastMoveAt < 25) return;
+  client.cloudGroundLastMoveAt = now;
+  client.cloudGroundX = Math.max(20, Math.min(CLOUD_GROUND.width - 20, x));
+  client.cloudGroundY = Math.max(20, Math.min(CLOUD_GROUND.height - 20, y));
+  cloudGroundBroadcast({ type: 'cloud-ground-move', id: client.id, x: Math.round(client.cloudGroundX), y: Math.round(client.cloudGroundY) }, client);
+}
+function handleCloudGroundLeave(client) {
+  if (!client.cloudInGround) return;
+  client.cloudInGround = false;
+  cloudGroundBroadcast({ type: 'cloud-ground-left', id: client.id, count: cloudGroundClients().length });
+}
+async function handleCloudGroundAttack(client, msg) {
+  if (!client.cloudJoined || !client.cloudInGround) return;
+  const now = Date.now();
+  const reject = (code, message, extra = {}) => safeSend(client.ws, { type: 'cloud-error', code, message, ...extra });
+  if (client.cloudGroundKoUntil && client.cloudGroundKoUntil > now) { reject('knocked_out', '쓰러진 상태에서는 쏠 수 없어요.'); return; }
+  const lv = Math.max(1, client.cloudGroundWeaponLevel || 1);
+  const damage = CLOUD_GROUND.basicGunDamage + (lv - 1) * CLOUD_GROUND.upgradeDamagePerLevel;
+  const cooldownMs = 420;
+  if (now - (client.cloudGroundLastAttackAt || 0) < cooldownMs) { reject('attack_cooldown', '아직 총이 식지 않았어요.'); return; }
+  const ax = Number(client.cloudGroundX) || CLOUD_GROUND.spawn.x;
+  const ay = Number(client.cloudGroundY) || CLOUD_GROUND.spawn.y;
+  const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+  const hasAim = Number.isFinite(Number(msg.aimX)) && Number.isFinite(Number(msg.aimY));
+  let aimX = hasAim ? Number(msg.aimX) : ax;
+  let aimY = hasAim ? Number(msg.aimY) : ay;
+  const cands = cloudGroundClients().filter((c) => c !== client && !(c.cloudGroundKoUntil && c.cloudGroundKoUntil > now));
+  let target = null;
+  if (targetId) {
+    target = cands.find((c) => c.id === targetId) || null;
+    if (target) { aimX = Number(target.cloudGroundX) || 0; aimY = Number(target.cloudGroundY) || 0; }
+  } else if (hasAim) {
+    let dx = aimX - ax;
+    let dy = aimY - ay;
+    let len = Math.hypot(dx, dy);
+    if (len < 1) { dx = 0; dy = 1; len = 1; }
+    const ux = dx / len; const uy = dy / len;
+    const travel = Math.min(len, CLOUD_GROUND.basicGunRange);
+    let best = null; let bestAlong = Infinity;
+    for (const c of cands) {
+      const cx = Number(c.cloudGroundX) || 0; const cy = Number(c.cloudGroundY) || 0;
+      const along = (cx - ax) * ux + (cy - ay) * uy;
+      if (along < 0 || along > travel + 48) continue;
+      const perp = Math.abs((cx - ax) * (-uy) + (cy - ay) * ux);
+      if (perp <= 48 && along < bestAlong) { bestAlong = along; best = c; }
+    }
+    target = best;
+  } else {
+    reject('invalid_target', '조준할 위치나 상대를 지정해 주세요.');
+    return;
+  }
+  client.cloudGroundLastAttackAt = now;
+  const dist = target ? Math.hypot((Number(target.cloudGroundX) || 0) - ax, (Number(target.cloudGroundY) || 0) - ay) : Math.hypot(aimX - ax, aimY - ay);
+  if (!target) {
+    cloudGroundBroadcast({
+      type: 'cloud-ground-attack', attackerId: client.id, attackerNickname: client.nickname,
+      aimX: Math.round(aimX), aimY: Math.round(aimY), damage: 0, miss: true, hits: [], at: now, damageBase: damage, weaponLevel: lv
+    }, client);
+    safeSend(client.ws, { type: 'cloud-ground-attack', attackerId: client.id, attackerNickname: client.nickname, aimX: Math.round(aimX), aimY: Math.round(aimY), damage: 0, miss: true, hits: [], at: now, self: true, weaponLevel: lv });
+    return;
+  }
+  if (dist > CLOUD_GROUND.basicGunRange) { reject('out_of_range', `사거리가 닿지 않아요. (${Math.round(dist)} / ${CLOUD_GROUND.basicGunRange})`); return; }
+  const hpBefore = target.cloudGroundHp == null ? CLOUD_FIGHT_HP_MAX : target.cloudGroundHp;
+  const hp = Math.max(0, hpBefore - damage);
+  target.cloudGroundHp = hp;
+  let ko = false;
+  if (hp <= 0) {
+    ko = true;
+    target.cloudGroundKoUntil = now + CLOUD_FIGHT_KO_MS;
+    setTimeout(() => {
+      if (target.cloudGroundKoUntil && target.cloudGroundKoUntil <= Date.now() + 20) {
+        target.cloudGroundKoUntil = 0;
+        target.cloudGroundHp = CLOUD_FIGHT_HP_MAX;
+        target.cloudGroundX = CLOUD_GROUND.spawn.x;
+        target.cloudGroundY = CLOUD_GROUND.spawn.y;
+        cloudGroundBroadcast({ type: 'cloud-ground-respawn', id: target.id, x: target.cloudGroundX, y: target.cloudGroundY, hp: CLOUD_FIGHT_HP_MAX });
+      }
+    }, CLOUD_FIGHT_KO_MS + 10);
+  }
+  const event = {
+    type: 'cloud-ground-attack', attackerId: client.id, attackerNickname: client.nickname,
+    targetId: target.id, targetNickname: target.nickname, aimX: Math.round(aimX), aimY: Math.round(aimY),
+    damage, hp, hpBefore, ko, miss: false, kills: null, heavenUnlocked: false, animalKill: false, at: now, weaponLevel: lv,
+    hits: [{ id: target.id, nickname: target.nickname, damage, hp, hpBefore, ko }]
+  };
+  let killerGround = null;
+  if (ko && client.account) {
+    const killerUsername = client.account.username;
+    const victimUsername = target.account ? target.account.username : null;
+    const usernames = [killerUsername, victimUsername].filter(Boolean);
+    try {
+      const out = await withCitizenLocks(usernames, async () => {
+        const killerCit = await loadCitizenFor(killerUsername);
+        const g = normalizeGround(killerCit.ground);
+        g.kills += 1;
+        let unlockedNow = false;
+        if (!g.heavenUnlocked && g.kills >= CLOUD_GROUND.heavenKillsRequired) { g.heavenUnlocked = true; unlockedNow = true; }
+        killerCit.ground = g;
+        await saveCitizenFor(killerUsername, killerCit, { skipRegen: true });
+        let victimCit = null;
+        if (victimUsername && victimUsername !== killerUsername) {
+          victimCit = await loadCitizenFor(victimUsername);
+          victimCit.ground = normalizeGround(victimCit.ground);
+          await saveCitizenFor(victimUsername, victimCit, { skipRegen: true });
+        }
+        return { g, unlockedNow, killerCit, victimCit };
+      });
+      killerGround = out.g;
+      event.kills = out.g.kills;
+      event.heavenUnlocked = out.unlockedNow;
+      event.killsToHeaven = Math.max(0, CLOUD_GROUND.heavenKillsRequired - out.g.kills);
+      safeSend(client.ws, { type: 'cloud-ground-state', ground: out.g, heavenUnlocked: out.g.heavenUnlocked });
+      if (out.unlockedNow) {
+        cloudGroundBroadcast({ type: 'cloud-heaven-unlocked', id: client.id, nickname: client.nickname, kills: out.g.kills, required: CLOUD_GROUND.heavenKillsRequired, at: now, text: `${client.nickname}님이 지상에서 ${CLOUD_GROUND.heavenKillsRequired}명을 쓰러뜨려 '천국' 입장을 해금했어요!` });
+      }
+    } catch (err) { reportDbError('cloud ground kill', err); }
+  }
+  cloudGroundBroadcast(event, null);
+}
+
+// ---- v5.0.0: 7층 클래시 로얄 매칭 · 릴레이 --------------------------------
+function cloudRoyaleClear(client) {
+  const idx = cloudRoyaleWaiters.indexOf(client);
+  if (idx >= 0) cloudRoyaleWaiters.splice(idx, 1);
+  const match = client.cloudRoyale || null;
+  client.cloudRoyale = null;
+  return match;
+}
+function handleCloudRoyaleJoin(client, msg) {
+  if (!client.cloudJoined) return;
+  if ((client.cloudFloor || 1) !== CLOUD_ROYALE.floor) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'floor_restricted', message: '클래시 로얄은 7층 클래시 아레나에서만 즐길 수 있어요.', requiredFloor: CLOUD_ROYALE.floor });
+    return;
+  }
+  if (client.cloudRoyale) { safeSend(client.ws, { type: 'cloud-error', code: 'already_in_match', message: '이미 대전 중이에요.' }); return; }
+  const wi = cloudRoyaleWaiters.indexOf(client);
+  if (wi >= 0) cloudRoyaleWaiters.splice(wi, 1);
+  // 같은 계정의 다른 소켓·이미 대전 중인 사람은 건너뜀
+  let oppIndex = -1;
+  for (let i = 0; i < cloudRoyaleWaiters.length; i += 1) {
+    const w = cloudRoyaleWaiters[i];
+    if (w === client || !w.cloudJoined) continue;
+    if (w.ws.readyState !== w.ws.OPEN) continue;
+    if (w.id === client.id) continue;
+    if (w.cloudRoyale) continue;
+    oppIndex = i; break;
+  }
+  if (oppIndex >= 0) {
+    const opponent = cloudRoyaleWaiters.splice(oppIndex, 1)[0];
+    const matchId = crypto.randomUUID();
+    client.cloudRoyale = { matchId, side: 'right', opponentId: opponent.id, opponentNickname: opponent.nickname };
+    opponent.cloudRoyale = { matchId, side: 'left', opponentId: client.id, opponentNickname: client.nickname };
+    const config = { ...CLOUD_ROYALE };
+    safeSend(client.ws, { type: 'cloud-royale-start', matchId, side: 'right', vsAI: false, opponent: { id: opponent.id, nickname: opponent.nickname, cloudAvatar: opponent.cloudAvatar || null }, config });
+    safeSend(opponent.ws, { type: 'cloud-royale-start', matchId, side: 'left', vsAI: false, opponent: { id: client.id, nickname: client.nickname, cloudAvatar: client.cloudAvatar || null }, config });
+    return;
+  }
+  cloudRoyaleWaiters.push(client);
+  safeSend(client.ws, { type: 'cloud-royale-waiting', queue: cloudRoyaleWaiters.length, config: { ...CLOUD_ROYALE }, vsAI: true, message: '상대를 기다리는 중이에요. AI와 바로 대전할 수도 있어요.' });
+}
+function handleCloudRoyaleAction(client, msg) {
+  if (!client.cloudRoyale) return;
+  const opp = cloudClients.size ? Array.from(cloudClients).find((c) => c.id === client.cloudRoyale.opponentId && c.cloudRoyale && c.cloudRoyale.matchId === client.cloudRoyale.matchId) : null;
+  if (!opp) {
+    safeSend(client.ws, { type: 'cloud-royale-end', matchId: client.cloudRoyale.matchId, reason: 'opponent_left', won: true, text: '상대가 나가서 승리했어요!' });
+    client.cloudRoyale = null;
+    return;
+  }
+  safeSend(opp.ws, { type: 'cloud-royale-action', matchId: client.cloudRoyale.matchId, from: client.id, fromSide: client.cloudRoyale.side, action: msg.action });
+}
+function handleCloudRoyaleLeave(client) {
+  const match = cloudRoyaleClear(client);
+  if (match) {
+    const opp = Array.from(cloudClients).find((c) => c.id === match.opponentId && c.cloudRoyale && c.cloudRoyale.matchId === match.matchId);
+    if (opp) {
+      opp.cloudRoyale = null;
+      safeSend(opp.ws, { type: 'cloud-royale-end', matchId: match.matchId, reason: 'opponent_left', won: true, text: '상대가 나가서 승리했어요!' });
+    }
+  }
+  safeSend(client.ws, { type: 'cloud-royale-left' });
+}
+
+// ---- v5.0.0: 8층 닥터 둠 — 무적 보스의 주기적 공격 패턴 · 사망 시 무손실 1층 귀환 ----
+let cloudDoomPatternIndex = 0;
+async function tickCloudDoom() {
+  const now = Date.now();
+  for (const client of Array.from(cloudClients)) {
+    if (!client.cloudJoined || client.cloudHouse) continue;
+    if ((client.cloudFloor || 1) !== CLOUD_DOOM.floor) continue;
+    if (cloudIsKnockedOut(client)) continue;
+    const dx = (Number(client.cloudX) || 0) - CLOUD_DOOM.x;
+    const dy = (Number(client.cloudY) || 0) - CLOUD_DOOM.y;
+    if (Math.hypot(dx, dy) > CLOUD_DOOM.attackRange) continue;
+    if (now - (client.cloudDoomHitAt || 0) < CLOUD_DOOM.attackCooldownMs) continue;
+    client.cloudDoomHitAt = now;
+    cloudDoomPatternIndex = (cloudDoomPatternIndex + 1) % 3;
+    const pattern = ['energy_blast', 'missile_barrage', 'ground_slam'][cloudDoomPatternIndex];
+    const damage = CLOUD_DOOM.attackDamage + cloudDoomPatternIndex * 10;
+    const hpBefore = cloudHpOf(client);
+    const hp = Math.max(0, hpBefore - damage);
+    client.cloudHp = hp;
+    const killed = hp <= 0;
+    cloudBroadcastFloor(CLOUD_DOOM.floor, {
+      type: 'cloud-doom-attack', floor: CLOUD_DOOM.floor, bossId: 'doom', bossName: CLOUD_DOOM.name,
+      x: CLOUD_DOOM.x, y: CLOUD_DOOM.y, pattern, invincible: Boolean(CLOUD_DOOM.invincible),
+      targetId: client.id, targetNickname: client.nickname, damage, hp, hpBefore, ko: killed, at: now,
+      text: killed ? `${client.nickname}님이 ${CLOUD_DOOM.name}에게 쓰러졌어요. 잃는 것 없이 1층으로 귀환합니다.` : null
+    }, {});
+    if (!killed) continue;
+    safeSend(client.ws, { type: 'cloud-doom-kill', floor: CLOUD_DOOM.floor, targetId: client.id, noLoss: true, loss: 0, returnFloor: CLOUD_DOOM.returnFloor, message: `${CLOUD_DOOM.name}에게 쓰러졌어요. 아무것도 잃지 않고 1층으로 귀환합니다.` });
+    // 무손실: 코인·아이템·계급 변화 없음. HP만 회복하고 1층으로 귀환.
+    client.cloudKoUntil = 0;
+    client.cloudHp = CLOUD_FIGHT_HP_MAX;
+    if (client.account) {
+      try {
+        await withCitizenLock(client.account.username, async () => {
+          const citizen = await loadCitizenFor(client.account.username);
+          citizen.currentFloor = CLOUD_DOOM.returnFloor;
+          await saveCitizenFor(client.account.username, citizen, { skipRegen: true });
+          sendCitizenSnapshotToAccount(client.account.username, citizen);
+        });
+      } catch (err) { reportDbError('cloud doom return save', err); }
+    }
+    moveClientToFloor(client, CLOUD_DOOM.returnFloor, { announce: true });
+  }
+}
+setInterval(() => { tickCloudDoom().catch((err) => reportDbError('cloud doom tick', err)); }, CLOUD_DOOM.patternIntervalMs).unref();
+
 function leaveCloud(client) {
   if (!client.cloudJoined) return;
   if (client.cloudKoimer) { clearTimeout(client.cloudKoimer); client.cloudKoimer = null; }
   client.cloudKoUntil = 0;
   client.cloudHp = CLOUD_FIGHT_HP_MAX;
   client.cloudInArena = false;
+  // v5.0.0: 지상·천국·클래시 로얄 상태 정리
+  if (client.cloudInGround) handleCloudGroundLeave(client);
+  client.cloudInGround = false;
+  client.cloudInHeaven = false;
+  try {
+    const match = cloudRoyaleClear(client);
+    if (match) {
+      const opp = Array.from(cloudClients).find((c) => c.id === match.opponentId && c.cloudRoyale && c.cloudRoyale.matchId === match.matchId);
+      if (opp) { opp.cloudRoyale = null; safeSend(opp.ws, { type: 'cloud-royale-end', matchId: match.matchId, reason: 'opponent_left', won: true, text: '상대가 나가서 승리했어요!' }); }
+    }
+  } catch (_) {}
   if (client.cloudHouse) {
     // v4.4.0: 집 안에 있던 채 연결이 끊기면 같은 집 사람들에게 알립니다.
     const houseOwner = client.cloudHouse.ownerId;
@@ -6852,6 +8042,34 @@ wss.on('connection', (ws, req) => {
         break;
       case 'cloud-leave':
         leaveCloud(client);
+        break;
+      // v5.0.0: 탈것 재소환 · 송금 · 지상 · 클래시 로얄
+      case 'cloud-vehicle-summon':
+        handleCloudVehicleSummon(client, msg);
+        break;
+      case 'cloud-transfer':
+        handleCloudTransferWs(client, msg).catch((err) => { console.error('[cloud] transfer failed:', redactError(err)); });
+        break;
+      case 'cloud-ground-join':
+        handleCloudGroundJoin(client, msg).catch((err) => { console.error('[cloud] ground join failed:', redactError(err)); });
+        break;
+      case 'cloud-ground-move':
+        handleCloudGroundMove(client, msg);
+        break;
+      case 'cloud-ground-leave':
+        handleCloudGroundLeave(client);
+        break;
+      case 'cloud-ground-attack':
+        handleCloudGroundAttack(client, msg).catch((err) => { console.error('[cloud] ground attack failed:', redactError(err)); });
+        break;
+      case 'cloud-royale-join':
+        handleCloudRoyaleJoin(client, msg);
+        break;
+      case 'cloud-royale-action':
+        handleCloudRoyaleAction(client, msg);
+        break;
+      case 'cloud-royale-leave':
+        handleCloudRoyaleLeave(client);
         break;
       case 'presence':
         // v3.8.1: the page reports whether it is actually visible (screen on,

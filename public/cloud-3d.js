@@ -24,14 +24,15 @@
 // - WebGL 미지원 환경에서는 window.SUDACloud3D.available = false → 2D 폴백
 import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSprite, sph, box, cyl, cone, torus, octa, Batcher, EMISSIVE } from '/cloud-kit.js';
 import { buildAvatar, buildVehicle, buildWeapon, WEAPON_SPECS, SKIN_SPECS, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
-import { buildFloorCity, buildHouseInterior, HOUSE_ROOM, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, CITY_BLOCKS_6F, VAULT_SLOTS, HOUSE_KINDS, WORLD_W, WORLD_H, ARENA, WEAPON_SHOP } from '/cloud-city.js';
+import { buildFloorCity, buildHouseInterior, HOUSE_ROOM, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, CITY_BLOCKS_6F, CITY_BLOCKS_7F, CITY_BLOCKS_8F, DOOM_SPOT, ROYALE_SPOT, VAULT_SLOTS, HOUSE_KINDS, WORLD_W, WORLD_H, ARENA, WEAPON_SHOP } from '/cloud-city.js';
 
-// v4.4.0: 차량 모델별 이동 속도 버프 · 점프 상수
+// v5.0.0: 차량 모델별 이동 속도 버프 · 점프 상수
 const VEHICLE_SPEEDS = { compact: 440, sedan: 540, sports: 720, cloud_convertible: 920 };
 const JUMP_MS = 650;
 const JUMP_HEIGHT = 58;
+const MAX_FLOORS = 8;
 
-const VERSION = '4.4.1';
+const VERSION = '5.0.0';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -299,6 +300,111 @@ function createWorld(container) {
   let lastFx = null;
   const avatarRoot = new THREE.Group();
   scene.add(avatarRoot);
+
+  // v5.0.0: 1인칭(FPS) 시점 — 총(원거리 무기)을 들면 기본 1인칭 · 크로스헤어(앱 DOM) · 총기 뷰모델 · 조준선
+  let firstPerson = false;
+  let viewModel = null;
+  let viewModelWeaponId = null;
+  const aimLine = (() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    const mm = new THREE.LineBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.88, depthWrite: false, fog: false });
+    const line = new THREE.Line(geo, mm);
+    line.frustumCulled = false;
+    line.visible = false;
+    line.renderOrder = 23;
+    scene.add(line);
+    const ring = new THREE.Mesh(G.torus(1, 0.08, 6, 24), new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.visible = false;
+    ring.renderOrder = 23;
+    scene.add(ring);
+    return { line, ring, target: null, range: 0 };
+  })();
+  function isGunWeaponId(id) {
+    const sp = id ? WEAPON_SPECS[id] : null;
+    return Boolean(sp && (sp.kind === 'ranged' || sp.kind === 'launcher' || sp.kind === 'jet' || sp.kind === 'tank'));
+  }
+  function setFirstPerson(on) {
+    firstPerson = Boolean(on);
+    return firstPerson;
+  }
+  function toggleFirstPerson() { return setFirstPerson(!firstPerson); }
+  function setAimTarget(wx, wy, range) {
+    if (wx == null || wy == null || !Number.isFinite(Number(wx)) || !Number.isFinite(Number(wy))) { aimLine.target = null; return; }
+    aimLine.target = { x: Number(wx), y: Number(wy) };
+    aimLine.range = Number(range) || 0;
+  }
+  // 화면 좌표(터치/클릭) → 바닥 월드 좌표 (3D 피킹 + y=0 평면 폴백)
+  function groundPointAt(clientX, clientY) {
+    const rect = container.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    if (!raycaster) { raycaster = new THREE.Raycaster(); pointerNdc = new THREE.Vector2(); }
+    pointerNdc.set(nx, ny);
+    raycaster.setFromCamera(pointerNdc, camera);
+    if (village && village.pickables) {
+      const hits = raycaster.intersectObjects(village.pickables, false);
+      if (hits.length) return { x: hits[0].point.x + WORLD_W / 2, y: hits[0].point.z + WORLD_H / 2, y3: hits[0].point.y };
+    }
+    const o = raycaster.ray.origin;
+    const d = raycaster.ray.direction;
+    if (Math.abs(d.y) < 1e-5) return null;
+    const t = -o.y / d.y;
+    if (t < 0) return null;
+    const px = o.x + d.x * t;
+    const pz = o.z + d.z * t;
+    return { x: Math.max(70, Math.min(WORLD_W - 70, px + WORLD_W / 2)), y: Math.max(90, Math.min(WORLD_H - 70, pz + WORLD_H / 2)), y3: 0 };
+  }
+  // 1인칭일 때 화면 중앙(크로스헤어)이 가리키는 바닥 지점 → 조준점
+  function centerAimPoint(rangeHint) {
+    if (!width || !height) return null;
+    const o = camera.position;
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const maxD = Number(rangeHint) || 800;
+    const horiz = Math.hypot(dir.x, dir.z) || 1;
+    // 눈높이에서 지면(y=0)까지의 거리
+    let dist = maxD;
+    if (dir.y < -0.01) dist = Math.min(maxD, -o.y / dir.y);
+    const px = o.x + dir.x * dist;
+    const pz = o.z + dir.z * dist;
+    return {
+      x: Math.max(70, Math.min(WORLD_W - 70, (dir.y < -0.01 ? px : o.x + (dir.x / horiz) * maxD) + WORLD_W / 2)),
+      y: Math.max(90, Math.min(WORLD_H - 70, (dir.y < -0.01 ? pz : o.z + (dir.z / horiz) * maxD) + WORLD_H / 2))
+    };
+  }
+  function updateViewModel(rec) {
+    const wantId = rec && rec.weapon && isGunWeaponId(rec.weapon) ? rec.weapon : null;
+    if (wantId !== viewModelWeaponId) {
+      if (viewModel) { scene.remove(viewModel); viewModel = null; }
+      viewModelWeaponId = wantId;
+      if (wantId) {
+        const holder = new THREE.Group();
+        const w = buildWeapon(wantId, 1);
+        w.group.rotation.y = Math.PI; // +Z 총구 → -Z(화면 앞)
+        w.group.position.set(0, 0, 0);
+        holder.add(w.group);
+        holder.position.set(13, -13, -52);
+        holder.rotation.set(0.02, -0.08, 0.03);
+        viewModel = new THREE.Group();
+        viewModel.add(holder);
+        viewModel.visible = false;
+        scene.add(viewModel);
+      }
+    }
+    if (!viewModel) return;
+    const on = Boolean(firstPerson && wantId);
+    viewModel.visible = on;
+    if (on) {
+      viewModel.position.copy(camera.position);
+      viewModel.quaternion.copy(camera.quaternion);
+      // 공격/이동 시 살짝 흔들리는 반동
+      const bob = rec.speed > 0.05 ? Math.sin(((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000) * 9) * 1.1 * rec.speed : 0;
+      viewModel.children[0].position.set(13 + bob * 0.6, -13 + Math.abs(bob), -52);
+    }
+  }
   // v4.4.0: 귀족 금고 · 경찰 NPC (서버 상태로 동적 갱신) · 점프/피격 이펙트
   const vaultRoot = new THREE.Group();
   vaultRoot.name = 'cloud-vault-runtime';
@@ -328,12 +434,13 @@ function createWorld(container) {
     const g = new THREE.Group();
     g.name = 'vertical-city-layers';
     layerMetas = [];
-    for (let k = 1; k <= 6; k += 1) {
+    for (let k = 1; k <= MAX_FLOORS; k += 1) {
       if (k === f) continue;
-      // v4.4.0: 1~5층에서는 기존처럼 위층 실루엣을 그리지 않아 저사양 GPU 부담을 그대로 유지합니다 (6층에서만 6층 실루엣 포함).
-      if (k === 6 && f !== 6) continue;
-      // 6층은 무거운 6F 도시 + 실내(집)까지 있어 저사양 GPU 보호를 위해 아래 실루엣을 가까운 2개 층만 그립니다.
+      if (k >= 6 && f < 6) continue;
+      if (f >= 6 && k >= 6 && k !== f) continue;
+      // 6층 이상은 무거운 도시 + 실내(집)까지 있어 저사양 GPU 보호를 위해 아래 실루엣을 가까운 2개 층만 그립니다.
       if (f === 6 && (k < 4)) continue;
+      if (f >= 6 && k < f - 2) continue;
       const sub = new THREE.Group();
       sub.name = `city-layer-${k}`;
       const batch = new Batcher();
@@ -378,11 +485,31 @@ function createWorld(container) {
     return g;
   }
 
+  // v5.0.0: 이전 층 그룹 정리 — 공유 지오메트리·재질(userData.shared)은 건드리지 않고, 층에서만 만든 고유분만 dispose 합니다. (모바일 WebGL 메모리 관리)
+  function disposeGroupNonShared(grp) {
+    if (!grp) return 0;
+    let disposed = 0;
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    grp.traverse((o) => {
+      if (!o || !o.isMesh) return;
+      const geos = Array.isArray(o.geometry) ? o.geometry : [o.geometry];
+      for (const g2 of geos) {
+        if (g2 && !(g2.userData && g2.userData.shared) && !seenGeo.has(g2)) { seenGeo.add(g2); try { g2.dispose(); disposed += 1; } catch (_) {} }
+      }
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && !(m.userData && m.userData.shared) && !seenMat.has(m)) { seenMat.add(m); try { m.dispose(); disposed += 1; } catch (_) {} }
+      }
+    });
+    return disposed;
+  }
+
   function setFloor(f) {
-    const nf = Math.max(1, Math.min(6, Math.floor(Number(f) || 1)));
+    const nf = Math.max(1, Math.min(MAX_FLOORS, Math.floor(Number(f) || 1)));
     if (inHouse) {
       // v4.4.0: 집 실내에서 층을 옮기면 도시 그룹을 복원한 뒤 정상적으로 층을 다시 그립니다.
-      if (houseGroup) scene.remove(houseGroup.group);
+      if (houseGroup) { scene.remove(houseGroup.group); disposeGroupNonShared(houseGroup.group); }
       houseGroup = null; inHouse = false; houseInfo = null;
       village = housePrevVillage; layersGroup = housePrevLayers;
       housePrevVillage = null; housePrevLayers = null;
@@ -390,8 +517,9 @@ function createWorld(container) {
       if (layersGroup) layersGroup.visible = true;
     }
     if (village && nf === floor) { cityFloor = nf; if (!seatMap) seatMap = new Map(village.seats.map((s) => [s.id, s])); return village; }
-    if (village) scene.remove(village.group);
-    if (layersGroup) scene.remove(layersGroup);
+    // v5.0.0: 층을 옮길 때 이전 층 그룹을 제거하고 고유 지오메트리·재질을 정리합니다.
+    if (village) { scene.remove(village.group); disposeGroupNonShared(village.group); }
+    if (layersGroup) { scene.remove(layersGroup); disposeGroupNonShared(layersGroup); }
     floor = nf;
     cityFloor = nf;
     village = buildFloorCity(floor);
@@ -1155,7 +1283,7 @@ function createWorld(container) {
       } else if (ridingVeh) {
         baseY = rec.lift - AVATAR_HIP_WORLD + VEHICLE_SEAT_HEIGHT + 1;
       }
-      // v4.4.0: 포물선 점프 (650ms · 최고 58)
+      // v4.4.0: 포물선 점프 (650ms · 최고 58) — v5.0.0: 착지 모션(landing) 추가
       let jumpY = 0;
       let jumpK = 0;
       if (!sitting && rec.jumpAt) {
@@ -1165,13 +1293,19 @@ function createWorld(container) {
           jumpY = 4 * JUMP_HEIGHT * jp * (1 - jp);
           jumpK = Math.sin(Math.PI * jp);
           rec.jumping = true;
-        } else if (jm >= JUMP_MS) { rec.jumpAt = 0; rec.jumping = false; }
+        } else if (jm >= JUMP_MS) { rec.jumpAt = 0; rec.jumping = false; rec.landingAt = nowMs; }
       } else if (sitting) { rec.jumping = false; }
+      const landingK = rec.landingAt && nowMs - rec.landingAt < 240 ? Math.max(0, 1 - (nowMs - rec.landingAt) / 240) : 0;
       rec.jumpHeight = jumpY;
+      rec.jumpK = jumpK;
+      rec.landingK = landingK;
       if (jumpY > (rec.jumpPeak || 0)) rec.jumpPeak = jumpY;
       const av = rec.avatar;
       av.group.position.set(X, baseY + jumpY, Z);
       av.group.rotation.y = rec.yaw;
+      // v5.0.0: 1인칭(FPS) + 총기 — 내 아바타는 숨기고 총기 뷰모델을 카메라 앞에 보여 줍니다.
+      const fpActive = Boolean(firstPerson && weaponActive && isGunWeaponId(rec.weapon) && rec.isMe);
+      av.group.visible = !fpActive;
       // v4.3.0: 손에 든 무기는 2층 이상에서만 보입니다.
       if (av.weaponMesh && av.weaponMesh.group) av.weaponMesh.group.visible = weaponActive;
       // v4.1.0: 업무 의자에 앉아 근무 중이면 타이핑 모션
@@ -1182,7 +1316,7 @@ function createWorld(container) {
       const hitMs = rec.hitAt ? nowMs - rec.hitAt : -1;
       const hitP = hitMs >= 0 && hitMs < 320 ? hitMs / 320 : 0;
       rec.pose = rec.ko ? 'ko' : (sitting ? (rec.working ? 'working' : 'sitting') : (riding ? 'driving' : (atkP > 0 ? 'attacking' : (rec.speed > 0.05 ? 'walking' : 'idle'))));
-      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt, working: rec.working, attack: atkP, hit: hitP, ko: rec.ko });
+      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt, working: rec.working, attack: atkP, hit: hitP, ko: rec.ko, jump: jumpK, landing: landingK });
       // 타격 이펙트: 맞은 순간 잠깐 빛나는 충격 링
       if (rec.hitFx && !(hitMs >= 0 && hitMs < 300)) rec.hitFx.visible = false;
       if (hitMs >= 0 && hitMs < 300) {
@@ -1219,7 +1353,7 @@ function createWorld(container) {
           rec.jetMesh.group.visible = false;
         }
       }
-      rec.shadow.visible = !sitting;
+      rec.shadow.visible = !sitting && !fpActive;
       rec.shadow.position.set(X, rec.lift + 0.5, Z);
       const shK = riding ? 1.55 : 1;
       const shBob = 1 - Math.min(0.1, Math.max(0, rec.speed) * 0.05);
@@ -1253,6 +1387,43 @@ function createWorld(container) {
     const sp = Math.sin(cam.phi), cp = Math.cos(cam.phi);
     camera.position.set(cam.tx + Math.sin(cam.theta) * sp * cam.radius, cam.ty + cp * cam.radius, cam.tz + Math.cos(cam.theta) * sp * cam.radius);
     camera.lookAt(cam.tx, cam.ty, cam.tz);
+    // v5.0.0: 1인칭(FPS) — 총을 들면 기본 1인칭 시점(눈높이 · 바라보는 방향)
+    let fpNow = false;
+    if (firstPerson && meRec && meRec.weaponActive && isGunWeaponId(meRec.weapon) && !inHouse) {
+      const eyeY = (meRec.lift || 0) + 44 + (meRec.jumpHeight || 0);
+      const mx = meRec.wx - WORLD_W / 2;
+      const mz = meRec.wy - WORLD_H / 2;
+      const yaw = meRec.yaw;
+      camera.position.set(mx + Math.sin(yaw) * 4, eyeY, mz + Math.cos(yaw) * 4);
+      camera.lookAt(mx + Math.sin(yaw) * 140, eyeY - 6, mz + Math.cos(yaw) * 140);
+      if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+      fpNow = true;
+    } else if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+    // v5.0.0: 조준선(레이저) — 무기를 들고 조준점이 있으면 내 위치 → 조준점까지 선과 목표 링을 그립니다.
+    if (meRec && meRec.weaponActive && aimLine.target && !inHouse) {
+      const ox = meRec.wx;
+      const oy = meRec.wy;
+      const tdx = aimLine.target.x - ox;
+      const tdy = aimLine.target.y - oy;
+      const tlen = Math.hypot(tdx, tdy) || 1;
+      const maxLen = aimLine.range > 0 ? aimLine.range : tlen;
+      const reach = Math.min(tlen, maxLen);
+      const ex = ox + (tdx / tlen) * reach;
+      const ey2 = oy + (tdy / tlen) * reach;
+      const posAttr = aimLine.line.geometry.attributes.position;
+      posAttr.setXYZ(0, ox - WORLD_W / 2, (meRec.lift || 0) + 34 + (meRec.jumpHeight || 0), oy - WORLD_H / 2);
+      posAttr.setXYZ(1, ex - WORLD_W / 2, 6, ey2 - WORLD_H / 2);
+      posAttr.needsUpdate = true;
+      aimLine.line.geometry.computeBoundingSphere();
+      aimLine.line.visible = true;
+      aimLine.ring.position.set(ex - WORLD_W / 2, 3.2, ey2 - WORLD_H / 2);
+      aimLine.ring.scale.setScalar(12);
+      aimLine.ring.visible = true;
+    } else {
+      aimLine.line.visible = false;
+      aimLine.ring.visible = false;
+    }
+    updateViewModel(fpNow ? meRec : null);
     // 줌아웃(도시 전체 보기)에서는 안개를 카메라 거리에 맞춰 밀어내 멀리서도 도시가 선명하게 보이도록 합니다.
     const fogK = Math.max(1, cam.radius / 1050);
     scene.fog.near = baseFogNear * fogK;
@@ -1353,10 +1524,23 @@ function createWorld(container) {
       cameraChanged: Math.abs(cam.theta - cam.tTheta) + Math.abs(cam.phi - cam.tPhi) + Math.abs(cam.radius - cam.tRadius),
       stats: {
         ...st,
+        // v5.0.0: 1인칭(FPS) · 조준선 · 룩모델 · 신규 층/뽑기/아레나/닥터둠
+        firstPerson: Boolean(firstPerson),
+        fpsActive: Boolean(firstPerson && me && me.weaponActive && isGunWeaponId(me.weapon)),
+        viewModel: Boolean(viewModel && viewModel.visible),
+        viewModelWeapon: viewModelWeaponId,
+        aimTarget: aimLine.target ? { x: aimLine.target.x, y: aimLine.target.y, range: aimLine.range } : null,
+        aimLineVisible: Boolean(aimLine.line.visible),
+        gacha: {
+          present: Boolean(st.gacha), height: st.gachaHeight || 0, neon: st.gachaNeon || 0,
+          sign: (() => { const l = (village.labels || []).find((x) => x.id === 'sign-gacha'); return l ? l.text : ''; })()
+        },
+        royale: { present: Boolean(st.royale), towers: st.royaleTowers || 0 },
+        doom: { castle: Boolean(st.doomCastle), model: Boolean(st.doomModel), spot: { ...DOOM_SPOT }, sign: (() => { const l = (village.labels || []).find((x) => x.id === 'sign-doom'); return l ? l.text : ''; })() },
         avatarScale: AVATAR_SCALE,
         avatarHeight: AVATAR_HEIGHT,
         world: { width: WORLD_W, height: WORLD_H },
-        floors: 6,
+        floors: MAX_FLOORS,
         seats: village.seats.length,
         interactives: village.interactives.length,
         pickables: village.pickables.length,
@@ -1468,6 +1652,10 @@ function createWorld(container) {
     setFloor,
     // v4.3.0: 무기 공격 이펙트 재생 (궤적·폭발·섬광) + 무기/전투기 디버그
     playAttackFx,
+    // v5.0.0: 1인칭(FPS) · 조준선 · 화면→지면 조준점 · 탈것/뽑기/아레나/닥터둠
+    setFirstPerson, toggleFirstPerson, getFirstPerson: () => firstPerson, isGunWeaponId,
+    setAimTarget, groundPointAt, centerAimPoint,
+    DOOM_SPOT, ROYALE_SPOT, SEVEN_BLOCKS: CITY_BLOCKS_7F, EIGHT_BLOCKS: CITY_BLOCKS_8F,
     // v4.4.0: 6층 금고/경찰 · 방향 지정 · 포물선 점프
     setVaults, playVaultFx, vaultsDebug, setFacing, startJump, jump: startJump,
     // v4.4.1: 화면 기준 이동 — 카메라 수평 전방/우측 벡터와 화면 입력 → 월드 이동 벡터 변환

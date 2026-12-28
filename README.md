@@ -6,6 +6,16 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v5.0.0 — 초대형 업데이트 (FPS · 강화 · 뽑기 · 로얄 · 사막 · 천국 · 닥터둠)**
+  - 걷는 중 점프 + 자연스러운 점프 모션 + 점프 버튼 확대(92px) · 게임 화면 전체화면 토글(`#cloud-fullscreen-btn`)
+  - 현실 한국 물가(전투기 6,500만 · 탱크 8,000만 · 세단 3,200만 · 펜트하우스 12억) · 음식 16종 추가 · 3D 모델링 디테일(차량 미러/그릴/도어/배기/안테나 · 뽑기 성 · 클래시 아레나 · 닥터 둠 성)
+  - 무기 10종(기본 단검 Lv.1 공격력 5 · 권총 · 기관단총 · 샷건 · 돌격소총 · 저격총 · 수류탄 · 바주카 · 탱크 · 전투기) · 무제한 강화(성공 +1 / 실패 -1, 최소 1, 비용 가격×0.1×lv^1.4, 확률 95%-2.5%×lv) · 이동하며 사격 · 클릭/조준 지점 투사체 + 조준선 + 정확 판정 · 총 들면 기본 1인칭(FPS) 크로스헤어/뷰모델 + 1·3인칭 토글 · PvP 5% 약탈 · 탈것 내구도 HUD/파괴/수리/재소환
+  - 6층 옆 거대 화려한 천상 뽑기 성(1회 500,000원 · 희귀 1만/초희귀 10만/영웅 100만/신화 1,000만/전설 약 1억 · 전설 `플레이보이 팬티`) · 뽑기 연출(빛기둥/폭죽/등급 카드)
+  - 어디서나 누구나 돈 송금 UI/API/WS · 코인 거래소 SVG 차트 + 등락 이유/히스토리 · 5층 귀족도 다른 귀족 금고 약탈 가능 · 근무 최대 12시간(120초)
+  - 7층 클래시 로얄 미니게임(`public/cloud-royale.js`: 프린세스 타워 2 + 킹 타워 1 · 엘릭서 자동 충전 · 4장 덱 · AI/유저 대전)
+  - 지상 사막 서바이벌 + 천국(`public/cloud-ground.js`: 낙하 연출 · 격리 상태 · 거미 NPC 8마리/HP 30/크레딧 150 · 기본 총 Lv.1 공격력 5, 크레딧 업그레이드 · 10킬 시 천국 해금 → 바닷가·강·산·노을 힐링 3D)
+  - 8층 닥터 둠(무적 `invincible: true` 플래그 분리 · 45/55/65 공격 패턴 500ms 틱 · 사망 시 무손실 1층 귀환)
+  - `APP_VERSION` · `package.json` · `sw.js` `SW_VERSION` · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 모두 `5.0.0`으로 올렸습니다.
 - **v4.4.1 — 화면 기준 조이스틱/WASD 이동**
   - 3D 카메라를 드래그로 회전(Orbit yaw)한 상태에서 조이스틱을 밀면 월드 고정 축(X/Y)이 아니라 **현재 화면에서 바라보는 방향**으로 이동합니다. `cloud-3d.js`의 `cameraBasis()`가 수평 전방(`forward = camera -> target`의 XZ 정규화 벡터)과 우측(`right = forward × up`) 벡터를 계산하고, `screenDirToWorld(sx, sy)`가 화면 기준 입력(오른쪽 +x · 아래 +y)을 월드 `(dx, dz)`로 변환합니다 — 조이스틱 위/아래 = `±forward`, 오른쪽/왼쪽 = `±right`. `app.js`는 조이스틱과 WASD(방향키) 입력을 `cloudMoveInputToWorld()`로 함께 변환하며, 2D 폴백에서는 기존처럼 화면 = 월드 축을 그대로 사용합니다.
   - 미니맵/확장 도시 지도 클릭 자동 이동(`myTarget`), 집 실내 이동, 캐릭터 회전(이동 방향 기준 `yaw`), 화면 클릭 방향 자동 공격은 모두 월드 좌표 기준 그대로라 카메라 회전과 충돌하지 않습니다. 검증용으로 `debug.camera.forward/right`, `__sudabangCloud3d().moveBasis/joystick.world/lastMoveInput`을 노출하고, `cloud-verify.mjs`에서 카메라 90°/180° 회전 후 조이스틱 위·오른쪽 및 WASD 이동이 실제 카메라 전방/우측으로 가는지 확인합니다.
@@ -193,7 +203,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "4.4.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "5.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)

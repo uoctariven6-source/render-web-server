@@ -56,7 +56,9 @@ function crescentShape(outerR, innerR, shiftX) {
 export const SKIN_SPECS = {
   skin_golden_knight: { id: 'skin_golden_knight', name: '황금 기사 갑옷', fx: 'golden' },
   skin_diamond_prism: { id: 'skin_diamond_prism', name: '다이아몬드 프리즘 슈트', fx: 'prism' },
-  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', fx: 'galaxy' }
+  skin_galaxy_emperor: { id: 'skin_galaxy_emperor', name: '은하수 황제 로브', fx: 'galaxy' },
+  // v5.0.0: 6층 뽑기 전설 등급 — 장착 가능한 전설 수집품 스킨
+  playboy_panties: { id: 'playboy_panties', name: '플레이보이 팬티', fx: 'playboy' }
 };
 
 export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weaponId = null, skinIdIn = null) {
@@ -497,6 +499,40 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weapo
         skinOrbit.push({ mesh: st, r: 36 + (i % 4) * 8, y: 20 + i * 10, speed: 1.1 + (i % 4) * 0.3, phase: i * 0.9 });
       }
       skinPieces = 36;
+    } else if (skinId === 'playboy_panties') {
+      // v5.0.0: 전설 수집품 '플레이보이 팬티' — 분홍 실크 팬티 + 토끼 엠블럼 + 토끼귀 + 하트 파티클 + 전설 오라
+      const silk = mat('#ff6fb5', { roughness: 0.18, metalness: 0.25, emissive: '#ff5aa8', emissiveDay: 0.35, emissiveNight: 1.4 });
+      const silkLight = mat('#ffd0e8', { roughness: 0.2, metalness: 0.2, emissive: '#ffb8dc', emissiveDay: 0.3, emissiveNight: 1.1 });
+      const black = mat('#1b1b24', { roughness: 0.5 });
+      const white = mat('#ffffff', { roughness: 0.3, emissive: '#ffffff', emissiveDay: 0.3, emissiveNight: 1.0 });
+      // 분홍 실크 팬티 (골반 + 다리 상단)
+      box(sg, silk, 24, 15, 19, 0, 44, 0, { cast: true });
+      torus(sg, silkLight, 12.5, 1.8, 0, 50, 0, { rx: Math.PI / 2, radial: 8, tubular: 28 });
+      sph(sg, silk, 7.5, -9.5, 39, 1, 1.05, 0.85, 1, { cast: true });
+      sph(sg, silk, 7.5, 9.5, 39, 1, 1.05, 0.85, 1, { cast: true });
+      // 앞면 토끼 엠블럼 (흰 테두리 + 검은 토끼 머리)
+      cyl(sg, white, 5.4, 5.4, 1.6, 0, 45, 10.2, { rx: Math.PI / 2 });
+      cyl(sg, black, 4.2, 4.2, 1.9, 0, 45, 10.5, { rx: Math.PI / 2 });
+      sph(sg, white, 1.5, -1.6, 46.4, 11.6, 1, 1, 0.5);
+      sph(sg, white, 1.5, 1.6, 46.4, 11.6, 1, 1, 0.5);
+      box(sg, white, 4.4, 0.8, 0.6, 0, 44.2, 11.6, {});
+      // 토끼귀 + 나비넥타이
+      for (const side of [-1, 1]) {
+        sph(sg, white, 4.4, side * 5.4, 118, -1, 0.55, 2.1, 0.3, { rz: side * 0.22, cast: true });
+        sph(sg, silk, 2.4, side * 5.4, 117, 0.4, 0.55, 1.7, 0.28);
+      }
+      sph(sg, white, 4.2, 0, 84, 12.5, 1.1, 0.7, 0.4);
+      sph(sg, black, 2.2, 0, 84, 13.4, 1, 1, 0.4);
+      // 전설 오라 + 하트 파티클
+      skinGlow = new THREE.Sprite(glowMat('#ff7bc8', 0.55).clone());
+      skinGlow.position.set(0, 62, -18);
+      skinGlow.scale.set(172, 172, 1);
+      sg.add(skinGlow);
+      for (let i = 0; i < 8; i += 1) {
+        const hrt = octa(sg, i % 2 ? silkLight : white, 3.2 + (i % 3) * 0.8, 0, 60, 0);
+        skinOrbit.push({ mesh: hrt, r: 32 + (i % 4) * 8, y: 26 + i * 9, speed: 1.3 + (i % 4) * 0.3, phase: i * 0.8 });
+      }
+      skinPieces = 24;
     }
   }
 
@@ -597,6 +633,21 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = [], weapo
       tArmL = 0.5 * hp; tArmR = 0.5 * hp;
       tLegL = 0.25 * hp; tLegR = 0.25 * hp;
     }
+    // v5.0.0: 점프 중 모션(무릎 굽힘 · 팔 스윙) · 착지 모션(무릎 흡수 · 상체 숙임)
+    const jK = pose.jump != null ? Math.max(0, Math.min(1, Number(pose.jump) || 0)) : 0;
+    const lK = pose.landing != null ? Math.max(0, Math.min(1, Number(pose.landing) || 0)) : 0;
+    if (!ko && !sitting && jK > 0) {
+      tLegL = -0.5 * jK + (cur.legL * 0.35); tLegR = 0.42 * jK + (cur.legR * 0.35);
+      tKneeL = 0.95 * jK; tKneeR = 0.8 * jK;
+      tArmL = -1.35 * jK - 0.15; tArmR = -1.05 * jK + 0.1;
+      tTilt = 0.12 * jK;
+    }
+    if (!ko && !sitting && lK > 0) {
+      tLegL = -0.28 * lK; tLegR = -0.28 * lK;
+      tKneeL = 0.9 * lK; tKneeR = 0.9 * lK;
+      tArmL = 0.42 * lK; tArmR = 0.42 * lK;
+      tTilt = 0.2 * lK;
+    }
     // v4.2.0: KO — 바닥에 쓰러져 눕는 포즈
     if (ko) {
       tLegL = 0.12; tLegR = -0.08; tKneeL = 0.08; tKneeR = 0.05;
@@ -683,6 +734,22 @@ export function buildVehicle(id) {
     box(g, mTrim, 4, 18, 4, spec.wid / 2 - 12, baseY + spec.bodyH + 10, -spec.len / 2 + 10, {});
     box(g, mTrim, spec.wid - 20, 2, 30, 0, baseY + 2, 0, {});
   }
+  // v5.0.0 디테일: 사이드미러 · 그릴 · 도어 라인 · 배기구 · 번호판 · 루프 안테나
+  for (const sx of [-1, 1]) {
+    box(g, mBody, 9, 4.5, 4.5, sx * (spec.wid / 2 + 4), baseY + spec.bodyH + 7, spec.len * 0.14, { cast: true });
+    box(g, mGlass, 6, 3.2, 1.2, sx * (spec.wid / 2 + 5), baseY + spec.bodyH + 7, spec.len * 0.14 - 2.4, {});
+    box(g, mTire, 1.6, 1.2, 22, sx * (spec.wid / 2 + 0.4), baseY + 4.4, 0, {});
+  }
+  for (let i = 0; i < 4; i += 1) {
+    box(g, mTrim, 2.4, 2.4, 1.4, -9 + i * 6, baseY + spec.bodyH * 0.5, spec.len / 2 + 2.4, {});
+  }
+  box(g, mTrim, 16, 5, 1.2, 0, baseY + 8, spec.len / 2 + 2.2, {});
+  box(g, mTrim, 16, 5, 1.2, 0, baseY + 8, -spec.len / 2 - 2.2, {});
+  cyl(g, mTire, 2.2, 2.2, 6, spec.wid / 2 - 14, baseY + 2.2, -spec.len / 2 - 3, { rx: Math.PI / 2 });
+  if (spec.cabinH > 0) {
+    box(g, mTrim, 2.4, 8, 2.4, 0, baseY + spec.bodyH + spec.cabinH + 6, -spec.len * 0.18, {});
+    for (const sx of [-1, 1]) box(g, mGlass, 1.4, spec.cabinH - 10, spec.cabinLen * 0.44, sx * (spec.wid / 2 - 6.2), baseY + spec.bodyH + spec.cabinH / 2 + 1, -4, {});
+  }
   let meshCount = 0;
   g.traverse((o) => { if (o.isMesh) meshCount += 1; });
   return { group: g, meshCount, id };
@@ -699,10 +766,15 @@ function mSoftPuff() {
 // 로컬 +Z 가 앞(총구/칼끝) 방향입니다. 아바타 손 장착(raw 단위)과 매장 진열(확대)에 같이 씁니다.
 // ---------------------------------------------------------------------------
 export const WEAPON_SPECS = {
-  combat_knife: { kind: 'melee', name: '전술 단검' },
+  combat_knife: { kind: 'melee', name: '기본 단검' },
   pistol: { kind: 'ranged', name: '권총' },
+  smg: { kind: 'ranged', name: '기관단총' },
+  shotgun: { kind: 'ranged', name: '샷건' },
   rifle: { kind: 'ranged', name: '돌격 소총' },
+  sniper: { kind: 'ranged', name: '저격총' },
   grenade: { kind: 'aoe', name: '수류탄' },
+  bazooka: { kind: 'launcher', name: '바주카' },
+  tank: { kind: 'tank', name: '탱크' },
   cloud_jet: { kind: 'jet', name: '구름 전투기' }
 };
 
@@ -785,6 +857,61 @@ function buildWeaponProto(id) {
       box(g, mJetDark, 4, 4, 22, side * 20, 21, -2, {});
     }
     box(g, gold, 6, 1.2, 40, 0, 38.6, 20, {});
+  } else if (id === 'smg') {
+    // 기관단총 — 짧은 총신 · 탄창 · 접이식 개머리판
+    box(g, dark, 3.2, 4.0, 18, 0, 2.6, 4, { cast: true });
+    cyl(g, steel, 1.1, 1.1, 14, 0, 3.0, 19, { rx: Math.PI / 2, cast: true });
+    cyl(g, dark, 1.6, 1.6, 5, 0, 3.0, 27, { rx: Math.PI / 2 });
+    box(g, grip, 2.8, 9, 3.8, 0, -3.2, 2, { rx: 0.16, cast: true });
+    box(g, steel, 2.4, 9, 4.4, 0, -3.4, 9, { rx: -0.12 });
+    box(g, grip, 2.4, 3.2, 10, 0, 3.4, -9, {});
+    sph(g, glow, 0.9, 0, 5.6, 9, 1, 1, 1);
+  } else if (id === 'shotgun') {
+    // 샷건 — 긴 이중 총열 + 펌프 손잡이
+    box(g, grip, 3.6, 4.4, 22, 0, 2.2, -2, { cast: true });
+    cyl(g, steel, 1.6, 1.6, 30, -1.3, 3.6, 22, { rx: Math.PI / 2, cast: true });
+    cyl(g, dark, 1.4, 1.4, 28, 1.4, 2.6, 21, { rx: Math.PI / 2 });
+    box(g, grip, 4.6, 4.6, 9, 0, 1.4, 18, {});
+    box(g, grip, 3.2, 8, 14, 0, -1.6, -14, { rx: 0.18, cast: true });
+    box(g, gold, 2.4, 2.4, 4, 0, 5.4, 4, {});
+  } else if (id === 'sniper') {
+    // 저격총 — 초장 거리 총열 + 스코프 + 양각대
+    box(g, olive, 3.4, 4.6, 28, 0, 2.4, 0, { cast: true });
+    cyl(g, steel, 1.2, 1.2, 42, 0, 2.8, 34, { rx: Math.PI / 2, cast: true });
+    cyl(g, dark, 2.2, 2.2, 7, 0, 2.8, 55, { rx: Math.PI / 2 });
+    cyl(g, dark, 2.4, 2.4, 18, 0, 8.6, 6, { rx: Math.PI / 2 });
+    cyl(g, glow, 1.7, 1.7, 2, 0, 8.6, 15.4, { rx: Math.PI / 2 });
+    box(g, grip, 3.0, 8, 12, 0, -1.8, -16, { rx: 0.16, cast: true });
+    box(g, grip, 2.6, 8, 3.8, 0, -3.0, -2, { rx: 0.2 });
+    box(g, dark, 1.2, 8, 1.2, -3, -2, 40, { rz: 0.35 });
+    box(g, dark, 1.2, 8, 1.2, 3, -2, 40, { rz: -0.35 });
+    box(g, gold, 4.2, 1.2, 5, 0, 5.2, 12, {});
+  } else if (id === 'bazooka') {
+    // 바주카 — 두꺼운 발사관 + 로켓탄 머리 + 손잡이
+    cyl(g, olive, 4.4, 4.4, 56, 0, 6, 4, { rx: Math.PI / 2, cast: true });
+    cone(g, steel, 6.2, 14, 0, 6, 38, { rx: Math.PI / 2, cast: true });
+    cyl(g, dark, 5.4, 5.4, 6, 0, 6, 23, { rx: Math.PI / 2 });
+    cyl(g, dark, 5.4, 5.4, 6, 0, 6, -16, { rx: Math.PI / 2 });
+    box(g, grip, 3.2, 9, 4, 0, -1.2, 2, { rx: 0.08, cast: true });
+    box(g, grip, 3.2, 8, 4, 0, -0.6, 14, { rx: 0.08 });
+    box(g, glow, 2.4, 2.4, 3, 0, 11.4, 18, {});
+    box(g, gold, 5.4, 1.2, 8, 0, 6, -6, {});
+  } else if (id === 'tank') {
+    // 탱크 — 궤도 · 차체 · 포탑 · 포신 (월드 단위, 전투기와 비슷한 크기)
+    const mTank = mat('#5a6b52', { roughness: 0.7, metalness: 0.25 });
+    const mTankDark = mat('#2f3830', { roughness: 0.8, metalness: 0.2 });
+    box(g, mTankDark, 46, 16, 110, 0, 12, 0, { cast: true });
+    for (const side of [-1, 1]) {
+      box(g, mTankDark, 12, 18, 118, side * 26, 11, 0, { cast: true });
+      for (let k = 0; k < 6; k += 1) cyl(g, mTank, 8, 8, 14, side * 26, 9, -46 + k * 18, { rz: Math.PI / 2 });
+    }
+    box(g, mTank, 42, 20, 92, 0, 30, 0, { cast: true });
+    sph(g, mTank, 20, 0, 42, -4, 1.15, 0.72, 1.25, { cast: true });
+    cyl(g, mTank, 10, 12, 16, 0, 52, 0, { cast: true });
+    cyl(g, mTankDark, 5.2, 5.8, 86, 0, 53, 52, { rx: Math.PI / 2, cast: true });
+    cyl(g, mTankDark, 8, 8, 12, 0, 53, 94, { rx: Math.PI / 2 });
+    box(g, glow, 6, 4, 4, 14, 56, 4, {});
+    box(g, gold, 12, 2, 20, 0, 62, -18, {});
   } else {
     box(g, steel, 2, 2, 12, 0, 0, 6, {});
   }

@@ -73,6 +73,26 @@ export const FLOOR_PALETTES = [
     skyTop: '#1a0e4a', skyMid: '#7a55c8', skyBot: '#ffe0a8', fog: '#f0dcff', fogNear: 2800, fogFar: 9200,
     hemiSky: '#fff6e0', hemiGround: '#d9b978', hemiI: 0.64, key: '#fff0c8', keyI: 1.55, keyPos: [420, 840, 360],
     fill: '#c8b8ff', fillI: 0.42, rim: '#ffd76a', rimI: 0.58, exposure: 0.96, sun: 0.8, moon: 0.45, stars: 0.55
+  },
+  // v5.0.0: 7층 · 클래시 아레나 — 왕실 잔디 아레나 · 파란/빨간 진영
+  {
+    id: 'royale', name: '7층 · 클래시 아레나', accent: '#3b7bdb', roof: '#5b9bff', trim: '#fff8e8',
+    ground: '#e6d9a8', road: '#b8a468', lane: '#fff4c8', sidewalk: '#f5ecc8', block: '#efe2b0',
+    grass: '#7fd68e', leaf: '#4fc47a', leaf2: '#9be8a8', trunk: '#8a6a52', water: '#6fc8ff',
+    wall: '#fff6e0', wall2: '#ffe4b8', wall3: '#e6f0ff', glass: '#bfe4ff', counter: '#e8d0a0', table: '#fff0d0', chair: '#3b7bdb',
+    skyTop: '#2e5fc0', skyMid: '#8fc4ff', skyBot: '#ffe8c4', fog: '#cfe4ff', fogNear: 2800, fogFar: 9000,
+    hemiSky: '#f0f8ff', hemiGround: '#c8b878', hemiI: 0.62, key: '#fff4d8', keyI: 1.55, keyPos: [460, 820, 360],
+    fill: '#9fc8ff', fillI: 0.4, rim: '#ffd76a', rimI: 0.48, exposure: 0.95, sun: 0.85, moon: 0.35, stars: 0.4
+  },
+  // v5.0.0: 8층 · 닥터 둠의 성 — 불길한 녹색 마법 불꽃 · 검은 철성
+  {
+    id: 'doom', name: '8층 · 닥터 둠의 성', accent: '#4fd18b', roof: '#3a7a5a', trim: '#b8ffd8',
+    ground: '#2a2c3a', road: '#44485f', lane: '#8fe0a8', sidewalk: '#3a3d52', block: '#333648',
+    grass: '#3a5550', leaf: '#4f8f7a', leaf2: '#7fc8a8', trunk: '#4a4458', water: '#6fe0a8',
+    wall: '#3a3f55', wall2: '#4a5068', wall3: '#2a2e42', glass: '#8fe0b8', counter: '#4a5268', table: '#3f4560', chair: '#4fd18b',
+    skyTop: '#0a0c18', skyMid: '#39304a', skyBot: '#5a5a3a', fog: '#2a2f3a', fogNear: 2500, fogFar: 8000,
+    hemiSky: '#b8c8c0', hemiGround: '#3a4a40', hemiI: 0.52, key: '#c8ffd8', keyI: 1.35, keyPos: [300, 760, 300],
+    fill: '#6fb890', fillI: 0.35, rim: '#4fd18b', rimI: 0.6, exposure: 0.92, sun: 0.25, moon: 0.75, stars: 0.85
   }
 ];
 
@@ -125,8 +145,19 @@ export const CITY_BLOCKS_6F = [
   { id: 'skyvault', name: '귀족 금고', wx: 735, wy: 1425, w: 1160, d: 640, h: 270, kind: 'vault' },
   { id: 'coin', name: '구름 코인 거래소', wx: 3750, wy: 1425, w: 1160, d: 640, h: 240, kind: 'coin' },
   { id: 'palace', name: '황금 궁전', wx: 5265, wy: 1425, w: 1160, d: 640, h: 320, kind: 'palace' },
-  { id: 'crystal', name: '크리스탈 정원', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'crystal' }
+  { id: 'crystal', name: '크리스탈 정원', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'crystal' },
+  // v5.0.0: 6층 옆 매우매우 거대하고 화려한 뽑기 건물 (1회 500,000원)
+  { id: 'gacha', name: '천상 뽑기 성', wx: 2900, wy: 2375, w: 1500, d: 740, h: 420, kind: 'gacha' }
 ];
+// v5.0.0: 7층 클래시 로얄 아레나 · 8층 닥터 둠의 성
+export const CITY_BLOCKS_7F = [
+  { id: 'royale', name: '클래시 아레나', wx: 3000, wy: 2880, w: 2600, d: 1100, kind: 'royale' }
+];
+export const CITY_BLOCKS_8F = [
+  { id: 'doom', name: '닥터 둠의 성', wx: 3000, wy: 1150, w: 2600, d: 1300, kind: 'doom' }
+];
+export const DOOM_SPOT = { x: 3000, y: 1200 };
+export const ROYALE_SPOT = { x: 3000, y: 2880 };
 // 6F 귀족 금고 8개 슬롯 좌표 (server.js CLOUD_VAULT.slots 와 같은 값) — 앞쪽(남쪽 +y)에 경찰 NPC 가 섭니다.
 export const VAULT_SLOTS = [
   { x: 345, y: 1285 }, { x: 605, y: 1285 }, { x: 865, y: 1285 }, { x: 1125, y: 1285 },
@@ -193,10 +224,10 @@ function makeRouletteTexture() {
 // group 은 world 좌표(0..6000, 0..3800)를 그대로 사용하도록 (-WORLD_W/2, 0, -WORLD_H/2)에 놓입니다.
 // ---------------------------------------------------------------------------
 export function buildFloorCity(floor = 1) {
-  const f = Math.max(1, Math.min(6, floor | 0));
+  const f = Math.max(1, Math.min(8, floor | 0));
   const P = FLOOR_PALETTES[f];
   const JOBS = FLOOR_JOBS[f];
-  const BLOCKS = f === 6 ? CITY_BLOCKS_6F : CITY_BLOCKS;
+  const BLOCKS = f === 6 ? CITY_BLOCKS_6F : (f === 7 ? CITY_BLOCKS_7F : (f === 8 ? CITY_BLOCKS_8F : CITY_BLOCKS));
   const root = new THREE.Group();
   root.name = `cloud-city-floor-${f}`;
   root.position.set(-WORLD_W / 2, 0, -WORLD_H / 2);
@@ -208,11 +239,12 @@ export function buildFloorCity(floor = 1) {
   const labels = []; // v4.0.2: 16개 장소 + 광장·엘리베이터 공중 장소명 표지판
   const animated = { mannequins: [], cars: [], elevatorRings: [], lanternGlow: [], water: null, roulette: null };
   const stats = {
-    floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 6,
+    floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 8,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
     mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false, weaponShop: false, weaponLocked: false, weaponDisplays: 0,
-    sixthFloor: f === 6, vaultSlots: 0, vaults: 0, crystalSpires: 0, neonStrips: 0, skyBlocks: 0
+    sixthFloor: f === 6, vaultSlots: 0, vaults: 0, crystalSpires: 0, neonStrips: 0, skyBlocks: 0,
+    gacha: false, gachaHeight: 0, gachaNeon: 0, royale: false, royaleTowers: 0, doomCastle: false, doomModel: false
   };
 
   const M = {
@@ -565,8 +597,8 @@ export function buildFloorCity(floor = 1) {
     for (const [dx, dy] of [[-300, -260], [300, -260], [-300, 260], [300, 260]]) addLamp(cx + dx, cy + dy);
   }
 
-  // v4.4.0: 1~5층 블록 (6층은 아래 6F 전용 블록으로 구성됩니다)
-  if (f !== 6) {
+  // v4.4.0: 1~5층 블록 (6층·7층·8층은 아래 전용 블록으로 구성됩니다)
+  if (f !== 6 && f !== 7 && f !== 8) {
   // ---- 2) 구름 식당 -----------------------------------------------------------
   {
     const b = CITY_BLOCKS.find((x) => x.kind === 'restaurant');
@@ -1615,6 +1647,169 @@ export function buildFloorCity(floor = 1) {
       addAirSign('sign-crystal', '크리스탈 정원', wx, wy + 40, 300, { scaleH: 70, baseY: 0, blockId: 'crystal' });
       stats.skyBlocks += 1;
     }
+
+    // 6-8) v5.0.0 천상 뽑기 성 — 6층 옆 매우매우 거대하고 화려한 뽑기 건물 (1회 500,000원)
+    {
+      const b = BLOCKS.find((x) => x.kind === 'gacha');
+      const { wx, wy, w, d } = b;
+      const pinkNeon = mat('#ff7bd5', { roughness: 0.3, emissive: '#ff6bd0', emissiveDay: 0.8, emissiveNight: 2.4 });
+      const blueNeon = mat('#7bd8ff', { roughness: 0.3, emissive: '#6fcfff', emissiveDay: 0.8, emissiveNight: 2.4 });
+      const starMat = mat('#fff3a8', { roughness: 0.2, metalness: 0.5, emissive: '#ffe066', emissiveDay: 0.6, emissiveNight: 2.2 });
+      // 거대한 다층 성 기단
+      box(root, marbleW, w - 120, 16, d - 120, wx, 8, wy, { receive: true });
+      box(root, darkMarble, w - 260, 22, d - 220, wx, 27, wy, { receive: true });
+      box(root, goldMat, w - 420, 14, d - 320, wx, 45, wy, { receive: true });
+      // 중앙 거대 탑 (높이 420) — 황금 기둥 4개 + 3층 지붕
+      const towerW = 300, towerD = 300;
+      box(root, marbleW, towerW, 300, towerD, wx, 45 + 150, wy, { cast: true });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        cyl(root, goldMat, 14, 16, 300, wx + sx * (towerW / 2 - 12), 45 + 150, wy + sz * (towerD / 2 - 12), { cast: true });
+      }
+      for (let tier = 0; tier < 3; tier += 1) {
+        const ty = 120 + tier * 115;
+        const tw = towerW + 90 - tier * 40;
+        box(root, goldLite, tw, 14, towerD + 90 - tier * 40, wx, ty + 62, wy, { cast: true });
+        box(root, tier % 2 ? pinkNeon : blueNeon, tw - 16, 6, towerD + 74 - tier * 40, wx, ty + 70, wy, {});
+        torus(root, tier % 2 ? blueNeon : pinkNeon, tw / 2 + 18, 5, wx, ty + 44, wy, { rx: Math.PI / 2, radial: 8, tubular: 44 });
+        stats.gachaNeon += 3;
+      }
+      // 옥상 거대 크리스탈 구슬 + 별 + 빛기둥
+      sph(root, crystalMat, 46, wx, 45 + 340, wy, 1, 1, 1);
+      sph(root, starMat, 22, wx, 45 + 420, wy, 1, 1, 1);
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        cone(root, i % 2 ? pinkCrystal : crystalMat, 18, 90, wx + Math.cos(a) * 70, 45 + 360, wy + Math.sin(a) * 70, { cast: true });
+        const beam = box(root, i % 2 ? pinkNeon : blueNeon, 8, 420, 8, wx + Math.cos(a) * (towerW / 2 + 60), 250, wy + Math.sin(a) * (towerD / 2 + 60), {});
+        beam.rotation.z = Math.cos(a) * 0.06;
+        stats.gachaNeon += 1;
+      }
+      // 좌우 거대 날개 탑 + 회전 룰렛 휠 2개
+      for (const side of [-1, 1]) {
+        const sx = wx + side * 430;
+        box(root, marbleW, 250, 220, 250, sx, 45 + 110, wy, { cast: true });
+        cone(root, goldMat, 170, 110, sx, 45 + 275, wy, { cast: true });
+        torus(root, side < 0 ? pinkNeon : blueNeon, 130, 8, sx, 45 + 340, wy, { rx: Math.PI / 2, radial: 8, tubular: 44 });
+        const wheel = torus(root, side < 0 ? pinkNeon : blueNeon, 70, 9, sx, 45 + 195, wy + 130, { radial: 8, tubular: 36 });
+        animated.elevatorRings.push({ mesh: wheel, phase: side * 1.2 });
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k / 6) * Math.PI * 2;
+          sph(root, k % 2 ? goldLite : starMat, 9, sx + Math.cos(a) * 48, 45 + 195 + Math.sin(a) * 48, wy + 132, 1, 1, 1);
+        }
+        stats.gachaNeon += 2;
+      }
+      // 입구 아치 + 선물상자 + 안내
+      const arch = torus(root, goldMat, 110, 12, wx, 45 + 100, wy + d / 2 - 150, { radial: 8, tubular: 40 });
+      box(root, pinkNeon, 200, 12, 10, wx, 45 + 216, wy + d / 2 - 150, {});
+      for (const side of [-1, 1]) cyl(root, goldMat, 16, 18, 180, wx + side * 110, 45 + 90, wy + d / 2 - 150, { cast: true });
+      for (let i = 0; i < 8; i += 1) {
+        const gx = wx - 560 + i * 160;
+        box(root, i % 2 ? pinkCrystal : crystalMat, 44, 44, 44, gx, 68, wy + d / 2 - 70, { cast: true });
+        box(root, goldLite, 48, 6, 48, gx, 92, wy + d / 2 - 70, {});
+      }
+      for (const [lx, ly] of [[wx - 640, wy - 250], [wx + 640, wy - 250], [wx - 640, wy + 260], [wx + 640, wy + 260]]) addLamp(lx, ly);
+      addBench('gacha-bench-0', wx - 200, wy + d / 2 - 40, Math.PI);
+      addBench('gacha-bench-1', wx + 200, wy + d / 2 - 40, Math.PI);
+      addInteract(null, arch, { type: 'shop', shop: 'gacha', label: '천상 뽑기 성 · 1회 500,000원', x: wx, y: wy + d / 2 - 10, marker: false });
+      addSpotRing(wx, wy + d / 2 - 10, '#ff7bd5', 34);
+      addAirSign('sign-gacha', '천상 뽑기 성 (500,000원)', wx, wy - 40, 560, { scaleH: 80, baseY: 480, blockId: 'gacha', bg: 'rgba(255,240,252,0.98)', fg: '#6a1b5a', border: '#ff7bd5' });
+      const gbanner = makeLabelSprite('희귀 1만 · 초희귀 10만 · 영웅 100만 · 신화 1,000만 · 전설 약 1억 (플레이보이 팬티)', { scaleH: 22, w: 760, h: 60, bg: 'rgba(255,250,240,0.97)', fg: '#5a2a00', border: '#ffd24d' });
+      gbanner.position.set(wx, 45 + 250, wy + d / 2 - 60);
+      root.add(gbanner);
+      stats.gacha = true;
+      stats.gachaHeight = 470;
+      stats.gachaNeon += 6;
+      stats.buildings += 1;
+      stats.skyBlocks += 1;
+    }
+  }
+
+  // v5.0.0: 7층 — 클래시 아레나 (클래시 로얄 미니게임 영역)
+  if (f === 7) {
+    const b = BLOCKS.find((x) => x.kind === 'royale');
+    const { wx, wy, w, d } = b;
+    const blueT = mat('#3b7bdb', { roughness: 0.4, emissive: '#3b7bdb', emissiveDay: 0.25, emissiveNight: 1.2 });
+    const redT = mat('#e04a5a', { roughness: 0.4, emissive: '#e04a5a', emissiveDay: 0.25, emissiveNight: 1.2 });
+    const stone = mat('#e8e2d0', { roughness: 0.8 });
+    const gold = mat('#ffd24d', { roughness: 0.3, metalness: 0.4, emissive: '#ffd24d', emissiveDay: 0.25, emissiveNight: 1.1 });
+    box(root, M.grass, w, 1.2, d, wx, 0.8, wy, { receive: true });
+    box(root, M.water, w, 1.4, 70, wx, 1.1, wy, {});
+    for (const bx of [wx - w / 4, wx + w / 4]) box(root, M.wood, 150, 3, 90, bx, 2.6, wy, { cast: true });
+    const tower = (tx, ty, colorMat, h, r) => {
+      cyl(root, stone, r, r + 6, h, tx, h / 2 + 1, ty, { cast: true });
+      cyl(root, colorMat, r - 6, r - 4, 16, tx, h + 10, ty, {});
+      for (let k = 0; k < 4; k += 1) {
+        const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        box(root, stone, 14, 16, 14, tx + Math.cos(a) * (r - 10), h + 24, ty + Math.sin(a) * (r - 10), {});
+      }
+      cone(root, colorMat, r * 0.72, 46, tx, h + 56, ty, { cast: true });
+      sph(root, gold, 8, tx, h + 84, ty, 1, 1, 1);
+      stats.royaleTowers += 1;
+    };
+    tower(wx - 520, wy - 300, blueT, 110, 46);
+    tower(wx + 520, wy - 300, blueT, 110, 46);
+    tower(wx, wy - 340, blueT, 150, 60);
+    tower(wx - 520, wy + 300, redT, 110, 46);
+    tower(wx + 520, wy + 300, redT, 110, 46);
+    tower(wx, wy + 340, redT, 150, 60);
+    for (let i = 0; i < 5; i += 1) addBench(`royale-bench-${i}`, wx - w / 2 + 120 + i * 120, wy - d / 2 - 30, 0);
+    addAirSign('sign-royale', '클래시 아레나', wx, wy - d / 2 - 10, 330, { scaleH: 74, baseY: 0, blockId: 'royale' });
+    const pad = cyl(root, gold, 110, 120, 8, wx, 6, wy + d / 2 - 90, {});
+    torus(root, gold, 110, 5, wx, 11, wy + d / 2 - 90, { rx: Math.PI / 2, radial: 8, tubular: 36 });
+    addInteract(null, pad, { type: 'royale', label: '클래시 로얄 시작 · 7층 아레나', x: wx, y: wy + d / 2 - 90, marker: false });
+    stats.royale = true;
+  }
+
+  // v5.0.0: 8층 — 닥터 둠의 성 (무적 보스)
+  if (f === 8) {
+    const b = BLOCKS.find((x) => x.kind === 'doom');
+    const { wx, wy, w, d } = b;
+    const iron = mat('#2f3548', { roughness: 0.5, metalness: 0.4 });
+    const iron2 = mat('#464d66', { roughness: 0.55, metalness: 0.35 });
+    const greenFlame = mat('#4fd18b', { roughness: 0.25, metalness: 0.2, emissive: '#4fd18b', emissiveDay: 0.7, emissiveNight: 2.4 });
+    const cloak = mat('#2a5a3a', { roughness: 0.7, emissive: '#2a5a3a', emissiveDay: 0.1, emissiveNight: 0.7 });
+    const steel = mat('#b8c4cc', { roughness: 0.3, metalness: 0.6 });
+    box(root, iron, w, 90, 40, wx, 46, wy - d / 2 + 20, { cast: true });
+    box(root, iron, 40, 90, d, wx - w / 2 + 20, 46, wy, { cast: true });
+    box(root, iron, 40, 90, d, wx + w / 2 - 20, 46, wy, { cast: true });
+    for (const sx of [-1, 1]) {
+      cyl(root, iron2, 70, 80, 240, wx + sx * (w / 2 - 80), 120, wy - d / 2 + 80, { cast: true });
+      cone(root, iron, 80, 130, wx + sx * (w / 2 - 80), 305, wy - d / 2 + 80, { cast: true });
+      box(root, greenFlame, 14, 60, 14, wx + sx * 360, 160, wy - d / 2 + 120, {});
+    }
+    for (const [fx, fy] of [[wx - 760, wy], [wx + 760, wy], [wx - 760, wy + 520], [wx + 760, wy + 520]]) {
+      cyl(root, iron, 46, 54, 46, fx, 23, fy, { cast: true });
+      sph(root, greenFlame, 30, fx, 66, fy, 1, 1.5, 1);
+      const ring = torus(root, greenFlame, 46, 4, fx, 96, fy, { rx: Math.PI / 2, radial: 8, tubular: 32 });
+      animated.elevatorRings.push({ mesh: ring, phase: fx * 0.01 });
+    }
+    // 거대 닥터 둠 상 (서버 CLOUD_DOOM x=3000 y=1200) — 무적 초록 오라
+    const dx = DOOM_SPOT.x, dy = DOOM_SPOT.y;
+    const pedestal = cyl(root, iron2, 120, 140, 34, dx, 17, dy, { cast: true });
+    cyl(root, greenFlame, 110, 120, 4, dx, 36, dy, {});
+    box(root, iron, 34, 90, 34, dx - 30, 82, dy, { cast: true });
+    box(root, iron, 34, 90, 34, dx + 30, 82, dy, { cast: true });
+    cone(root, cloak, 120, 200, dx, 128, dy - 6, { cast: true });
+    box(root, cloak, 200, 150, 110, dx, 190, dy, { cast: true });
+    box(root, steel, 70, 16, 70, dx - 128, 236, dy, { cast: true });
+    box(root, steel, 70, 16, 70, dx + 128, 236, dy, { cast: true });
+    box(root, iron, 38, 110, 38, dx - 138, 168, dy + 8, { cast: true });
+    box(root, iron, 38, 110, 38, dx + 138, 168, dy + 8, { cast: true });
+    cyl(root, cloak, 58, 74, 60, dx, 292, dy, { cast: true });
+    box(root, steel, 58, 72, 22, dx, 288, dy + 42, { cast: true });
+    box(root, iron, 10, 12, 6, dx - 16, 298, dy + 54, {});
+    box(root, iron, 10, 12, 6, dx + 16, 298, dy + 54, {});
+    sph(root, greenFlame, 6, dx - 16, 298, dy + 56, 1, 1, 1);
+    sph(root, greenFlame, 6, dx + 16, 298, dy + 56, 1, 1, 1);
+    torus(root, greenFlame, 34, 4, dx, 270, dy + 44, { radial: 8, tubular: 28 });
+    const aura = torus(root, greenFlame, 150, 6, dx, 44, dy, { rx: Math.PI / 2, radial: 8, tubular: 44 });
+    animated.elevatorRings.push({ mesh: aura, phase: 0.4 });
+    box(root, greenFlame, 10, 420, 10, dx, 240, dy - 60, {});
+    box(root, greenFlame, 10, 420, 10, dx + 70, 240, dy + 40, {});
+    addAirSign('sign-doom', '닥터 둠 (무적)', dx, dy + 200, 430, { scaleH: 76, baseY: 0, blockId: 'doom', bg: 'rgba(20,28,24,0.95)', fg: '#b8ffd8', border: '#4fd18b' });
+    addInteract(null, pedestal, { type: 'info', label: '닥터 둠 — 무적 보스', x: dx, y: dy + 150, marker: false });
+    stats.doomCastle = true;
+    stats.doomModel = true;
+    stats.buildings += 1;
   }
 
   // ---- what the world needs ------------------------------------------------------

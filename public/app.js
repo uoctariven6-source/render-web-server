@@ -361,7 +361,48 @@
     cloudJoystick: $('cloud-joystick'),
     cloudJoystickKnob: $('cloud-joystick-knob'),
     cloudJumpBtn: $('cloud-jump-btn'),
-    cloudHotbar: $('cloud-hotbar')
+    cloudHotbar: $('cloud-hotbar'),
+    // v5.0.0: 전체화면 · 지상 · 1인칭(FPS) · 탈것 내구도 · 닥터 둠 · 뽑기 · 클래시 로얄 · 지상/천국
+    cloudFullscreenBtn: $('cloud-fullscreen-btn'),
+    cloudFullscreenLabel: $('cloud-fullscreen-label'),
+    cloudGroundBtn: $('cloud-ground-btn'),
+    cloudFpsToggle: $('cloud-fps-toggle'),
+    cloudFpsToggleLabel: $('cloud-fps-toggle-label'),
+    cloudCrosshair: $('cloud-crosshair'),
+    cloudVehicleHud: $('cloud-vehicle-hud'),
+    cloudVehicleName: $('cloud-vehicle-name'),
+    cloudVehicleFill: $('cloud-vehicle-fill'),
+    cloudVehicleHp: $('cloud-vehicle-hp'),
+    cloudVehicleRepairBtn: $('cloud-vehicle-repair-btn'),
+    cloudVehicleSummonBtn: $('cloud-vehicle-summon-btn'),
+    cloudDoomHud: $('cloud-doom-hud'),
+    cloudDoomHint: $('cloud-doom-hint'),
+    cloudGachaOverlay: $('cloud-gacha-overlay'),
+    cloudGachaCards: $('cloud-gacha-cards'),
+    cloudGachaClose: $('cloud-gacha-close'),
+    cloudGachaFireworks: $('cloud-gacha-fireworks'),
+    cloudRoyaleOverlay: $('cloud-royale-overlay'),
+    cloudRoyaleClose: $('cloud-royale-close'),
+    cloudRoyaleAiBtn: $('cloud-royale-ai-btn'),
+    cloudRoyaleCanvas: $('cloud-royale-canvas'),
+    cloudRoyaleCards: $('cloud-royale-cards'),
+    cloudRoyaleElixirFill: $('cloud-royale-elixir-fill'),
+    cloudRoyaleElixirText: $('cloud-royale-elixir-text'),
+    cloudRoyaleTowers: $('cloud-royale-towers'),
+    cloudRoyaleLog: $('cloud-royale-log'),
+    cloudRoyaleStatus: $('cloud-royale-status'),
+    cloudGroundOverlay: $('cloud-ground-overlay'),
+    cloudGroundCanvasHost: $('cloud-ground-canvas-host'),
+    cloudGroundCredits: $('cloud-ground-credits'),
+    cloudGroundGun: $('cloud-ground-gun'),
+    cloudGroundKills: $('cloud-ground-kills'),
+    cloudGroundUpgradeBtn: $('cloud-ground-upgrade-btn'),
+    cloudHeavenBtn: $('cloud-heaven-btn'),
+    cloudGroundLeaveBtn: $('cloud-ground-leave-btn'),
+    cloudGroundHint: $('cloud-ground-hint'),
+    cloudGroundTitle: $('cloud-ground-title'),
+    cloudFallOverlay: $('cloud-fall-overlay'),
+    cloudFallText: $('cloud-fall-text')
   };
 
   // Hydrate every static [data-icon] slot in index.html with a hand-drawn SVG icon.
@@ -576,7 +617,15 @@
       hotbarKey: '', hotbarBound: false, joystickBound: false,
       // v4.4.0: 집(하우스) 프라이빗 입장 — 주인/초대받은 사람만
       house: null, houseData: null, houseBusy: false, lastHouseDenied: null,
-      lastEnergySyncAt: 0, localEnergyAt: 0
+      lastEnergySyncAt: 0, localEnergyAt: 0,
+      // v5.0.0: 1인칭(FPS) · 조준점 · 탈것 내구도 · 뽑기 · 클래시 로얄 · 지상/천국
+      fpsOverride: null, aimPoint: null, aimPointer: null, lastAimAt: 0,
+      vehicleHp: null, vehicleDown: false, vehicleDownUntil: 0,
+      firstPersonActive: false, crosshairVisible: false,
+      gachaBusy: false, lastGacha: null, gachaOverlayOpen: false, enhanceBusy: false, transferBusy: false, lastEnhance: null,
+      royale: { open: false, game: null, mode: 'idle', matchId: null, side: 'bottom', opponent: null, lastSnapshot: null, pendingStart: null },
+      ground: { open: false, zone: 'ground', scene: null, heavenScene: null, state: null, config: null, gun: null, kills: 0, credits: 0, gunLevel: 1, heavenUnlocked: false, falling: false, lastKill: null },
+      fullscreen: false, doom: null, doomHistory: [], lastError: null, lastDoomEvent: null, lastVehicleEvent: null, lastPvpLoot: null
     }
   };
 
@@ -592,7 +641,10 @@
     { id: 'rose', name: '4층 · 로즈 힐', ground: '#f4d9e8', block: '#fae3ef', lawn: '#f0bfd4', road: '#9c8598', lane: '#fff0f6', accent: '#c53f7a', ink: '#4f2038', labelBg: 'rgba(255,249,252,0.95)', tower: '#ffe0ec' },
     { id: 'starlight', name: '5층 · 별빛 스카이', ground: '#2c3260', block: '#333a72', lawn: '#3f7f8f', road: '#4a518c', lane: '#ffe9a8', accent: '#c9a227', ink: '#f4f6ff', labelBg: 'rgba(20,26,62,0.95)', tower: '#3a4180' },
     // v4.4.0: 6층 천상 궁전 — 황금 대리석 · 크리스털 · 네온 랜드마크
-    { id: 'celestial', name: '6층 · 천상 궁전', ground: '#f4e8cf', block: '#faf0da', lawn: '#c8ece4', road: '#c9a75c', lane: '#fff6d6', accent: '#ffd24d', ink: '#3a2b12', labelBg: 'rgba(255,251,236,0.96)', tower: '#ffe9b0' }
+    { id: 'celestial', name: '6층 · 천상 궁전', ground: '#f4e8cf', block: '#faf0da', lawn: '#c8ece4', road: '#c9a75c', lane: '#fff6d6', accent: '#ffd24d', ink: '#3a2b12', labelBg: 'rgba(255,251,236,0.96)', tower: '#ffe9b0' },
+    // v5.0.0: 7층 클래시 아레나 · 8층 닥터 둠의 성
+    { id: 'royale', name: '7층 · 클래시 아레나', ground: '#e6d9a8', block: '#efe2b0', lawn: '#7fd68e', road: '#b8a468', lane: '#fff4c8', accent: '#3b7bdb', ink: '#1a244f', labelBg: 'rgba(255,255,255,0.94)', tower: '#cfe4ff' },
+    { id: 'doom', name: '8층 · 닥터 둠의 성', ground: '#2a2c3a', block: '#333648', lawn: '#3a5550', road: '#44485f', lane: '#8fe0a8', accent: '#4fd18b', ink: '#dfffee', labelBg: 'rgba(16,22,20,0.95)', tower: '#3a4a42' }
   ];
   const CLOUD_CITY_BLOCKS = [
     { id: 'restaurant', name: '구름 식당', wx: 735, wy: 440, w: 1160, d: 640, kind: 'restaurant' },
@@ -625,15 +677,29 @@
     { id: 'skyvault', name: '귀족 금고', wx: 735, wy: 1425, w: 1160, d: 640, kind: 'vault' },
     { id: 'coin', name: '구름 코인 거래소', wx: 3750, wy: 1425, w: 1160, d: 640, kind: 'coin' },
     { id: 'palace', name: '황금 궁전', wx: 5265, wy: 1425, w: 1160, d: 640, kind: 'palace' },
-    { id: 'crystal', name: '크리스탈 정원', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'crystal' }
+    { id: 'crystal', name: '크리스탈 정원', wx: 735, wy: 2375, w: 1300, d: 740, kind: 'crystal' },
+    // v5.0.0: 6층 옆 매우매우 거대하고 화려한 뽑기 건물 (1회 500,000원)
+    { id: 'gacha', name: '천상 뽑기 성', wx: 2900, wy: 2375, w: 1500, d: 740, kind: 'gacha' }
   ];
+  const CLOUD_CITY_BLOCKS_7F = [
+    { id: 'royale', name: '클래시 아레나', wx: 3000, wy: 2880, w: 2600, d: 1100, kind: 'royale' }
+  ];
+  const CLOUD_CITY_BLOCKS_8F = [
+    { id: 'doom', name: '닥터 둠의 성', wx: 3000, wy: 1150, w: 2600, d: 1300, kind: 'doom' }
+  ];
+  const CLOUD_DOOM_SPOT = { x: 3000, y: 1200 };
+  const CLOUD_ROYALE_SPOT = { x: 3000, y: 2880 };
   // v4.4.0: 6층 귀족 금고 슬롯 좌표 (server.js CLOUD_VAULT.slots · cloud-city.js VAULT_SLOTS 와 같은 값)
   const CLOUD_VAULT_SLOTS = [
     { x: 345, y: 1285 }, { x: 605, y: 1285 }, { x: 865, y: 1285 }, { x: 1125, y: 1285 },
     { x: 345, y: 1545 }, { x: 605, y: 1545 }, { x: 865, y: 1545 }, { x: 1125, y: 1545 }
   ];
   function cloudBlocksForFloor(floor) {
-    return Number(floor) === 6 ? CLOUD_CITY_BLOCKS_6F : CLOUD_CITY_BLOCKS;
+    const f = Number(floor);
+    if (f === 6) return CLOUD_CITY_BLOCKS_6F;
+    if (f === 7) return CLOUD_CITY_BLOCKS_7F;
+    if (f === 8) return CLOUD_CITY_BLOCKS_8F;
+    return CLOUD_CITY_BLOCKS;
   }
   // v4.1.0: 미니맵/지도용 직업 id (층별 cloud-city.js FLOOR_JOBS·server.js CLOUD_JOBS 순서와 같음)
   const CLOUD_JOB_IDS = [
@@ -643,7 +709,7 @@
     ['tech', 'design'],
     ['gallery', 'law'],
     ['council', 'venture'],
-    null
+    null, null, null
   ];
   const CLOUD_FLOOR_JOBS = [
     null,
@@ -652,7 +718,7 @@
     ['테크 랩', '디자인 스튜디오'],
     ['아트 갤러리', '하늘 법무법인'],
     ['하늘 의회', '벤처 캐피탈'],
-    null
+    null, null, null
   ];
   const CLOUD_CITY_ROADS = {
     horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
@@ -666,7 +732,7 @@
     ['테크 랩', '디자인'],
     ['갤러리', '법무'],
     ['의회', '벤처'],
-    null
+    null, null, null
   ];
   // v4.0.2: 장소 설명 (확장 도시 지도 · 목록)
   const CLOUD_PLACE_META = {
@@ -698,7 +764,11 @@
     skyvault: { short: '금고', tag: '6F', desc: '귀족 금고 · 5층 귀족은 경찰 고용, 2~4층 강도는 경찰을 물리치고 20% 약탈' },
     coin: { short: '코인', tag: '6F', desc: '구름 코인 거래소 · 시세 변동 · 매수/매도' },
     palace: { short: '궁전', tag: '랜드마크', desc: '황금 궁전 · 6층 천상 궁전의 상징' },
-    crystal: { short: '크리스탈', tag: '랜드마크', desc: '크리스탈 정원 · 하늘빛 크리스털 군락' }
+    crystal: { short: '크리스탈', tag: '랜드마크', desc: '크리스탈 정원 · 하늘빛 크리스털 군락' },
+    // v5.0.0: 6층 천상 뽑기 성 · 7층 클래시 아레나 · 8층 닥터 둠의 성
+    gacha: { short: '뽑기', tag: '6F', desc: '천상 뽑기 성 · 1회 500,000원 · 희귀(1만)·초희귀(10만)·영웅(100만)·신화(1,000만)·전설(약 1억)' },
+    royale: { short: '아레나', tag: '7F', desc: '7층 클래시 아레나 · 클래시 로얄 실시간 미니게임 (프린세스 타워 2 + 킹 타워 1 · 엘릭서 · 4장 덱 · AI/유저 대전)' },
+    doom: { short: '닥터둠', tag: '8F', desc: '8층 닥터 둠의 성 · 무적 보스 닥터 둠 — 쓰러지면 잃는 것 없이 1층 귀환' }
   };
   // v4.0.2: 확장 지도에서 장소를 누를 때 자동으로 걸어갈 좌표 (시설 앞/안)
   function cloudPlaceTarget(id) {
@@ -714,6 +784,9 @@
     if (b.kind === 'coin') return { x: b.wx, y: b.wy + b.d / 2 - 60 };
     if (b.kind === 'palace') return { x: b.wx, y: b.wy + 220 };
     if (b.kind === 'crystal') return { x: b.wx, y: b.wy + 40 };
+    if (b.kind === 'gacha') return { x: b.wx, y: b.wy + b.d / 2 - 10 };
+    if (b.kind === 'royale') return { x: b.wx, y: b.wy + b.d / 2 - 90 };
+    if (b.kind === 'doom') return { x: b.wx, y: CLOUD_DOOM_SPOT.y + 160 };
     switch (b.kind) {
       case 'restaurant': return { x: b.wx + 140, y: b.wy - b.d / 2 + 128 };
       case 'cafe': return { x: b.wx - b.w / 2 + 170, y: b.wy + 70 };
@@ -738,7 +811,8 @@
     weapon: '#f2e2c9',
     housing: '#eafaf0', park: '#e2f8e8', sports: '#e3f4ff', garden: '#eefbe6', farm: '#fbf6dc',
     sky_dining: '#fff0c8', sky_boutique: '#ffe4f4', sky_housing: '#f6e8c8', vault: '#ffe8a8',
-    coin: '#e6e0ff', palace: '#ffe0a0', crystal: '#dff6ff'
+    coin: '#e6e0ff', palace: '#ffe0a0', crystal: '#dff6ff',
+    gacha: '#ffd8f2', royale: '#dcecff', doom: '#cfe8dc'
   };
   const CLOUD_HEARING_RADIUS = 780;
   const CLOUD_CLOSE_RADIUS = 170; // world units — full clarity inside this distance
@@ -749,11 +823,21 @@
   function cloudVehicleSpeedOf(vehicleId) { return CLOUD_VEHICLE_SPEEDS[vehicleId] || CLOUD_VEHICLE_SPEED; }
   // v4.4.0: 6층 진입 규칙 — tier 1 은 6층 예외 불가, tier 2 이상은 입장 가능 (2~4 강도 · 5 귀족)
   const CLOUD_FLOOR6_MIN_TIER = 2;
+  const CLOUD_FLOOR7_MIN_TIER = 2;
+  const CLOUD_FLOOR8_MIN_TIER = 3;
+  function cloudFloorMinTierClient(floor) {
+    const f = Number(floor) || 1;
+    if (f === 6) return CLOUD_FLOOR6_MIN_TIER;
+    if (f === 7) return CLOUD_FLOOR7_MIN_TIER;
+    if (f === 8) return CLOUD_FLOOR8_MIN_TIER;
+    return 1;
+  }
   function cloudCanEnterFloorClient(tier, floor) {
     const t = Math.max(1, Math.min(5, Number(tier) || 1));
     const f = Math.floor(Number(floor) || 1);
-    if (f < 1 || f > 6) return false;
-    if (f === 6) return t >= CLOUD_FLOOR6_MIN_TIER;
+    if (f < 1 || f > 8) return false;
+    const minTier = cloudFloorMinTierClient(f);
+    if (minTier > 1) return t >= minTier;
     return f <= t;
   }
   const CLOUD_SEAT_NEAR = 86; // 좌석 '앉기' 프롬프트 거리
@@ -770,12 +854,40 @@
   const CLOUD_ENERGY_REGEN_MS = 5000;
   // v4.3.0: 서버 CLOUD_ITEMS 의 무기와 같은 값 (카탈로그 로드 전 폴백)
   const CLOUD_WEAPON_FALLBACK = {
-    combat_knife: { id: 'combat_knife', name: '전술 단검', kind: 'weapon', price: 35000, weapon: 'melee', damage: 25, range: 160, cooldownMs: 550, aoeRadius: 0, rideSpeed: 0 },
-    pistol: { id: 'pistol', name: '권총', kind: 'weapon', price: 120000, weapon: 'ranged', damage: 30, range: 520, cooldownMs: 700, aoeRadius: 0, rideSpeed: 0 },
-    rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', price: 280000, weapon: 'ranged', damage: 38, range: 650, cooldownMs: 600, aoeRadius: 0, rideSpeed: 0 },
-    grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', price: 65000, weapon: 'aoe', damage: 45, range: 420, cooldownMs: 1200, aoeRadius: 150, rideSpeed: 0 },
-    cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', price: 1500000, weapon: 'jet', damage: 55, range: 850, cooldownMs: 950, aoeRadius: 0, rideSpeed: 620 }
+    combat_knife: { id: 'combat_knife', name: '기본 단검', kind: 'weapon', price: 35000, weapon: 'melee', damage: 5, range: 150, cooldownMs: 550, aoeRadius: 0, rideSpeed: 0, durability: 0 },
+    pistol: { id: 'pistol', name: '권총', kind: 'weapon', price: 4500000, weapon: 'ranged', damage: 12, range: 520, cooldownMs: 650, aoeRadius: 0, rideSpeed: 0 },
+    smg: { id: 'smg', name: '기관단총', kind: 'weapon', price: 9000000, weapon: 'ranged', damage: 8, range: 480, cooldownMs: 220, aoeRadius: 0, rideSpeed: 0 },
+    shotgun: { id: 'shotgun', name: '샷건', kind: 'weapon', price: 12000000, weapon: 'ranged', damage: 28, range: 260, cooldownMs: 900, aoeRadius: 0, rideSpeed: 0 },
+    rifle: { id: 'rifle', name: '돌격 소총', kind: 'weapon', price: 18000000, weapon: 'ranged', damage: 16, range: 650, cooldownMs: 420, aoeRadius: 0, rideSpeed: 0 },
+    sniper: { id: 'sniper', name: '저격총', kind: 'weapon', price: 25000000, weapon: 'ranged', damage: 55, range: 1100, cooldownMs: 1600, aoeRadius: 0, rideSpeed: 0 },
+    grenade: { id: 'grenade', name: '수류탄', kind: 'weapon', price: 800000, weapon: 'aoe', damage: 30, range: 420, cooldownMs: 1200, aoeRadius: 150, rideSpeed: 0 },
+    bazooka: { id: 'bazooka', name: '바주카', kind: 'weapon', price: 45000000, weapon: 'launcher', damage: 70, range: 900, cooldownMs: 2200, aoeRadius: 180, rideSpeed: 0 },
+    tank: { id: 'tank', name: '탱크', kind: 'weapon', price: 80000000, weapon: 'tank', damage: 45, range: 800, cooldownMs: 1400, aoeRadius: 120, rideSpeed: 300, durability: 900 },
+    cloud_jet: { id: 'cloud_jet', name: '구름 전투기', kind: 'weapon', price: 65000000, weapon: 'jet', damage: 30, range: 850, cooldownMs: 500, aoeRadius: 0, rideSpeed: 620, durability: 500 }
   };
+  // v5.0.0: 무기 강화 — 성공 시 +1 · 실패 시 -1(최소 1) · 상한 없음 · 레벨이 오를수록 비용 상승
+  const CLOUD_ENHANCE = { maxLevel: 9999, minLevel: 1, damagePerLevel: 0.1, costBaseRate: 0.1, costExponent: 1.4, minCost: 1000, baseChance: 0.95, chanceDropPerLevel: 0.025, minChance: 0.3 };
+  function cloudWeaponLevelOf(weaponId) {
+    const cit = cloudCitizen();
+    const lv = cit && cit.equipped && cit.equipped.weaponLevels ? cit.equipped.weaponLevels[weaponId] : 1;
+    return Math.max(1, Math.floor(Number(lv) || 1));
+  }
+  function cloudWeaponDamageAtClient(item, level) {
+    const lv = Math.max(1, Math.min(CLOUD_ENHANCE.maxLevel, Math.floor(Number(level) || 1)));
+    return Math.max(1, Math.round((Number(item && item.damage) || 0) * (1 + CLOUD_ENHANCE.damagePerLevel * (lv - 1))));
+  }
+  function cloudEnhanceCostClient(item, level) {
+    const lv = Math.max(1, Math.floor(Number(level) || 1));
+    return Math.max(CLOUD_ENHANCE.minCost, Math.round((Number(item && item.price) || 0) * CLOUD_ENHANCE.costBaseRate * Math.pow(lv, CLOUD_ENHANCE.costExponent)));
+  }
+  function cloudEnhanceChanceClient(level) {
+    const lv = Math.max(1, Math.floor(Number(level) || 1));
+    return Math.max(CLOUD_ENHANCE.minChance, Math.round((CLOUD_ENHANCE.baseChance - CLOUD_ENHANCE.chanceDropPerLevel * (lv - 1)) * 1000) / 1000);
+  }
+  function cloudIsGunWeapon(item) {
+    const k = item && item.weapon;
+    return k === 'ranged' || k === 'launcher' || k === 'jet' || k === 'tank';
+  }
   // v4.2.0: 구름 결투장 — 서버 CLOUD_ARENA/CLOUD_FIGHT_* 와 같은 값.
   // v4.3.0: 1층은 이 무대 안에서만 맨손 전투 · 2층 이상은 어디서나 자유 전투(장착 무기 또는 맨손).
   const CLOUD_ARENA_ZONE = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
@@ -7102,6 +7214,12 @@
         c.lostSince = 0;
         c.three.frame(dt, ts || 0, { participants: cloudSnapshotParticipants() });
       }
+      // v5.0.0: 1인칭(FPS)이면 크로스헤어(화면 중앙)가 가리키는 곳을 조준점으로 유지
+      if (c.firstPersonActive && cloudIsGunWeapon(cloudActiveWeapon()) && !c.house && typeof c.three.centerAimPoint === 'function') {
+        const statsFps = cloudFightStats();
+        const ap = c.three.centerAimPoint(statsFps.range);
+        if (ap) { c.aimPoint = { x: ap.x, y: ap.y }; if (typeof c.three.setAimTarget === 'function') c.three.setAimTarget(ap.x, ap.y, statsFps.range); }
+      }
       for (const p of c.participants.values()) updateCloudParticipantDom(p);
       updateCloudBubbleDistances(false);
       if (c.popoverId) positionCloudPopover();
@@ -7202,7 +7320,7 @@
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap') || target.closest('.cloud-fight-hud') || target.closest('.cloud-ko-banner') || target.closest('.cloud-joystick') || target.closest('.cloud-jump-btn') || target.closest('.cloud-hotbar') || target.closest('.cloud-floor-bar'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap') || target.closest('.cloud-fight-hud') || target.closest('.cloud-ko-banner') || target.closest('.cloud-joystick') || target.closest('.cloud-jump-btn') || target.closest('.cloud-hotbar') || target.closest('.cloud-floor-bar') || target.closest('.cloud-gacha-overlay') || target.closest('.cloud-royale-overlay') || target.closest('.cloud-ground-overlay') || target.closest('.cloud-vehicle-hud') || target.closest('.cloud-doom-hud'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
@@ -7237,7 +7355,18 @@
         return;
       }
       const drag = c.view.drag;
-      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag || drag.pointerId !== event.pointerId) {
+        // v5.0.0: 드래그 중이 아닐 때 포인터 위치로 조준선 갱신
+        if (c.open && c.joined && c.mode3d && c.three && cloudWeaponAutofireActive() && typeof c.three.groundPointAt === 'function') {
+          const nowP = Date.now();
+          if (nowP - (c.lastAimMoveAt || 0) > 40) {
+            c.lastAimMoveAt = nowP;
+            const gp = c.three.groundPointAt(event.clientX, event.clientY);
+            if (gp) { c.aimPoint = { x: gp.x, y: gp.y }; if (typeof c.three.setAimTarget === 'function') c.three.setAimTarget(gp.x, gp.y, cloudFightStats().range); }
+          }
+        }
+        return;
+      }
       const dx = event.clientX - drag.lastX;
       const dy = event.clientY - drag.lastY;
       drag.lastX = event.clientX;
@@ -7290,7 +7419,8 @@
               // v4.4.0: 무기를 들고 공격 가능한 상태면 클릭/터치한 3D 지점 방향으로 회전하며 자동 공격
               // (의자·시설 클릭은 위에서 이미 우선 처리됨 · 조이스틱/점프/미니맵/UI 버튼은 pointerdown 에서 제외)
               if (cloudWeaponAutofireActive()) {
-                cloudFaceAndAttackAt(hit);
+                const gp = (typeof c.three.groundPointAt === 'function') ? c.three.groundPointAt(event.clientX, event.clientY) : null;
+                cloudFaceAndAttackAt(gp || hit);
                 return;
               }
               if (c.sitting) standUpFromSeat();
@@ -8073,6 +8203,33 @@
         cloudApplyMarkets(msg.markets);
         break;
       }
+      // v5.0.0: 탈것 내구도 · PvP 5% 약탈 · 닥터 둠 · 지상 · 클래시 로얄 · 송금
+      case 'cloud-vehicle-hit': { handleCloudVehicleHit(msg); break; }
+      case 'cloud-vehicle-destroyed': { handleCloudVehicleDestroyed(msg); break; }
+      case 'cloud-vehicle-state': { handleCloudVehicleState(msg); break; }
+      case 'cloud-pvp-loot': { handleCloudPvpLoot(msg); break; }
+      case 'cloud-doom-hit': { handleCloudDoomHit(msg); break; }
+      case 'cloud-doom-attack': { handleCloudDoomAttack(msg); break; }
+      case 'cloud-doom-kill': { handleCloudDoomKill(msg); break; }
+      case 'cloud-transfer': {
+        if (msg.message) showToast(msg.message);
+        ensureCloudCitizen(true);
+        break;
+      }
+      case 'cloud-transfer-ok': {
+        if (msg.citizen) applyCitizenSnapshot(msg.citizen);
+        break;
+      }
+      case 'cloud-ground-joined': case 'cloud-ground-state': case 'cloud-ground-attack': case 'cloud-ground-move': case 'cloud-ground-left': case 'cloud-heaven-unlocked': case 'cloud-ground-respawn': case 'cloud-ground-peer-joined': {
+        handleCloudGroundEvent(msg);
+        break;
+      }
+      case 'cloud-royale-waiting': { handleCloudRoyaleWaiting(msg); break; }
+      case 'cloud-royale-start': { handleCloudRoyaleStart(msg); break; }
+      case 'cloud-royale-action': { handleCloudRoyaleAction(msg); break; }
+      case 'cloud-royale-end': { handleCloudRoyaleEnd(msg); break; }
+      case 'cloud-royale-left': { break; }
+      case 'cloud-attack-ack': { break; }
       case 'cloud-house-entered': {
         handleCloudHouseEntered(msg);
         break;
@@ -8211,6 +8368,7 @@
       }
       case 'cloud-error': {
         const text = msg.message || '구름 공간에 문제가 생겼어요.';
+        c.lastError = { code: msg.code || '', message: text, at: Date.now() };
         if (c.joining) {
           c.joining = false;
           c.rejectedAt = Date.now();
@@ -8306,23 +8464,27 @@
     { floor: 3, name: '3층 · 노을 타운', payMult: 2.2, unlockAt: 400000 },
     { floor: 4, name: '4층 · 로즈 힐', payMult: 3.0, unlockAt: 1500000 },
     { floor: 5, name: '5층 · 별빛 스카이', payMult: 4.2, unlockAt: 5000000 },
-    { floor: 6, name: '6층 · 천상 궁전', payMult: 6.0, unlockAt: 100000, minTier: 2 }
+    { floor: 6, name: '6층 · 천상 궁전', payMult: 6.0, unlockAt: 100000, minTier: 2 },
+    { floor: 7, name: '7층 · 클래시 아레나', payMult: 6.0, unlockAt: 100000, minTier: 2, kind: 'royale' },
+    { floor: 8, name: '8층 · 닥터 둠의 성', payMult: 6.0, unlockAt: 400000, minTier: 3, kind: 'doom' }
   ];
-  const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집', weapon: '무기', skin: '스킨' };
+  const CLOUD_ITEM_KIND_LABEL = { food: '음식', cafe: '카페', mart: '마트', accessory: '악세서리', vehicle: '자동차', home: '집', weapon: '무기', skin: '스킨', collectible: '수집품' };
   const CLOUD_PANEL_TITLES = {
     restaurant: '구름 식당', cafe: '구름 카페', mart: '구름 마트', accessory: '악세서리 상점',
     dealer: '자동차 전시장', housing: '주거 단지 · 내 집', work: '구름 일터 · 근무',
     inventory: '내 가방 · 자산', elevator: '엘리베이터 · 층 이동', info: '구름 도시 안내', casino: '구름 도박장 · 돌림판',
     weapon: '무기 매장',
     sky_dining: '천상 레스토랑', sky_boutique: '천상 부티크 · 스킨', sky_housing: '천상 주거 · 초호화 저택',
-    coin: '구름 코인 거래소', vault: '귀족 금고 · 경찰'
+    coin: '구름 코인 거래소', vault: '귀족 금고 · 경찰',
+    gacha: '천상 뽑기 성 · 1회 500,000원'
   };
 
   function cloudDefaultCitizen() {
     return {
-      accountId: null, guest: true, coins: 0, totalEarned: 0, tier: 1, tierLabel: '1층 새내기', maxTier: 5, maxFloor: 6,
+      accountId: null, guest: true, coins: 0, totalEarned: 0, tier: 1, tierLabel: '1층 새내기', maxTier: 5, maxFloor: 8,
       currentFloor: 1, energy: 100, maxEnergy: 100, owned: [], holdings: {}, holdingsValue: 0,
-      equipped: { accessories: [], vehicle: null, home: null, weapon: null, skin: null, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
+      equipped: { accessories: [], vehicle: null, home: null, weapon: null, skin: null, weaponLevels: {}, buffs: { workMult: 1, workUses: 0, charm: 0, charmUses: 0 } },
+      ground: { credits: 0, kills: 0, spiderKills: 0, weaponLevel: 1, heavenUnlocked: false },
       nextTierAt: 100000, canTierUp: false, thresholds: [100000, 400000, 1500000, 5000000], unlockedFloors: [1], workSession: null
     };
   }
@@ -8355,13 +8517,17 @@
       c.accessories = Array.isArray(cit.equipped.accessories) ? cit.equipped.accessories.slice() : [];
       c.weapon = cit.equipped.weapon || null;
       c.skin = cit.equipped.skin || null;
+      c.weaponLevels = cit.equipped.weaponLevels ? { ...cit.equipped.weaponLevels } : {};
+      if (c.vehicleDown && Date.now() >= (c.vehicleDownUntil || 0)) { c.vehicleDown = false; c.vehicleDownUntil = 0; }
       if (c.you) { c.you.vehicle = c.vehicle; c.you.accessories = c.accessories.slice(); c.you.weapon = c.weapon; c.you.skin = c.skin; c.you.tier = c.tier; }
       const me = c.you ? c.participants.get(c.you.id) : null;
       if (me) { me.vehicle = c.vehicle; me.accessories = c.accessories.slice(); me.weapon = c.weapon; me.skin = c.skin; me.tier = c.tier; renderCloudParticipantArt(me); }
       if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
     }
+    if (cit.ground) { c.groundState = cit.ground; }
     updateCloudHud();
     renderCloudHotbar();
+    syncCloudFpsMode();
     if (c.panel) renderCityPanel();
   }
 
@@ -8426,8 +8592,12 @@
       const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
       const roleTxt = c.floor === 6 && c.role ? ` · ${c.role === 'noble' ? '귀족(금고 주인)' : '강도'}` : '';
       els.cloudSubtitle.textContent = c.floor === 6
-        ? `${nm}${roleTxt} · 초고가 상점·코인 거래소·귀족 금고`
-        : `${nm} · 일하고, 무기로 싸우고, 돌림판으로 돈을 뺏어요`;
+        ? `${nm}${roleTxt} · 초고가 상점·코인 거래소·귀족 금고·뽑기 성`
+        : c.floor === 7
+          ? `${nm} · 클래시 로얄 미니게임 (프린세스 타워 2 + 킹 타워 1 · 엘릭서 · 4장 덱)`
+          : c.floor === 8
+            ? `${nm} · 무적 보스 닥터 둠 — 쓰러지면 잃는 것 없이 1층 귀환`
+            : `${nm} · 일하고, 무기로 싸우고, 돌림판으로 돈을 뺏어요`;
     }
     renderCloudHotbar();
     // v4.0.2: 현재 층의 미니맵·확장 지도 갱신 + 미니맵을 HUD 바로 아래에 배치
@@ -8443,7 +8613,7 @@
     if (!bar.dataset.built) {
       bar.dataset.built = '1';
       bar.textContent = '';
-      for (let n = 1; n <= 6; n += 1) {
+      for (let n = 1; n <= 8; n += 1) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cloud-floor-btn';
@@ -8462,20 +8632,28 @@
     }
     for (const btn of bar.querySelectorAll('.cloud-floor-btn')) {
       const n = Number(btn.dataset.floor);
-      // v4.4.0: 6층은 tier 1 잠금(2층 이상 입장) · 2~5층은 n <= tier
-      const locked = n === 6 ? (c.tier || 1) < CLOUD_FLOOR6_MIN_TIER : n > (c.tier || 1);
+      // v5.0.0: 6·7층은 2층 이상, 8층은 3층 이상 · 2~5층은 n <= tier
+      const locked = !cloudCanEnterFloorClient(c.tier || 1, n);
       const active = n === c.floor;
       btn.classList.toggle('locked', locked);
       btn.classList.toggle('active', active);
       btn.classList.toggle('floor6', n === 6);
+      btn.classList.toggle('floor7', n === 7);
+      btn.classList.toggle('floor8', n === 8);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       btn.setAttribute('aria-label', `${cloudFloorLabel(n)}${locked ? ' (잠김)' : ''}`);
       const f = floors.find((x) => Number(x.floor) === n);
+      const minTier = cloudFloorMinTierClient(n);
       btn.title = n === 6
-        ? (locked ? '6층 · 잠금 (2층 이상 입장 가능 · 2~4층 강도 / 5층 귀족)' : `${cloudFloorLabel(n)} · 2~4층 강도 / 5층 귀족(금고 주인)`)
-        : (locked
-          ? `${n}층 · 잠금 (${n}층 계급 필요 · 누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})`
-          : `${cloudFloorLabel(n)}${f && f.payMult ? ` · 보상 ×${f.payMult}` : ''}`);
+        ? (locked ? '6층 · 잠금 (2층 이상 입장 가능 · 2~4층 강도 / 5층 귀족)' : `${cloudFloorLabel(n)} · 2~4층 강도 / 5층 귀족(금고 주인) · 뽑기 성`)
+        : n === 7
+          ? (locked ? '7층 · 잠금 (2층 이상 입장 가능)' : '7층 · 클래시 아레나 — 클래시 로얄 미니게임')
+          : n === 8
+            ? (locked ? '8층 · 잠금 (3층 이상 입장 가능)' : '8층 · 닥터 둠의 성 — 무적 보스 닥터 둠')
+            : (locked
+              ? `${n}층 · 잠금 (${n}층 계급 필요 · 누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})`
+              : `${cloudFloorLabel(n)}${f && f.payMult ? ` · 보상 ×${f.payMult}` : ''}`);
+      if (minTier > 1 && locked) btn.title += ` · ${minTier}층 이상 필요`;
     }
     if (els.cloudRole) {
       const role = c.floor === 6 ? (c.role || (c.tier >= 5 ? 'noble' : c.tier >= 2 ? 'robber' : null)) : null;
@@ -8497,15 +8675,10 @@
     if (c.house) { showToast('집 안에서는 엘리베이터를 탈 수 없어요. 먼저 집 밖으로 나와 주세요.'); return; }
     if (n === c.floor) return;
     if (c.citizenGuest) { needCloudLogin(); return; }
-    if (n === 6 && (c.tier || 1) < CLOUD_FLOOR6_MIN_TIER) {
-      showToast('6층은 2층 이상부터 입장할 수 있어요. (1층 새내기는 예외적으로 6층 진입 불가)');
-      const btn = els.cloudFloorBar && els.cloudFloorBar.querySelector('.cloud-floor-btn[data-floor="6"]');
-      if (btn) { btn.classList.add('shake'); window.setTimeout(() => btn.classList.remove('shake'), 450); }
-      return;
-    }
-    if (n !== 6 && n > (c.tier || 1)) {
-      const f = cloudFloorList().find((x) => Number(x.floor) === n);
-      showToast(`${n}층은 아직 잠겨 있어요. ${n}층 계급(누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})이 필요해요.`);
+    if (!cloudCanEnterFloorClient(c.tier || 1, n)) {
+      const minTier = cloudFloorMinTierClient(n);
+      if (minTier > 1) showToast(`${n}층은 ${minTier}층 이상부터 입장할 수 있어요.`);
+      else { const f = cloudFloorList().find((x) => Number(x.floor) === n); showToast(`${n}층은 아직 잠겨 있어요. ${n}층 계급(누적 수익 ${f && f.unlockAt ? formatWon(f.unlockAt) : '?'})이 필요해요.`); }
       const btn = els.cloudFloorBar && els.cloudFloorBar.querySelector(`.cloud-floor-btn[data-floor="${n}"]`);
       if (btn) { btn.classList.add('shake'); window.setTimeout(() => btn.classList.remove('shake'), 450); }
       return;
@@ -8596,9 +8769,13 @@
     updateCloudHud();
     renderCloudHotbar();
     if (floor === 6) refreshCloudVaults();
+    c.doom = (data && data.doom) || (floor === 8 ? { name: '닥터 둠', invincible: true, x: CLOUD_DOOM_SPOT.x, y: CLOUD_DOOM_SPOT.y } : null);
+    syncCloudFpsMode();
+    updateCloudFightHud(true);
     updateCloudPrompt(true);
     if (c.popoverId) closeCloudPopover();
     refreshCloudWork();
+    if (floor === 7 && !c.royale.open) { showToast('7층 클래시 아레나 · 아레나 중앙의 클래시 로얄 시작대를 눌러 입장해요.'); }
     showToast(`${(c.floorInfo && c.floorInfo.name) || cloudFloorLabel(floor)}으로 이동했어요.`);
   }
 
@@ -8730,6 +8907,7 @@
       return;
     }
     if (it.type === 'house-exit') { exitCloudHouse(); return; }
+    if (it.type === 'royale') { openCloudRoyale({ vsAI: true }); return; }
     if (it.type === 'shop') {
       openCityPanel(it.shop, it.shop === 'housing' ? { homeId: it.homeId } : null);
       if (it.shop === 'coin') refreshCloudMarkets();
@@ -8806,23 +8984,28 @@
       if (panel.kind === 'info') {
         add(mkEl('p', 'cloud-panel-desc', '구름 도시는 1~5층과 6층 천상 궁전으로 이루어져 있어요. 1층에서 근무를 시작해 돈을 모으면 2층 → 5층으로 승급하고, 해금된 층(1 ≤ 층 ≤ 내 계급)은 언제든 자유롭게 오갈 수 있어요. 6층은 2층 이상이면 누구나 입장할 수 있고 2~4층은 강도, 5층 귀족은 금고 주인이에요. 실제 10초가 게임 1시간이고, 1층 시급은 10,000원이에요.'));
         const list = add(mkEl('ul', 'cloud-info-list'));
-        list.appendChild(mkEl('li', '', '일터의 업무용 의자에 앉아 1·2·3시간 근무하면 기운을 조금 쓰고 원을 벌어요. 근무 중이 아닐 땐 5초마다 기운이 +1 천천히 저절로 회복돼요! (최대 100)'));
+        list.appendChild(mkEl('li', '', '일터의 업무용 의자에 앉아 1~12시간(10~120초) 근무하면 기운을 쓰고 원을 벌어요. 근무 중이 아닐 땐 5초마다 기운이 +1 천천히 저절로 회복돼요! (최대 100)'));
         list.appendChild(mkEl('li', '', '구름 도박장의 돌림판 테이블에 2명 이상 앉아 서로 판돈을 걸면, 승자가 판돈 전체를 가져가요.'));
         list.appendChild(mkEl('li', '', '식당·카페 음식은 기운과 근무 보상 버프를, 마트의 네잎클로버는 운 보정을 줘요.'));
-        list.appendChild(mkEl('li', '', '악세서리는 내 아바타에 즉시 장착되고, 자동차를 타면 440 속도로 도로를 달려요.'));
-        list.appendChild(mkEl('li', '', '2층 이상에서는 무기 매장에서 칼·총·폭탄·전투기를 사서 어디서나 자유롭게 싸울 수 있어요. 1층은 결투장 무대 안에서만 맨손 전투!'));
-        list.appendChild(mkEl('li', '', '집을 사면 주거 단지의 내 집에서 쉬어 기운을 100까지 회복할 수 있어요. 내 집 안에는 주인만 들어갈 수 있고, 초대받은 사람만 함께 들어올 수 있어요.'));
-        list.appendChild(mkEl('li', '', '6층 천상 궁전에는 100만 원 이상 초고가 음식, 억 단위 저택, 5천만~5억 원대 화려한 스킨, 귀족 금고와 구름 코인 거래소가 있어요.'));
+        list.appendChild(mkEl('li', '', '악세서리는 내 아바타에 즉시 장착되고, 자동차·탱크·전투기는 내구도가 있어 맞으면 부서지고 강제 하차돼요.'));
+        list.appendChild(mkEl('li', '', '2층 이상에서는 무기 매장에서 기본 단검·권총·기관단총·샷건·돌격소총·저격총·수류탄·바주카·탱크·전투기를 사서 어디서나 싸울 수 있어요. 무기는 상한 없이 강화(성공 +1 · 실패 -1)되고, 총을 들면 기본 1인칭(FPS)으로 전환돼요.'));
+        list.appendChild(mkEl('li', '', '사람을 쓰러뜨리면 상대 보유 현금의 5%를 얻어요. 돈은 층·위치와 상관없이 [가방]에서 누구에게나 송금할 수 있어요.'));
+        list.appendChild(mkEl('li', '', '6층 천상 궁전에는 초고가 음식·억 단위 저택·화려한 스킨·귀족 금고(5층 귀족도 다른 귀족 금고 약탈 가능)·코인 거래소(차트/등락 설명)·1회 500,000원 뽑기 성이 있어요.'));
+        list.appendChild(mkEl('li', '', '7층 클래시 아레나에서는 클래시 로얄 미니게임을, 8층 닥터 둠의 성에서는 무적 보스 닥터 둠을 만나요. [지상] 버튼으로 사막 서바이벌에 도전하고 10킬로 천국을 열어요.'));
       }
       const listEl = add(mkEl('div', 'cloud-floor-list'));
       for (const f of cloudFloorList()) {
         const n = Number(f.floor);
-        const locked = n === 6 ? (c.tier || 1) < CLOUD_FLOOR6_MIN_TIER : n > (c.tier || 1);
+        const locked = !cloudCanEnterFloorClient(c.tier || 1, n);
+        const minTier = cloudFloorMinTierClient(n);
         const row = mkEl('div', 'cloud-floor-row' + (n === c.floor ? ' current' : '') + (locked ? ' locked' : ''));
         const info = mkEl('div', 'cloud-floor-row-info');
         info.appendChild(mkEl('strong', '', f.name));
         if (n === 6) {
-          info.appendChild(mkEl('span', '', locked ? '잠금 · 2층 이상 입장 가능 (1층 새내기 진입 불가)' : `2~4층 강도 · 5층 귀족(금고 주인)${n === c.floor ? ' · 지금 여기' : ''}`));
+          info.appendChild(mkEl('span', '', locked ? '잠금 · 2층 이상 입장 가능 (1층 새내기 진입 불가)' : `2~4층 강도 · 5층 귀족(금고 주인) · 뽑기 성${n === c.floor ? ' · 지금 여기' : ''}`));
+        } else if (n === 7 || n === 8) {
+          const desc = n === 7 ? '클래시 로얄 미니게임 (프린세스 타워 2 + 킹 타워 1 · 엘릭서 · 4장 덱)' : '무적 보스 닥터 둠 — 쓰러지면 잃는 것 없이 1층 귀환';
+          info.appendChild(mkEl('span', '', locked ? `잠금 · ${minTier}층 이상 입장 가능` : `${desc}${n === c.floor ? ' · 지금 여기' : ''}`));
         } else {
           info.appendChild(mkEl('span', '', locked ? `잠금 · ${n}층 계급 필요 (누적 수익 ${formatWon(f.unlockAt || 0)})` : `근무 보상 ×${f.payMult}${n === c.floor ? ' · 지금 여기' : ''}`));
         }
@@ -8881,10 +9064,11 @@
       } else if (myWork) {
         add(mkEl('div', 'cloud-panel-notice', `${myWork.jobName}에서 ${myWork.hours}시간 근무 중이에요. 지금 근무를 먼저 마쳐 주세요.`));
       } else {
-        add(mkEl('h5', 'cloud-panel-sub', '근무 시간 선택'));
+        add(mkEl('h5', 'cloud-panel-sub', '근무 시간 선택 (최대 12시간 = 120초)'));
         const optWrap = add(mkEl('div', 'cloud-work-hours'));
-        if (!Number.isInteger(c.panelHours) || ![1, 2, 3].includes(c.panelHours)) c.panelHours = 1;
-        for (const h of [1, 2, 3]) {
+        const hourOptions = (cat && Array.isArray(cat.workHours) && cat.workHours.length) ? cat.workHours : [1,2,3,4,5,6,7,8,9,10,11,12];
+        if (!Number.isInteger(c.panelHours) || !hourOptions.includes(c.panelHours)) c.panelHours = 1;
+        for (const h of hourOptions) {
           const b = mkEl('button', 'cloud-work-hour' + (c.panelHours === h ? ' active' : ''), `${h}시간 (${h * 10}초)`);
           b.type = 'button';
           b.dataset.hours = String(h);
@@ -8935,13 +9119,56 @@
       if (locked) {
         add(mkEl('div', 'cloud-panel-notice cloud-weapon-locked', '무기 매장은 2층 이상에서만 이용할 수 있어요. (1층에서는 구매·장착·사용 모두 무효)'));
       } else {
-        add(mkEl('p', 'cloud-panel-desc', '칼·총·폭탄·전투기. 구매 후 장착하면 2층 이상 어디서나 자유롭게 싸울 수 있어요. 수류탄은 범위 폭발, 구름 전투기는 탑승해 빠르게 날며 미사일을 쏴요.'));
+        add(mkEl('p', 'cloud-panel-desc', '기본 단검·권총·기관단총·샷건·돌격소총·저격총·수류탄·바주카·탱크·전투기 10종. 기본 단검 Lv1 공격력은 5(HP 100을 20번에)이고, 무기는 상한 없이 강화(성공 +1 · 실패 -1, 최소 1)할 수 있어요. 총을 들면 기본 1인칭(FPS) · 조준선 · 투사체 판정으로 바뀌어요.'));
       }
       const weaponItems = ((cat && cat.items) || []).filter((i) => i.kind === 'weapon');
       if (!weaponItems.length) { add(mkEl('p', 'cloud-panel-desc', '상품 목록을 불러오는 중이에요…')); return; }
       const list = add(mkEl('div', 'cloud-item-list'));
       for (const item of weaponItems) list.appendChild(buildShopRow(item, cit));
-      add(mkEl('p', 'cloud-panel-hint', '장착한 무기는 2층 이상에서만 보이고 사용할 수 있어요. 1층에서는 맨손 · 결투장 무대 안에서만 전투!'));
+      add(mkEl('p', 'cloud-panel-hint', '강화 비용 = 무기 가격 × 0.1 × 레벨^1.4 · 성공 확률 = 95% - 2.5%×(레벨-1) (최소 30%) · 공격력 = 기본 × (1 + 0.1×(레벨-1)) · 상한 없음'));
+      return;
+    }
+
+    if (panel.kind === 'gacha') {
+      // v5.0.0: 6층 천상 뽑기 성 — 1회 500,000원
+      const gcfg = (cat && cat.gacha) || null;
+      if (!gcfg) { add(mkEl('p', 'cloud-panel-desc', '뽑기 정보를 불러오는 중이에요…')); return; }
+      if ((c.floor || 1) !== (gcfg.floor || 6)) {
+        add(mkEl('div', 'cloud-panel-notice', '천상 뽑기 성은 6층에 있어요. 6층에서 뽑을 수 있어요.'));
+        return;
+      }
+      add(mkEl('p', 'cloud-panel-desc', `거대하고 화려한 천상 뽑기 성! 1회 ${formatWon(gcfg.cost)}으로 희귀(1만 원대) · 초희귀(10만 원대) · 영웅(100만 원대) · 신화(1,000만 원대) · 전설(약 1억 원대) 상품에 도전하세요. 전설에는 장착 가능한 특별 스킨 '플레이보이 팬티'가 있어요.`));
+      const pullRow = add(mkEl('div', 'gacha-pull-row'));
+      const pull1 = mkEl('button', 'btn primary gacha-pull-btn', `1회 뽑기 (${formatWon(gcfg.cost)})`);
+      pull1.type = 'button'; pull1.id = 'cloud-gacha-pull-1';
+      pull1.disabled = Boolean(c.gachaBusy) || cit.coins < gcfg.cost;
+      pull1.addEventListener('click', () => doCloudGachaPull(1));
+      pullRow.appendChild(pull1);
+      const pull10 = mkEl('button', 'btn secondary gacha-pull-btn', `10회 뽑기 (${formatWon(gcfg.cost * 10)})`);
+      pull10.type = 'button'; pull10.id = 'cloud-gacha-pull-10';
+      pull10.disabled = Boolean(c.gachaBusy) || cit.coins < gcfg.cost * 10;
+      pull10.addEventListener('click', () => doCloudGachaPull(10));
+      pullRow.appendChild(pull10);
+      add(mkEl('div', 'cloud-chip', `보유 현금 ${formatWon(cit.coins)}`));
+      const tiersWrap = add(mkEl('div', 'gacha-tiers'));
+      for (const t of (gcfg.tiers || [])) {
+        const sec = mkEl('div', 'gacha-tier');
+        sec.dataset.rarity = t.id;
+        const head = mkEl('div', 'gacha-tier-head');
+        const badge = mkEl('strong', 'gacha-tier-name', t.label);
+        badge.style.color = t.color || '#3b5bdb';
+        head.appendChild(badge);
+        head.appendChild(mkEl('span', 'gacha-tier-price', `${t.priceRange} · 확률 ${Math.round((Number(t.probability) || 0) * 1000) / 10}%`));
+        sec.appendChild(head);
+        const itemsWrap = mkEl('div', 'gacha-tier-items');
+        for (const it of (t.items || [])) {
+          const chip = mkEl('span', 'gacha-item-chip' + (it.id === 'playboy_panties' ? ' legend-item' : ''), `${it.name} (${formatWon(it.price)})`);
+          itemsWrap.appendChild(chip);
+        }
+        sec.appendChild(itemsWrap);
+        tiersWrap.appendChild(sec);
+      }
+      add(mkEl('p', 'cloud-panel-hint', '뽑기는 6층 천상 뽑기 성에서만 가능해요. 전설(플레이보이 팬티)은 내 아바타 꾸미기/가방에서 스킨처럼 장착할 수 있어요.'));
       return;
     }
 
@@ -9097,6 +9324,23 @@
         const chgEl = mkEl('span', 'coin-change ' + (chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat'), `${chg > 0 ? '▲' : chg < 0 ? '▼' : '·'} ${Math.abs(chg).toFixed(2)}%`);
         head.appendChild(chgEl);
         row.appendChild(head);
+        // v5.0.0: 실시간 시세 차트(꺾은선 + 영역) · 최근 등락 이유 설명
+        row.appendChild(buildCoinChart(m));
+        const hist = Array.isArray(m.history) ? m.history : [];
+        const reasonLine = mkEl('div', 'coin-reason', `${m.direction === 'up' ? '상승' : m.direction === 'down' ? '하락' : '보합'} 이유: ${m.reason || '시장 상황에 따라 변동 중이에요.'}`);
+        reasonLine.dataset.reason = m.reason || '';
+        row.appendChild(reasonLine);
+        if (hist.length > 1) {
+          const recent = hist.slice(-5).reverse();
+          const hlist = mkEl('ul', 'coin-history');
+          for (const hpoint of recent) {
+            const prev = hist[hist.indexOf(hpoint) - 1];
+            const delta = prev ? hpoint.price - prev.price : 0;
+            const li = mkEl('li', 'coin-history-item ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'), `${formatWon(hpoint.price)} ${delta > 0 ? '▲' : delta < 0 ? '▼' : '·'} ${hpoint.reason || ''}`);
+            hlist.appendChild(li);
+          }
+          row.appendChild(hlist);
+        }
         const held = Number(holdings[m.symbol]) || 0;
         const avgInfo = mkEl('div', 'coin-holding', held > 0 ? `보유 ${held}개 · 평가액 ${formatWon(held * m.price)}` : '보유 없음');
         row.appendChild(avgInfo);
@@ -9256,6 +9500,24 @@
         restBtn.addEventListener('click', () => doCloudRest());
         add(restBtn);
       }
+      // v5.0.0: 어디서나 누구나 돈 교환(송금) — 층·위치 무관
+      const txSection = add(mkEl('div', 'cloud-transfer-section'));
+      txSection.id = 'cloud-transfer-section';
+      txSection.appendChild(mkEl('h5', 'cloud-panel-sub', '돈 송금 · 어디서나 누구나에게'));
+      txSection.appendChild(mkEl('p', 'cloud-panel-hint', '층과 위치에 상관없이 상대 계정 아이디로 보유 현금을 바로 보낼 수 있어요.'));
+      const txRow = mkEl('div', 'cloud-transfer-row');
+      const txTo = mkEl('input', 'cloud-transfer-to');
+      txTo.type = 'text'; txTo.id = 'cloud-transfer-to'; txTo.placeholder = '보낼 상대 아이디'; txTo.maxLength = 20; txTo.autocomplete = 'off';
+      txTo.setAttribute('aria-label', '보낼 상대 아이디');
+      const txAmt = mkEl('input', 'cloud-transfer-amount');
+      txAmt.type = 'number'; txAmt.id = 'cloud-transfer-amount'; txAmt.min = '1'; txAmt.step = '100'; txAmt.inputMode = 'numeric'; txAmt.placeholder = '금액(원)';
+      txAmt.setAttribute('aria-label', '보낼 금액');
+      const txBtn = mkEl('button', 'btn primary small', '송금');
+      txBtn.type = 'button'; txBtn.id = 'cloud-transfer-btn';
+      txBtn.disabled = Boolean(c.transferBusy);
+      txBtn.addEventListener('click', () => doCloudTransfer(txTo.value, txAmt.value));
+      txRow.appendChild(txTo); txRow.appendChild(txAmt); txRow.appendChild(txBtn);
+      txSection.appendChild(txRow);
       return;
     }
 
@@ -9427,12 +9689,20 @@
         right.appendChild(b);
       } else if (item.kind === 'weapon') {
         const on = cit.equipped.weapon === item.id;
+        const lvl = cloudWeaponLevelOf(item.id);
+        right.appendChild(mkEl('span', 'cloud-owned-badge weapon-level', `Lv.${lvl} · 공격력 ${cloudWeaponDamageAtClient(item, lvl)}`));
         const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : (weaponFloorLocked ? '2층 이상에서만' : '장착'));
         b.type = 'button';
         b.dataset.weapon = item.id;
         b.disabled = weaponFloorLocked && !on;
         b.addEventListener('click', () => doCloudEquip('weapon', on ? null : item.id));
         right.appendChild(b);
+        const enh = mkEl('button', 'btn small secondary cloud-enhance-btn', `강화 (${formatWon(cloudEnhanceCostClient(item, lvl))} · ${Math.round(cloudEnhanceChanceClient(lvl) * 100)}%)`);
+        enh.type = 'button';
+        enh.dataset.enhance = item.id;
+        enh.disabled = weaponFloorLocked || Boolean(c.enhanceBusy);
+        enh.addEventListener('click', () => doCloudEnhance(item.id));
+        right.appendChild(enh);
       } else if (item.kind === 'skin') {
         const on = cit.equipped.skin === item.id;
         const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : '장착');
@@ -9495,12 +9765,21 @@
       const on = cit.equipped.weapon === item.id;
       const floorLocked = (state.cloud.floor || 1) < CLOUD_WEAPON_SHOP_MIN_FLOOR;
       const locked = floorLocked && !on;
+      const lvl = cloudWeaponLevelOf(item.id);
+      const dmg = cloudWeaponDamageAtClient(item, lvl);
+      right.appendChild(mkEl('span', 'cloud-owned-badge weapon-level', `Lv.${lvl} · 공격력 ${dmg}`));
       const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : (locked ? '2층 이상에서만' : '장착'));
       b.type = 'button';
       b.dataset.weapon = item.id;
       b.disabled = locked;
       b.addEventListener('click', () => doCloudEquip('weapon', on ? null : item.id));
       right.appendChild(b);
+      const enh = mkEl('button', 'btn small secondary cloud-enhance-btn', `강화 (${formatWon(cloudEnhanceCostClient(item, lvl))} · ${Math.round(cloudEnhanceChanceClient(lvl) * 100)}%)`);
+      enh.type = 'button';
+      enh.dataset.enhance = item.id;
+      enh.disabled = (state.cloud.floor || 1) < CLOUD_WEAPON_SHOP_MIN_FLOOR || Boolean(state.cloud.enhanceBusy);
+      enh.addEventListener('click', () => doCloudEnhance(item.id));
+      right.appendChild(enh);
     } else if (item.kind === 'skin') {
       const on = cit.equipped.skin === item.id;
       const b = mkEl('button', 'btn small ' + (on ? 'secondary' : 'primary'), on ? '장착 해제' : '장착');
@@ -9508,9 +9787,106 @@
       b.dataset.skin = item.id;
       b.addEventListener('click', () => doCloudEquip('skin', on ? null : item.id));
       right.appendChild(b);
+    } else if (item.kind === 'collectible') {
+      right.appendChild(mkEl('span', 'cloud-owned-badge', `×${qty} · 수집품`));
     }
     row.appendChild(right);
     return row;
+  }
+
+  // v5.0.0: 무기 무제한 강화 — 성공 +1 · 실패 -1(최소 1)
+  async function doCloudEnhance(weaponId) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.enhanceBusy) return;
+    c.enhanceBusy = true;
+    const r = await cloudApi('/api/cloud/weapon/enhance', { weaponId });
+    c.enhanceBusy = false;
+    if (!r.ok) { showToast(r.json.error || '강화하지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    c.lastEnhance = { weaponId, success: Boolean(r.json.success), level: r.json.level, prevLevel: r.json.prevLevel, damage: r.json.damage, cost: r.json.cost, at: Date.now() };
+    showToast(r.json.success
+      ? `${r.json.name} 강화 성공! Lv.${r.json.prevLevel} → Lv.${r.json.level} (공격력 ${r.json.damage})`
+      : `${r.json.name} 강화 실패… Lv.${r.json.prevLevel} → Lv.${r.json.level} (비용 ${formatWon(r.json.cost)})`);
+    rerenderPanel();
+  }
+
+  // v5.0.0: 어디서나 돈 송금
+  async function doCloudTransfer(to, amount) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    const target = String(to || '').trim().toLowerCase();
+    const amt = Math.floor(Number(String(amount || '').replace(/[^0-9]/g, '')));
+    if (!target) { showToast('보낼 상대 아이디를 입력해 주세요.'); return; }
+    if (!Number.isFinite(amt) || amt < 1) { showToast('보낼 금액을 입력해 주세요.'); return; }
+    if (c.transferBusy) return;
+    c.transferBusy = true;
+    const r = await cloudApi('/api/cloud/transfer', { to: target, amount: amt });
+    c.transferBusy = false;
+    if (!r.ok) { showToast(r.json.error || '송금하지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    showToast(`${r.json.to.nickname || r.json.to.username}님에게 ${formatWon(r.json.amount)}을(를) 보냈어요!`);
+    rerenderPanel();
+  }
+
+  // v5.0.0: 6층 천상 뽑기 — 1회 500,000원 · 화려한 빛기둥/폭죽/등급별 카드 공개 연출
+  function showCloudGachaOverlay(results) {
+    const c = state.cloud;
+    const ov = els.cloudGachaOverlay;
+    if (!ov || !els.cloudGachaCards) return;
+    c.gachaOverlayOpen = true;
+    els.cloudGachaCards.textContent = '';
+    (results || []).forEach((res, i) => {
+      const card = mkEl('div', `gacha-card rarity-${res.rarity}`);
+      card.dataset.rarity = res.rarity;
+      card.dataset.itemId = res.item && res.item.id;
+      card.style.animationDelay = `${i * 90}ms`;
+      if (res.rarityColor) card.style.setProperty('--rarity', res.rarityColor);
+      card.appendChild(mkEl('span', 'gacha-card-rarity', `${res.rarityLabel} · ${res.priceRange || ''}`));
+      card.appendChild(mkEl('strong', 'gacha-card-name', (res.item && res.item.name) || '???'));
+      card.appendChild(mkEl('span', 'gacha-card-price', formatWon((res.item && res.item.price) || 0)));
+      card.appendChild(mkEl('span', 'gacha-card-desc', (res.item && res.item.desc) || ''));
+      if (res.isNew) card.appendChild(mkEl('span', 'gacha-card-new', 'NEW'));
+      els.cloudGachaCards.appendChild(card);
+    });
+    if (els.cloudGachaFireworks) {
+      els.cloudGachaFireworks.textContent = '';
+      const best = (results || []).reduce((m, r) => Math.max(m, ['rare', 'super_rare', 'hero', 'mythic', 'legend'].indexOf(r.rarity)), 0);
+      const count = 14 + best * 10;
+      for (let i = 0; i < count; i += 1) {
+        const spark = mkEl('i', 'gacha-spark');
+        spark.style.left = `${Math.round(Math.random() * 100)}%`;
+        spark.style.top = `${Math.round(Math.random() * 100)}%`;
+        spark.style.animationDelay = `${Math.round(Math.random() * 700)}ms`;
+        spark.style.setProperty('--dx', `${Math.round((Math.random() * 2 - 1) * 160)}px`);
+        spark.style.setProperty('--dy', `${Math.round((Math.random() * 2 - 1) * 160)}px`);
+        els.cloudGachaFireworks.appendChild(spark);
+      }
+    }
+    ov.hidden = false;
+    ov.classList.remove('show');
+    void ov.offsetWidth;
+    ov.classList.add('show');
+    ov.dataset.bestRarity = (results && results.length) ? results.reduce((b, r) => (['rare', 'super_rare', 'hero', 'mythic', 'legend'].indexOf(r.rarity) > ['rare', 'super_rare', 'hero', 'mythic', 'legend'].indexOf(b) ? r.rarity : b), results[0].rarity) : 'rare';
+  }
+  function closeCloudGachaOverlay() {
+    if (els.cloudGachaOverlay) { els.cloudGachaOverlay.hidden = true; els.cloudGachaOverlay.classList.remove('show'); }
+    state.cloud.gachaOverlayOpen = false;
+  }
+  async function doCloudGachaPull(count) {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.gachaBusy) return;
+    c.gachaBusy = true;
+    const r = await cloudApi('/api/cloud/gacha/pull', { count: Number(count) || 1 });
+    c.gachaBusy = false;
+    if (!r.ok) { showToast(r.json.error || '뽑지 못했어요.'); rerenderPanel(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    c.lastGacha = r.json.results || [];
+    const best = c.lastGacha.reduce((b, x) => (['rare', 'super_rare', 'hero', 'mythic', 'legend'].indexOf(x.rarity) > ['rare', 'super_rare', 'hero', 'mythic', 'legend'].indexOf(b) ? x.rarity : b), 'rare');
+    showToast(`천상 뽑기 ${r.json.count}회 완료! 최고 등급: ${c.lastGacha.find((x) => x.rarity === best)?.rarityLabel || ''} - ${c.lastGacha.find((x) => x.rarity === best)?.item?.name || ''}`);
+    showCloudGachaOverlay(c.lastGacha);
+    rerenderPanel();
   }
 
   function rerenderPanel() {
@@ -9734,13 +10110,16 @@
   function cloudFightStats() {
     const w = cloudActiveWeapon();
     if (w) {
+      // v5.0.0: 강화 레벨에 따른 실제 공격력
+      const lvl = cloudWeaponLevelOf(w.id);
       return {
-        id: w.id, name: w.name, kind: w.weapon || 'melee', damage: Number(w.damage) || CLOUD_FIGHT.damage,
+        id: w.id, name: w.name, kind: w.weapon || 'melee', level: lvl, damage: cloudWeaponDamageAtClient(w, lvl),
+        baseDamage: Number(w.damage) || CLOUD_FIGHT.damage,
         range: Number(w.range) || CLOUD_FIGHT.range, cooldownMs: Number(w.cooldownMs) || CLOUD_FIGHT.cooldownMs,
-        aoeRadius: Number(w.aoeRadius) || 0, bare: false
+        aoeRadius: Number(w.aoeRadius) || 0, rideSpeed: Number(w.rideSpeed) || 0, durability: Number(w.durability) || 0, bare: false
       };
     }
-    return { id: null, name: '맨손', kind: 'melee', damage: CLOUD_FIGHT.damage, range: CLOUD_FIGHT.range, cooldownMs: CLOUD_FIGHT.cooldownMs, aoeRadius: 0, bare: true };
+    return { id: null, name: '맨손', kind: 'melee', level: 0, damage: CLOUD_FIGHT.damage, range: CLOUD_FIGHT.range, cooldownMs: CLOUD_FIGHT.cooldownMs, aoeRadius: 0, rideSpeed: 0, durability: 0, bare: true };
   }
   function cloudCanFightHere() {
     const c = state.cloud;
@@ -9781,7 +10160,7 @@
     }
     return best;
   }
-  function doCloudAttack() {
+  function doCloudAttack(aim) {
     const c = state.cloud;
     if (!c.open || !c.joined) return false;
     if (c.house) { showToast('집 안에서는 공격할 수 없어요.'); return false; }
@@ -9793,14 +10172,34 @@
     const now = Date.now();
     if (now - c.lastAttackSent < stats.cooldownMs) return false;
     if (c.sitting) standUpFromSeat();
-    const t = cloudFightNearestTarget();
-    if (!t) { showToast('사거리 안에 상대가 없어요. 가까이 다가가세요.'); return false; }
     if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return false;
+    // v5.0.0: 투사체 조준 방식 — 클릭/터치한 지점(aim) 또는 1인칭 크로스헤어/최근 조준점으로 발사
+    let aimX = null; let aimY = null; let targetId = null;
+    const gun = cloudIsGunWeapon(cloudActiveWeapon());
+    if (aim && Number.isFinite(Number(aim.x)) && Number.isFinite(Number(aim.y))) {
+      aimX = Number(aim.x); aimY = Number(aim.y);
+    } else if (c.mode3d && c.three && gun && c.firstPersonActive && typeof c.three.centerAimPoint === 'function') {
+      const ap = c.three.centerAimPoint(stats.range);
+      if (ap) { aimX = ap.x; aimY = ap.y; }
+    }
+    if (aimX == null) {
+      if (c.mode3d && c.three && gun && c.aimPoint) { aimX = c.aimPoint.x; aimY = c.aimPoint.y; }
+    }
+    if (aimX == null) {
+      const t = cloudFightNearestTarget();
+      if (!t) { showToast('사거리 안에 상대가 없어요. 가까이 다가가세요.'); return false; }
+      const txx = t.p.dx != null ? t.p.dx : t.p.x;
+      const tyy = t.p.dy != null ? t.p.dy : t.p.y;
+      if (c.mode3d) { aimX = txx; aimY = tyy; }
+      else { targetId = t.p.id; aimX = txx; aimY = tyy; }
+    }
     c.lastAttackSent = now;
     c.attackCooldownUntil = now + stats.cooldownMs;
     const me = c.you ? c.participants.get(c.you.id) : null;
     if (me) me.attackAt = (window.performance && performance.now) ? performance.now() : Date.now();
-    try { c.ws.send(JSON.stringify({ type: 'cloud-attack', targetId: t.p.id, weaponId: stats.id || null })); } catch (_) { return false; }
+    const payload = { type: 'cloud-attack', weaponId: stats.id || null, aimX: Math.round(aimX), aimY: Math.round(aimY) };
+    if (targetId) payload.targetId = targetId;
+    try { c.ws.send(JSON.stringify(payload)); } catch (_) { return false; }
     updateCloudFightHud(true);
     return true;
   }
@@ -9880,6 +10279,12 @@
     if (els.cloudRespawnBtn) {
       if (els.cloudRespawnBtn.hidden === ko) els.cloudRespawnBtn.hidden = !ko;
     }
+    syncCloudFpsMode();
+    updateCloudVehicleHud();
+    if (els.cloudDoomHud) {
+      const showDoom = Boolean(c.joined && !c.house && !c.ground.open && (c.floor || 1) === 8);
+      if (els.cloudDoomHud.hidden === showDoom) els.cloudDoomHud.hidden = !showDoom;
+    }
   }
   function handleCloudAttackEvent(msg) {
     const c = state.cloud;
@@ -9887,6 +10292,19 @@
     const nowMs = Date.now();
     const attacker = c.participants.get(msg.attackerId);
     if (attacker) attacker.attackAt = nowPerf;
+    // v5.0.0: 빗나간 투사체(miss) — 궤적 이펙트만 재생하고 피해 없음
+    if (msg.miss) {
+      if (c.three && typeof c.three.playAttackFx === 'function') {
+        try {
+          const aim = msg.aim || {};
+          c.three.playAttackFx({ ...msg, type: 'cloud-attack', hits: [{ id: null, x: aim.endX != null ? aim.endX : msg.x, y: aim.endY != null ? aim.endY : msg.y }] });
+        } catch (_) {}
+      }
+      if (cloudIsMe(msg.attackerId)) c.attackCooldownUntil = Math.max(c.attackCooldownUntil, nowMs + (Number(msg.cooldownMs) || cloudFightStats().cooldownMs));
+      c.lastAttack = { ...msg };
+      return;
+    }
+    c.lastAttack = { ...msg };
     const hits = Array.isArray(msg.hits) && msg.hits.length
       ? msg.hits
       : [{ id: msg.targetId, nickname: msg.targetNickname, damage: msg.damage, hp: msg.hp, hpBefore: msg.hpBefore, ko: msg.ko, koMs: msg.koMs, x: msg.x, y: msg.y }];
@@ -10362,13 +10780,548 @@
     if (Math.hypot(dx, dy) < 1) return doCloudAttack();
     const yaw = Math.atan2(dx, dy);
     c.lastFacing = yaw;
+    c.aimPoint = { x: Number(hit.x), y: Number(hit.y) };
     const me = c.you ? c.participants.get(c.you.id) : null;
-    if (me) me.yaw = yaw;
+    if (me) { me.yaw = yaw; me.targetYaw = yaw; }
     if (c.three && typeof c.three.setFacing === 'function' && c.you) c.three.setFacing(c.you.id, yaw);
+    if (c.three && typeof c.three.setAimTarget === 'function') { try { c.three.setAimTarget(hit.x, hit.y, cloudFightStats().range); } catch (_) {} }
     if (c.ws && c.ws.readyState === WebSocket.OPEN) {
       try { c.ws.send(JSON.stringify({ type: 'cloud-face', yaw: Math.round(yaw * 10000) / 10000 })); } catch (_) {}
     }
-    return doCloudAttack();
+    return doCloudAttack({ x: Number(hit.x), y: Number(hit.y) });
+  }
+
+  // =========================================================================
+  // v5.0.0 · 1인칭(FPS) · 전체화면 · 탈것 내구도 · PvP 5% 약탈 · 닥터 둠 ·
+  //          지상(사막) & 천국 · 클래시 로얄 · 뽑기 연출
+  // =========================================================================
+  function cloudHasGunEquipped() {
+    const c = state.cloud;
+    if ((c.floor || 1) < CLOUD_FIGHT.weaponMinFloor) return false;
+    return cloudIsGunWeapon(cloudActiveWeapon());
+  }
+  function cloudFpsWanted() {
+    const c = state.cloud;
+    if (!c.joined || c.house) return false;
+    if (!cloudHasGunEquipped()) return false;
+    if (c.fpsOverride != null) return Boolean(c.fpsOverride);
+    return true; // 총을 들면 기본 1인칭
+  }
+  function syncCloudFpsMode() {
+    const c = state.cloud;
+    const want = cloudFpsWanted();
+    c.firstPersonActive = want;
+    if (c.three && typeof c.three.setFirstPerson === 'function') { try { c.three.setFirstPerson(want); } catch (_) {} }
+    const hasGun = cloudHasGunEquipped();
+    if (els.cloudFpsToggle) {
+      els.cloudFpsToggle.hidden = !(c.joined && hasGun);
+      els.cloudFpsToggle.setAttribute('aria-pressed', want ? 'true' : 'false');
+    }
+    if (els.cloudFpsToggleLabel) els.cloudFpsToggleLabel.textContent = want ? '1인칭' : '3인칭';
+    const showCross = Boolean(c.open && c.joined && c.mode3d && !c.house && want && cloudWeaponAutofireActive() && !c.ground.open);
+    c.crosshairVisible = showCross;
+    if (els.cloudCrosshair) els.cloudCrosshair.hidden = !showCross;
+    if (c.viewportEl) c.viewportEl.classList.toggle('fps-mode', showCross);
+  }
+  function toggleCloudFps() {
+    const c = state.cloud;
+    if (!cloudHasGunEquipped()) { showToast('총을 장착하면 1인칭(FPS)으로 조준할 수 있어요.'); return; }
+    c.fpsOverride = !cloudFpsWanted();
+    syncCloudFpsMode();
+    showToast(c.fpsOverride === false ? '3인칭 시점으로 전환했어요.' : '1인칭(FPS) 시점으로 전환했어요.');
+  }
+
+  // ---- 전체화면 (게임 화면만 크게 — 3D 뷰 꽉 차게 + 나가기) ----
+  function applyCloudFullscreenDom(on) {
+    const c = state.cloud;
+    c.fullscreen = Boolean(on);
+    const view = els.cloudView;
+    if (view) view.classList.toggle('cloud-fullscreen', c.fullscreen);
+    if (els.cloudFullscreenBtn) els.cloudFullscreenBtn.setAttribute('aria-pressed', c.fullscreen ? 'true' : 'false');
+    if (els.cloudFullscreenLabel) els.cloudFullscreenLabel.textContent = c.fullscreen ? '전체화면 나가기' : '전체화면';
+    // 레이아웃 크기 변경 반영
+    window.setTimeout(() => { try { cloudLayout(); } catch (_) {} const { vw, vh } = cloudViewportSize(); if (c.three && c.three.resize) c.three.resize(vw, vh); }, 60);
+  }
+  function toggleCloudFullscreen() {
+    const c = state.cloud;
+    const view = els.cloudView;
+    const next = !c.fullscreen;
+    applyCloudFullscreenDom(next);
+    try {
+      if (next) {
+        if (view && view.requestFullscreen && !document.fullscreenElement) view.requestFullscreen().catch(() => {});
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+    showToast(next ? '게임 화면 전체화면 — 나가려면 [전체화면 나가기]' : '전체화면을 나왔어요.');
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const c = state.cloud;
+    if (document.fullscreenElement && els.cloudView && document.fullscreenElement === els.cloudView) applyCloudFullscreenDom(true);
+    else if (!document.fullscreenElement && c.fullscreen) applyCloudFullscreenDom(false);
+  });
+
+  // ---- 탈것 내구도 HUD · 수리/재소환 ----
+  function cloudRidingVehicleClient() {
+    const c = state.cloud;
+    if (c.vehicleDown) return null;
+    if (c.weapon === 'cloud_jet' || c.weapon === 'tank') return c.weapon;
+    return c.vehicle || null;
+  }
+  function cloudVehicleMaxHpClient(id) {
+    const item = cloudItemById(id) || CLOUD_WEAPON_FALLBACK[id] || null;
+    if (item && item.durability) return Number(item.durability);
+    return ({ compact: 120, sedan: 180, sports: 240, cloud_convertible: 300, tank: 900, cloud_jet: 500 }[id]) || 120;
+  }
+  function updateCloudVehicleHud() {
+    const c = state.cloud;
+    const hud = els.cloudVehicleHud;
+    if (!hud) return;
+    const riding = cloudRidingVehicleClient();
+    const down = Boolean(c.vehicleDown);
+    const show = Boolean(c.open && c.joined && !c.house && !c.ground.open && (riding || down));
+    if (hud.hidden !== !show) hud.hidden = !show;
+    if (!show) return;
+    const vid = riding || c.lastVehicleId || 'compact';
+    const item = cloudItemById(vid) || CLOUD_WEAPON_FALLBACK[vid] || null;
+    const maxHp = cloudVehicleMaxHpClient(vid);
+    if (!c.vehicleHp || c.vehicleHp.id !== vid) c.vehicleHp = { id: vid, hp: maxHp, maxHp };
+    const hp = down ? 0 : Math.max(0, Math.min(c.vehicleHp.maxHp || maxHp, Number(c.vehicleHp.hp)));
+    if (els.cloudVehicleName) els.cloudVehicleName.textContent = `${item ? item.name : '탈것'}${down ? ' · 파괴됨' : ''}`;
+    if (els.cloudVehicleFill) els.cloudVehicleFill.style.width = `${Math.round((hp / (c.vehicleHp.maxHp || maxHp)) * 100)}%`;
+    if (els.cloudVehicleHp) els.cloudVehicleHp.textContent = `${Math.round(hp)}/${c.vehicleHp.maxHp || maxHp}`;
+    const now = Date.now();
+    const cdLeft = Math.max(0, (c.vehicleDownUntil || 0) - now);
+    if (els.cloudVehicleRepairBtn) {
+      const repairCost = item ? Math.max(1000, Math.round(item.price * 0.1)) : 0;
+      els.cloudVehicleRepairBtn.hidden = !down;
+      els.cloudVehicleRepairBtn.textContent = `수리 (${formatWon(repairCost)})`;
+      els.cloudVehicleRepairBtn.disabled = Boolean(c.vehicleBusy);
+    }
+    if (els.cloudVehicleSummonBtn) {
+      els.cloudVehicleSummonBtn.hidden = !down;
+      els.cloudVehicleSummonBtn.textContent = cdLeft > 0 ? `재소환 ${Math.ceil(cdLeft / 1000)}초` : '재소환';
+      els.cloudVehicleSummonBtn.disabled = cdLeft > 0 || Boolean(c.vehicleBusy);
+    }
+  }
+  async function doCloudVehicleRepair() {
+    const c = state.cloud;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.vehicleBusy) return;
+    c.vehicleBusy = true;
+    const r = await cloudApi('/api/cloud/vehicle/repair', { vehicleId: c.lastVehicleId || null });
+    c.vehicleBusy = false;
+    if (!r.ok) { showToast(r.json.error || '수리하지 못했어요.'); updateCloudVehicleHud(); return; }
+    if (r.json.citizen) applyCitizenSnapshot(r.json.citizen);
+    c.vehicleDown = false; c.vehicleDownUntil = 0; c.vehicleHp = null;
+    showToast(`${(cloudItemById(r.json.vehicleId) || {}).name || '탈것'}을(를) 수리했어요! (${formatWon(r.json.cost)})`);
+    syncCloudFpsMode();
+    updateCloudVehicleHud();
+  }
+  function doCloudVehicleSummon() {
+    const c = state.cloud;
+    if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return;
+    try { c.ws.send(JSON.stringify({ type: 'cloud-vehicle-summon' })); } catch (_) {}
+  }
+  function handleCloudVehicleDestroyed(msg) {
+    const c = state.cloud;
+    const vid = msg.vehicleId || c.lastVehicleId || null;
+    c.lastVehicleId = vid;
+    c.vehicleDown = true;
+    c.vehicleDownUntil = Date.now() + (Number(msg.cooldownMs) || 20000);
+    c.vehicleHp = { id: vid, hp: 0, maxHp: cloudVehicleMaxHpClient(vid) };
+    if (c.vehicle === vid) c.vehicle = null;
+    if (c.weapon === vid) c.weapon = null;
+    if (c.you) { if (c.you.vehicle === vid) c.you.vehicle = null; if (c.you.weapon === vid) c.you.weapon = null; }
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    c.lastVehicleEvent = { type: 'destroyed', vehicleId: vid, at: Date.now() };
+    const item = cloudItemById(vid) || CLOUD_WEAPON_FALLBACK[vid] || null;
+    showCloudFightBanner(`${item ? item.name : '탈것'}이(가) 파괴돼 강제 하차했어요!`);
+    showToast(`${item ? item.name : '탈것'}이(가) 부서졌어요. ${Math.ceil((Number(msg.cooldownMs) || 20000) / 1000)}초 뒤 재소환하거나 [수리]하세요.`);
+    syncCloudFpsMode();
+    updateCloudVehicleHud();
+  }
+  function handleCloudVehicleHit(msg) {
+    const c = state.cloud;
+    const v = msg.vehicle;
+    if (!v) return;
+    c.lastVehicleHit = { targetId: msg.targetId, vehicleId: v.id, hp: v.hp, maxHp: v.maxHp, destroyed: Boolean(msg.destroyed), at: Date.now() };
+    if (cloudIsMe(msg.targetId)) {
+      c.vehicleHp = { id: v.id, hp: v.hp, maxHp: v.maxHp };
+      c.lastVehicleId = v.id;
+      updateCloudVehicleHud();
+    }
+    if (msg.text) showToast(msg.text);
+    if (c.three && typeof c.three.playAttackFx === 'function') { /* 피격 FX 는 cloud-attack 에서 처리 */ }
+  }
+  function handleCloudVehicleState(msg) {
+    const c = state.cloud;
+    if (msg.vehicleId) c.lastVehicleId = msg.vehicleId;
+    if (c.vehicleDown && msg.cooldownUntil && msg.cooldownUntil > Date.now()) { c.vehicleDownUntil = msg.cooldownUntil; return; }
+    c.vehicleDown = false; c.vehicleDownUntil = 0;
+    if (msg.vehicleId) {
+      c.vehicleHp = { id: msg.vehicleId, hp: Number(msg.hp) || cloudVehicleMaxHpClient(msg.vehicleId), maxHp: Number(msg.maxHp) || cloudVehicleMaxHpClient(msg.vehicleId) };
+      if (msg.vehicleId === 'cloud_jet' || msg.vehicleId === 'tank') c.weapon = msg.vehicleId; else c.vehicle = msg.vehicleId;
+    }
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    if (msg.summoned || msg.repaired) showToast(`${(cloudItemById(msg.vehicleId) || {}).name || '탈것'}을(를) 다시 소환했어요!`);
+    syncCloudFpsMode();
+    updateCloudVehicleHud();
+  }
+  function handleCloudPvpLoot(msg) {
+    const c = state.cloud;
+    c.lastPvpLoot = { amount: Number(msg.amount) || 0, attackerId: msg.attackerId, victimId: msg.victimId, percent: msg.percent || 5, at: Date.now() };
+    // KO 배너는 KO 문구를 유지하고, 약탈 안내는 토스트로만 알립니다.
+    if (msg.text) showToast(msg.text);
+    if (c.you && (msg.attackerId === c.you.id || msg.victimId === c.you.id)) ensureCloudCitizen(true);
+  }
+
+  function cloudPushDoomEvent(ev) {
+    const c = state.cloud;
+    c.lastDoomEvent = ev;
+    c.doomHistory = (c.doomHistory || []).concat([ev]).slice(-20);
+  }
+  // ---- 8층 닥터 둠 ----
+  function handleCloudDoomHit(msg) {
+    const c = state.cloud;
+    cloudPushDoomEvent({ type: 'hit', blocked: true, invincible: Boolean(msg.invincible), damage: 0, at: Date.now() });
+    if (msg.attackerId && cloudIsMe(msg.attackerId)) {
+      showToast(`${msg.text || '닥터 둠은 무적이에요! (공격력 0)'}`);
+      if (c.three && typeof c.three.playAttackFx === 'function') { try { c.three.playAttackFx({ type: 'cloud-attack', attackerId: msg.attackerId, targetId: 'doom', weapon: msg.weapon, weaponKind: msg.weaponKind, x: CLOUD_DOOM_SPOT.x, y: CLOUD_DOOM_SPOT.y, hits: [{ id: 'doom', x: CLOUD_DOOM_SPOT.x, y: CLOUD_DOOM_SPOT.y }] }); } catch (_) {} }
+    }
+  }
+  function handleCloudDoomAttack(msg) {
+    const c = state.cloud;
+    cloudPushDoomEvent({ type: 'attack', pattern: msg.pattern, damage: msg.damage, targetId: msg.targetId, ko: Boolean(msg.ko), at: Date.now() });
+    if (cloudIsMe(msg.targetId)) {
+      const nowMs = Date.now();
+      c.hp = Number(msg.hp) || 0;
+      c.lastHitAt = nowMs; c.lastHitBy = msg.bossName || '닥터 둠'; c.lastDamage = Number(msg.damage) || 0;
+      const me = c.you ? c.participants.get(c.you.id) : null;
+      if (me) { me.hp = c.hp; me.hitAt = (window.performance && performance.now) ? performance.now() : nowMs; }
+      if (msg.ko) { showCloudFightBanner(msg.text || '닥터 둠에게 쓰러졌어요!'); }
+      else showToast(`닥터 둠의 공격! -${msg.damage} (HP ${msg.hp})`);
+      updateCloudFightHud(true);
+    }
+    if (c.three && typeof c.three.playAttackFx === 'function') { try { c.three.playAttackFx({ type: 'cloud-attack', attackerId: 'doom', targetId: msg.targetId, weaponKind: 'aoe', aoe: true, aoeRadius: 120, x: CLOUD_DOOM_SPOT.x, y: CLOUD_DOOM_SPOT.y, hits: [{ id: msg.targetId, x: CLOUD_DOOM_SPOT.x, y: CLOUD_DOOM_SPOT.y }] }); } catch (_) {} }
+  }
+  function handleCloudDoomKill(msg) {
+    const c = state.cloud;
+    cloudPushDoomEvent({ type: 'kill', noLoss: true, loss: 0, returnFloor: Number(msg.returnFloor) || 1, at: Date.now() });
+    if (cloudIsMe(msg.targetId)) {
+      showCloudFightBanner(msg.message || '닥터 둠에게 쓰러졌어요. 잃는 것 없이 1층으로 귀환합니다.');
+      showToast(msg.message || '닥터 둠에게 쓰러졌어요. 잃는 것 없이 1층으로 귀환합니다.');
+      c.hp = CLOUD_FIGHT.hpMax; c.koUntil = 0;
+    }
+  }
+
+  // ---- v5.0.0: 7층 클래시 로얄 미니게임 ----
+  function royaleUpdateUi(snap) {
+    const c = state.cloud;
+    if (!snap) return;
+    c.royale.lastSnapshot = snap;
+    if (els.cloudRoyaleElixirFill) els.cloudRoyaleElixirFill.style.width = `${Math.max(0, Math.min(100, (snap.elixirMine / 10) * 100))}%`;
+    if (els.cloudRoyaleElixirText) els.cloudRoyaleElixirText.textContent = `${Math.floor(snap.elixirMine)}/10`;
+    if (els.cloudRoyaleCards) {
+      els.cloudRoyaleCards.textContent = '';
+      (snap.cards || []).forEach((card, i) => {
+        if (!card) return;
+        const btn = mkEl('button', 'royale-card' + (snap.selectedCard === i ? ' active' : '') + (snap.elixirMine >= card.cost ? '' : ' disabled'));
+        btn.type = 'button';
+        btn.dataset.card = card.id;
+        btn.dataset.cardIndex = String(i);
+        btn.disabled = snap.elixirMine < card.cost;
+        btn.appendChild(mkEl('strong', '', card.name));
+        btn.appendChild(mkEl('span', '', `엘릭서 ${card.cost}`));
+        btn.addEventListener('click', () => {
+          if (c.royale.game) c.royale.game.setCard(i);
+        });
+        els.cloudRoyaleCards.appendChild(btn);
+      });
+    }
+    if (els.cloudRoyaleTowers) {
+      const mySide = snap.playerSide || 'bottom';
+      const mine = snap.towers[mySide];
+      const theirs = snap.towers[mySide === 'bottom' ? 'top' : 'bottom'];
+      els.cloudRoyaleTowers.textContent = '';
+      els.cloudRoyaleTowers.appendChild(mkEl('div', 'royale-tower-line', `내 타워: 프린세스 ${mine.filter((t) => t.kind === 'princess' && t.hp > 0).length}/2 · 킹 ${Math.max(0, Math.round((mine.find((t) => t.kind === 'king') || {}).hp || 0))}`));
+      els.cloudRoyaleTowers.appendChild(mkEl('div', 'royale-tower-line', `상대 타워: 프린세스 ${theirs.filter((t) => t.kind === 'princess' && t.hp > 0).length}/2 · 킹 ${Math.max(0, Math.round((theirs.find((t) => t.kind === 'king') || {}).hp || 0))}`));
+    }
+    if (els.cloudRoyaleLog) {
+      els.cloudRoyaleLog.textContent = '';
+      for (const line of (snap.log || []).slice(-5).reverse()) els.cloudRoyaleLog.appendChild(mkEl('div', 'royale-log-line', line));
+    }
+  }
+  function ensureRoyaleModule() {
+    return new Promise((resolve) => {
+      if (window.SUDACloudRoyale) { resolve(window.SUDACloudRoyale); return; }
+      let done = false;
+      const finish = () => { if (done) return; done = true; resolve(window.SUDACloudRoyale || null); };
+      window.addEventListener('sudabang:cloudroyale-ready', finish, { once: true });
+      const s = document.createElement('script');
+      s.type = 'module'; s.src = '/cloud-royale.js';
+      document.body.appendChild(s);
+      window.setTimeout(finish, 6000);
+    });
+  }
+  async function startCloudRoyaleBattle(opts = {}) {
+    const c = state.cloud;
+    const mod = window.SUDACloudRoyale || await ensureRoyaleModule();
+    if (!mod) { showToast('클래시 로얄을 불러오지 못했어요.'); return null; }
+    if (c.royale.game) { try { c.royale.game.destroy(); } catch (_) {} c.royale.game = null; }
+    const vsAI = opts.vsAI !== false;
+    const side = (opts.side === 'top' || opts.side === 'right') ? 'top' : 'bottom';
+    c.royale.side = side;
+    c.royale.mode = vsAI ? 'ai' : 'pvp';
+    c.royale.opponent = opts.opponent || null;
+    c.royale.matchId = opts.matchId || null;
+    const game = mod.createGame(els.cloudRoyaleCanvas, {
+      vsAI, side,
+      onAction: (action) => {
+        // 유저 대전: 서버 7층 릴레이로 상대에게 배치 전달
+        if (!vsAI && c.ws && c.ws.readyState === WebSocket.OPEN) {
+          try { c.ws.send(JSON.stringify({ type: 'cloud-royale-action', action })); } catch (_) {}
+        }
+      },
+      onState: (snap) => royaleUpdateUi(snap),
+      onEnd: (res) => {
+        const text = res.won ? '승리! 상대 킹 타워를 무너뜨렸어요!' : '패배… 아군 킹 타워가 무너졌어요. 다시 도전!';
+        if (els.cloudRoyaleStatus) els.cloudRoyaleStatus.textContent = text;
+        showToast(text);
+      }
+    });
+    c.royale.game = game;
+    game.start({ vsAI, side });
+    if (els.cloudRoyaleStatus) els.cloudRoyaleStatus.textContent = vsAI ? 'AI 대전 중 — 엘릭서가 차면 카드를 고르고 내 영역을 눌러 배치!' : `유저 대전 중 · 상대: ${(opts.opponent && opts.opponent.nickname) || '상대'}`;
+    return game;
+  }
+  async function openCloudRoyale(opts = {}) {
+    const c = state.cloud;
+    if (!c.joined) return;
+    if ((c.floor || 1) !== 7 && !opts.force) { showToast('클래시 로얄은 7층 클래시 아레나에서 즐길 수 있어요.'); return; }
+    c.royale.open = true;
+    if (els.cloudRoyaleOverlay) els.cloudRoyaleOverlay.hidden = false;
+    if (c.panel) closeCityPanel();
+    if (opts.vsAI !== false) {
+      await startCloudRoyaleBattle({ vsAI: true });
+    }
+    // 같은 방 유저 대전 매칭 시도
+    if (opts.matchmake !== false && c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-royale-join' })); } catch (_) {}
+    }
+    if (els.cloudRoyaleStatus && opts.vsAI === false) els.cloudRoyaleStatus.textContent = '상대를 기다리는 중…';
+  }
+  function closeCloudRoyale(sendLeave = true) {
+    const c = state.cloud;
+    c.royale.open = false;
+    if (c.royale.game) { try { c.royale.game.destroy(); } catch (_) {} c.royale.game = null; }
+    if (els.cloudRoyaleOverlay) els.cloudRoyaleOverlay.hidden = true;
+    if (sendLeave && c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-royale-leave' })); } catch (_) {}
+    }
+    c.royale.mode = 'idle'; c.royale.matchId = null; c.royale.opponent = null;
+  }
+  function handleCloudRoyaleWaiting(msg) {
+    const c = state.cloud;
+    c.royale.queue = msg.queue || 1;
+    if (els.cloudRoyaleStatus) els.cloudRoyaleStatus.textContent = '상대를 기다리는 중… AI와 바로 대전할 수도 있어요.';
+  }
+  async function handleCloudRoyaleStart(msg) {
+    const c = state.cloud;
+    c.royale.pendingStart = msg;
+    if (!c.royale.open) return;
+    await startCloudRoyaleBattle({ vsAI: false, side: (msg.side === 'right' || msg.side === 'top') ? 'top' : 'bottom', matchId: msg.matchId, opponent: msg.opponent });
+  }
+  function handleCloudRoyaleAction(msg) {
+    const c = state.cloud;
+    if (c.royale.game && msg && msg.action) { try { c.royale.game.applyRemoteAction(msg.action); } catch (_) {} }
+  }
+  function handleCloudRoyaleEnd(msg) {
+    const c = state.cloud;
+    if (els.cloudRoyaleStatus) els.cloudRoyaleStatus.textContent = msg.text || (msg.reason === 'opponent_left' ? '상대가 나가서 승리했어요!' : '대전이 끝났어요.');
+    if (msg.text) showToast(msg.text);
+    c.royale.matchId = null;
+  }
+
+  // ---- v5.0.0: 지상(사막 서바이벌) · 천국 ----
+  function updateCloudGroundHud() {
+    const g = state.cloud.ground;
+    if (els.cloudGroundCredits) els.cloudGroundCredits.textContent = `지상 크레딧 ${Number(g.credits || 0).toLocaleString('ko-KR')}`;
+    if (els.cloudGroundGun) els.cloudGroundGun.textContent = `기본 총 Lv.${g.gunLevel || 1} · 공격력 ${(g.gun && g.gun.damage) || (5 + ((g.gunLevel || 1) - 1))}`;
+    if (els.cloudGroundKills) els.cloudGroundKills.textContent = `처치 ${Number(g.kills || 0)}/10${g.heavenUnlocked ? ' · 천국 해금!' : ''}`;
+    const nextCost = g.gunLevel >= 20 ? null : 500 + ((g.gunLevel || 1) - 1) * 400;
+    if (els.cloudGroundUpgradeBtn) {
+      els.cloudGroundUpgradeBtn.textContent = nextCost == null ? '지상 총 최고 레벨' : `지상 총 강화 (${nextCost.toLocaleString('ko-KR')} 크레딧)`;
+      els.cloudGroundUpgradeBtn.disabled = nextCost == null || Number(g.credits || 0) < nextCost || Boolean(g.busy);
+    }
+    if (els.cloudHeavenBtn) {
+      els.cloudHeavenBtn.disabled = !g.heavenUnlocked && g.zone !== 'heaven';
+      els.cloudHeavenBtn.textContent = g.zone === 'heaven' ? '천국에 있는 중' : (g.heavenUnlocked ? '천국 입장 (해금됨)' : `천국 입장 (${Number(g.kills || 0)}/10킬)`);
+    }
+    if (els.cloudGroundTitle) els.cloudGroundTitle.textContent = g.zone === 'heaven' ? '천국 · 바닷가 · 강 · 산 · 노을' : '지상 · 사막 서바이벌';
+    if (els.cloudGroundHint) {
+      els.cloudGroundHint.textContent = g.zone === 'heaven'
+        ? '천국에 왔어요. 바닷가·강·산·노을을 바라보며 쉬어 가세요. [구름 도시로 복귀]로 돌아갈 수 있어요.'
+        : '터치/클릭으로 기본 총을 쏴 자동으로 배회하는 거미 NPC를 처치하고 지상 크레딧을 모으세요. 사람을 10명 쓰러뜨리면 천국이 열려요. 기존 보유 자본·아이템은 지상에서 쓸 수 없어요.';
+    }
+  }
+  function showCloudFallOverlay(show, text) {
+    if (!els.cloudFallOverlay) return;
+    els.cloudFallOverlay.hidden = !show;
+    if (show && els.cloudFallText) els.cloudFallText.textContent = text || '구름 아래로 낙하 중…';
+  }
+  function ensureGroundModule() {
+    return new Promise((resolve) => {
+      if (window.SUDACloudGround) { resolve(window.SUDACloudGround); return; }
+      let done = false;
+      const finish = () => { if (done) return; done = true; resolve(window.SUDACloudGround || null); };
+      window.addEventListener('sudabang:cloudground-ready', finish, { once: true });
+      const s = document.createElement('script');
+      s.type = 'module'; s.src = '/cloud-ground.js';
+      document.body.appendChild(s);
+      window.setTimeout(finish, 6000);
+    });
+  }
+  async function doCloudGroundSpiderKill(spiderId) {
+    const g = state.cloud.ground;
+    try {
+      const r = await cloudApi('/api/cloud/ground/spider', { spiderId });
+      if (r.ok) {
+        g.credits = r.json.credits; g.credits = Number(r.json.credits) || 0;
+        g.spiderKills = r.json.spiderKills;
+        g.lastKill = { spiderId, gained: r.json.gained, credits: g.credits, at: Date.now() };
+        if (g.scene && g.scene.setGun) g.scene.setGun(g.gunLevel, g.gun ? g.gun.damage : 5);
+        updateCloudGroundHud();
+        showToast(`거미 처치! 지상 크레딧 +${(r.json.gained || 150).toLocaleString('ko-KR')} (보유 ${Number(g.credits).toLocaleString('ko-KR')})`);
+      } else if (r.status !== 429) {
+        showToast(r.json.error || '거미 처치를 기록하지 못했어요.');
+      }
+    } catch (_) {}
+  }
+  async function enterCloudGround(zone) {
+    const c = state.cloud;
+    if (!c.open || !c.joined) return;
+    if (c.citizenGuest) { needCloudLogin(); return; }
+    if (c.ground.falling || c.ground.open) return;
+    c.ground.falling = true;
+    showCloudFallOverlay(true, '구름 아래로 낙하 중…');
+    try {
+      const res = await authFetch('/api/cloud/ground', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (!data || !data.ok) { c.ground.falling = false; showCloudFallOverlay(false); showToast('지상에 연결하지 못했어요.'); return; }
+      c.ground.state = data;
+      c.ground.config = data.config;
+      c.ground.credits = Number(data.ground && data.ground.credits) || 0;
+      c.ground.kills = Number(data.ground && data.ground.kills) || 0;
+      c.ground.gunLevel = Number(data.ground && data.ground.weaponLevel) || 1;
+      c.ground.heavenUnlocked = Boolean(data.heavenUnlocked);
+      c.ground.gun = data.gun || { level: c.ground.gunLevel, damage: 5 + (c.ground.gunLevel - 1), range: 520 };
+    } catch (_) {
+      c.ground.falling = false; showCloudFallOverlay(false); showToast('지상에 연결하지 못했어요.'); return;
+    }
+    // 낙하 연출 (1.25초)
+    await new Promise((r) => window.setTimeout(r, 1250));
+    showCloudFallOverlay(false);
+    c.ground.falling = false;
+    if (c.sitting) standUpFromSeat();
+    if (c.three && typeof c.three.setAimTarget === 'function') { try { c.three.setAimTarget(null); } catch (_) {} }
+    if (els.cloudGroundOverlay) els.cloudGroundOverlay.hidden = false;
+    c.ground.open = true;
+    c.ground.zone = 'ground';
+    if (els.cloudCrosshair) els.cloudCrosshair.hidden = true;
+    const mod = window.SUDACloudGround || await ensureGroundModule();
+    if (!mod) { showToast('지상 3D를 불러오지 못했어요.'); c.ground.open = false; if (els.cloudGroundOverlay) els.cloudGroundOverlay.hidden = true; return; }
+    if (!c.ground.scene) {
+      c.ground.scene = mod.createGroundScene(els.cloudGroundCanvasHost, {
+        onSpiderKill: (spiderId) => { doCloudGroundSpiderKill(spiderId); },
+        onShoot: (shot) => { c.ground.lastShot = { ...shot, at: Date.now() }; }
+      });
+    }
+    if (c.ground.scene) {
+      c.ground.scene.resetSpiders();
+      c.ground.scene.setGun(c.ground.gunLevel, c.ground.gun.damage, c.ground.gun.range);
+      c.ground.scene.start();
+    }
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) { try { c.ws.send(JSON.stringify({ type: 'cloud-ground-join' })); } catch (_) {} }
+    try { const ent = await cloudApi('/api/cloud/ground/enter', {}); if (ent.ok && ent.json.ground) { c.ground.credits = Number(ent.json.ground.credits) || c.ground.credits; c.ground.gunLevel = Number(ent.json.ground.weaponLevel) || c.ground.gunLevel; } } catch (_) {}
+    updateCloudGroundHud();
+    showToast('지상 사막에 도착했어요! 기본 총만으로 거미를 잡고 지상 크레딧을 모으세요.');
+  }
+  async function doCloudGroundUpgrade() {
+    const g = state.cloud.ground;
+    if (g.busy) return;
+    g.busy = true;
+    const r = await cloudApi('/api/cloud/ground/upgrade', {});
+    g.busy = false;
+    if (!r.ok) { showToast(r.json.error || '강화하지 못했어요.'); updateCloudGroundHud(); return; }
+    g.gunLevel = r.json.level; g.credits = r.json.credits;
+    g.gun = { ...(g.gun || {}), level: r.json.level, damage: r.json.damage };
+    if (g.scene && g.scene.setGun) g.scene.setGun(g.gunLevel, r.json.damage, (g.gun && g.gun.range) || 520);
+    showToast(`지상 기본 총 Lv.${r.json.level} · 공격력 ${r.json.damage}!`);
+    updateCloudGroundHud();
+  }
+  async function doCloudHeavenEnter() {
+    const g = state.cloud.ground;
+    if (g.zone === 'heaven') return;
+    if (!g.heavenUnlocked) { showToast(`천국은 지상에서 사람을 10명 쓰러뜨려야 열려요. (지금 ${g.kills || 0}명)`); return; }
+    const r = await cloudApi('/api/cloud/heaven/enter', {});
+    if (!r.ok) { showToast(r.json.error || '천국에 입장하지 못했어요.'); return; }
+    await showCloudHeavenScene();
+    showToast('천국에 입장했어요 — 바닷가·강·산·노을에서 쉬어 가세요.');
+  }
+  async function showCloudHeavenScene() {
+    const g = state.cloud.ground;
+    if (g.scene) { try { g.scene.stop(); } catch (_) {} }
+    if (els.cloudGroundCanvasHost) els.cloudGroundCanvasHost.textContent = '';
+    const mod = window.SUDACloudGround || await ensureGroundModule();
+    if (!mod) return;
+    g.heavenScene = mod.createHeavenScene(els.cloudGroundCanvasHost, {});
+    if (g.heavenScene) g.heavenScene.start();
+    g.zone = 'heaven';
+    g.heaven = true;
+    updateCloudGroundHud();
+  }
+  function leaveCloudGround() {
+    const c = state.cloud;
+    const g = c.ground;
+    if (!g.open) return;
+    if (g.scene) { try { g.scene.dispose(); } catch (_) {} g.scene = null; }
+    if (g.heavenScene) { try { g.heavenScene.dispose(); } catch (_) {} g.heavenScene = null; }
+    if (els.cloudGroundCanvasHost) els.cloudGroundCanvasHost.textContent = '';
+    if (els.cloudGroundOverlay) els.cloudGroundOverlay.hidden = true;
+    g.open = false; g.zone = 'ground'; g.heaven = false;
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) { try { c.ws.send(JSON.stringify({ type: 'cloud-ground-leave' })); } catch (_) {} }
+    cloudApi('/api/cloud/ground/leave', {}).catch(() => {});
+    syncCloudFpsMode();
+    updateCloudVehicleHud();
+    showToast('구름 도시로 복귀했어요.');
+  }
+  function handleCloudGroundEvent(msg) {
+    const g = state.cloud.ground;
+    if (!g.open && msg.type !== 'cloud-heaven-unlocked') return;
+    if (msg.type === 'cloud-ground-state') {
+      if (msg.ground) {
+        g.credits = Number(msg.ground.credits) || g.credits;
+        g.kills = Number(msg.ground.kills) || g.kills;
+        g.gunLevel = Number(msg.ground.weaponLevel) || g.gunLevel;
+        g.heavenUnlocked = Boolean(msg.ground.heavenUnlocked);
+        updateCloudGroundHud();
+      }
+    } else if (msg.type === 'cloud-heaven-unlocked') {
+      g.heavenUnlocked = true;
+      updateCloudGroundHud();
+      showCloudFightBanner(msg.text || '천국 입장을 해금했어요!');
+      showToast(msg.text || '천국 입장을 해금했어요!');
+    } else if (msg.type === 'cloud-ground-attack') {
+      g.lastGroundAttack = { attackerId: msg.attackerId, targetId: msg.targetId, damage: msg.damage, ko: Boolean(msg.ko), at: Date.now() };
+    } else if (msg.type === 'cloud-ground-joined') {
+      if (msg.ground) {
+        g.credits = Number(msg.ground.credits) || 0; g.kills = Number(msg.ground.kills) || 0;
+        g.gunLevel = Number(msg.ground.weaponLevel) || 1; g.heavenUnlocked = Boolean(msg.ground.heavenUnlocked);
+      }
+      updateCloudGroundHud();
+    }
   }
 
   // ---- 귀족 금고/경찰 클라이언트 ----
@@ -10506,6 +11459,55 @@
   }
 
   // ---- 구름 코인 거래소 클라이언트 ----
+  // v5.0.0: 시세 히스토리 꺾은선 차트 (SVG) — 상승 파랑 / 하락 빨강 / 보합 회색
+  function buildCoinChart(m) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const hist = Array.isArray(m.history) ? m.history : [];
+    const wrap = mkEl('div', 'coin-chart');
+    wrap.dataset.symbol = m.symbol;
+    wrap.dataset.points = String(hist.length);
+    const W = 280, H = 64, pad = 4;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('class', 'coin-chart-svg');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', `${m.name} 시세 차트 (${hist.length}개 시점)`);
+    if (hist.length >= 2) {
+      const prices = hist.map((h) => Number(h.price) || 0);
+      const min = Math.min(...prices), max = Math.max(...prices);
+      const span = Math.max(1, max - min);
+      const pts = hist.map((h, i) => ({ x: pad + (i / (hist.length - 1)) * (W - pad * 2), y: H - pad - ((Number(h.price) - min) / span) * (H - pad * 2) }));
+      const dLine = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      const up = Number(m.changePct) >= 0;
+      const color = up ? '#3b7bdb' : '#e04a5a';
+      const area = document.createElementNS(NS, 'path');
+      area.setAttribute('d', `${dLine} L${pts[pts.length - 1].x.toFixed(1)} ${H - pad} L${pts[0].x.toFixed(1)} ${H - pad} Z`);
+      area.setAttribute('fill', color);
+      area.setAttribute('fill-opacity', '0.14');
+      svg.appendChild(area);
+      const line = document.createElementNS(NS, 'path');
+      line.setAttribute('d', dLine);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', color);
+      line.setAttribute('stroke-width', '2');
+      line.setAttribute('stroke-linejoin', 'round');
+      line.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(line);
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('cx', pts[pts.length - 1].x.toFixed(1));
+      dot.setAttribute('cy', pts[pts.length - 1].y.toFixed(1));
+      dot.setAttribute('r', '3');
+      dot.setAttribute('fill', color);
+      svg.appendChild(dot);
+      const minT = document.createElementNS(NS, 'text'); minT.setAttribute('x', '2'); minT.setAttribute('y', H - 2); minT.setAttribute('class', 'coin-chart-axis'); minT.textContent = formatWon(min);
+      svg.appendChild(minT);
+      const maxT = document.createElementNS(NS, 'text'); maxT.setAttribute('x', '2'); maxT.setAttribute('y', '10'); maxT.setAttribute('class', 'coin-chart-axis'); maxT.textContent = formatWon(max);
+      svg.appendChild(maxT);
+    }
+    wrap.appendChild(svg);
+    return wrap;
+  }
+
   function cloudApplyMarkets(list) {
     const c = state.cloud;
     if (!Array.isArray(list)) return;
@@ -10954,6 +11956,18 @@
   // v4.4.0: 조이스틱 · 점프 버튼 · 하단 인벤토리 퀵슬롯 wiring
   bindCloudJoystick();
   if (els.cloudJumpBtn) els.cloudJumpBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudJump(); });
+  // v5.0.0: 전체화면 · 지상 · 1인칭(FPS) · 뽑기 · 클래시 로얄 · 지상/천국 · 탈것 수리/재소환
+  if (els.cloudFullscreenBtn) els.cloudFullscreenBtn.addEventListener('click', (event) => { event.stopPropagation(); toggleCloudFullscreen(); });
+  if (els.cloudGroundBtn) els.cloudGroundBtn.addEventListener('click', (event) => { event.stopPropagation(); enterCloudGround('ground'); });
+  if (els.cloudFpsToggle) els.cloudFpsToggle.addEventListener('click', (event) => { event.stopPropagation(); toggleCloudFps(); });
+  if (els.cloudGachaClose) els.cloudGachaClose.addEventListener('click', (event) => { event.stopPropagation(); closeCloudGachaOverlay(); });
+  if (els.cloudRoyaleClose) els.cloudRoyaleClose.addEventListener('click', (event) => { event.stopPropagation(); closeCloudRoyale(); });
+  if (els.cloudRoyaleAiBtn) els.cloudRoyaleAiBtn.addEventListener('click', (event) => { event.stopPropagation(); startCloudRoyaleBattle({ vsAI: true }); });
+  if (els.cloudGroundUpgradeBtn) els.cloudGroundUpgradeBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudGroundUpgrade(); });
+  if (els.cloudHeavenBtn) els.cloudHeavenBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudHeavenEnter(); });
+  if (els.cloudGroundLeaveBtn) els.cloudGroundLeaveBtn.addEventListener('click', (event) => { event.stopPropagation(); leaveCloudGround(); });
+  if (els.cloudVehicleRepairBtn) els.cloudVehicleRepairBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudVehicleRepair(); });
+  if (els.cloudVehicleSummonBtn) els.cloudVehicleSummonBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudVehicleSummon(); });
   if (els.cloudHotbar) {
     els.cloudHotbar.addEventListener('pointerdown', (event) => event.stopPropagation());
     renderCloudHotbar();
@@ -11249,6 +12263,43 @@
       accessories: c.accessories || [], panel: c.panel ? c.panel.kind : null, prompt: c.promptKey || '',
       citizen: c.citizen || null, citizenGuest: Boolean(c.citizenGuest),
       joined: Boolean(c.joined), myPos: { x: c.myPos.x, y: c.myPos.y },
+      // v5.0.0: 1인칭/조준선/전체화면/탈것 내구도/뽑기/클래시 로얄/지상·천국/닥터 둠
+      v5: {
+        firstPerson: Boolean(c.firstPersonActive), fpsOverride: c.fpsOverride, crosshairVisible: Boolean(c.crosshairVisible),
+        aimPoint: c.aimPoint || null, lastAttack: c.lastAttack || null,
+        fullscreen: Boolean(c.fullscreen), maxFloor: 8,
+        vehicle: { riding: cloudRidingVehicleClient(), hp: c.vehicleHp || null, down: Boolean(c.vehicleDown), downUntil: c.vehicleDownUntil || 0, lastHit: c.lastVehicleHit || null, lastEvent: c.lastVehicleEvent || null },
+        pvpLoot: c.lastPvpLoot || null, doom: c.lastDoomEvent || null, doomHistory: c.doomHistory || [], lastError: c.lastError || null, keys: [...c.keys],
+        enhance: { busy: Boolean(c.enhanceBusy), last: c.lastEnhance || null, weaponLevels: (c.citizen && c.citizen.equipped && c.citizen.equipped.weaponLevels) || {} },
+        gacha: {
+          overlayOpen: Boolean(c.gachaOverlayOpen && els.cloudGachaOverlay && !els.cloudGachaOverlay.hidden),
+          cards: els.cloudGachaCards ? [...els.cloudGachaCards.querySelectorAll('.gacha-card')].map((el) => ({ rarity: el.dataset.rarity, itemId: el.dataset.itemId, text: el.textContent })) : [],
+          bestRarity: els.cloudGachaOverlay ? els.cloudGachaOverlay.dataset.bestRarity || null : null,
+          last: c.lastGacha || null
+        },
+        royale: {
+          open: Boolean(c.royale.open && els.cloudRoyaleOverlay && !els.cloudRoyaleOverlay.hidden),
+          mode: c.royale.mode, matchId: c.royale.matchId, side: c.royale.side,
+          status: els.cloudRoyaleStatus ? els.cloudRoyaleStatus.textContent : '',
+          cards: els.cloudRoyaleCards ? [...els.cloudRoyaleCards.querySelectorAll('.royale-card')].map((b) => ({ card: b.dataset.card, text: b.textContent, disabled: b.disabled, active: b.classList.contains('active') })) : [],
+          snapshot: c.royale.lastSnapshot || null,
+          live: c.royale.game ? c.royale.game.getSnapshot() : null,
+          running: c.royale.game ? c.royale.game.isRunning() : false,
+          debug: c.royale.game && c.royale.game.getDebug ? c.royale.game.getDebug() : null,
+          moduleLoaded: Boolean(window.SUDACloudRoyale)
+        },
+        ground: {
+          open: Boolean(c.ground.open && els.cloudGroundOverlay && !els.cloudGroundOverlay.hidden),
+          zone: c.ground.zone, credits: c.ground.credits, kills: c.ground.kills, gunLevel: c.ground.gunLevel, gun: c.ground.gun || null,
+          heavenUnlocked: Boolean(c.ground.heavenUnlocked), lastKill: c.ground.lastKill || null, lastShot: c.ground.lastShot || null,
+          scene: c.ground.scene ? c.ground.scene.debug() : null, heavenScene: c.ground.heavenScene ? c.ground.heavenScene.debug() : null,
+          moduleLoaded: Boolean(window.SUDACloudGround),
+          falling: Boolean(c.ground.falling), fallOverlay: Boolean(els.cloudFallOverlay && !els.cloudFallOverlay.hidden)
+        },
+        transfer: { busy: Boolean(c.transferBusy), section: Boolean(document.getElementById('cloud-transfer-section')) },
+        doomHudVisible: Boolean(els.cloudDoomHud && !els.cloudDoomHud.hidden),
+        vehicleHudVisible: Boolean(els.cloudVehicleHud && !els.cloudVehicleHud.hidden)
+      },
       moveSpeed: CLOUD_MOVE_SPEED, vehicleSpeed: CLOUD_VEHICLE_SPEED,
       // v4.4.0: 6층 역할 · 스킨 · 차량별 속도 · 금고/코인 · 하단 인벤토리/조이스틱/점프 · 집
       role: c.role || null, roleLabel: c.role === 'noble' ? '귀족 · 금고 주인' : c.role === 'robber' ? '강도' : '',
@@ -11516,6 +12567,29 @@
   window.__sudabangCloudRefreshHouse = async () => { await refreshCloudHouse(); return state.cloud.houseData; };
   window.__sudabangCloudRefreshVaults = async () => { await refreshCloudVaults(); return state.cloud.vaults; };
   window.__sudabangCloudRefreshMarkets = async () => { await refreshCloudMarkets(); return state.cloud.markets; };
+  // v5.0.0 검증 헬퍼
+  window.__sudabangCloudAttackAt = (x, y) => cloudFaceAndAttackAt({ x: Number(x), y: Number(y) });
+  window.__sudabangCloudOpenRoyale = (opts) => openCloudRoyale(opts || {});
+  window.__sudabangCloudGroundEnter = (zone) => enterCloudGround(zone || 'ground');
+  window.__sudabangCloudLeaveGround = () => leaveCloudGround();
+  window.__sudabangCloudRoyaleGame = () => state.cloud.royale.game || null;
+  window.__sudabangCloudEnhance = (weaponId) => doCloudEnhance(weaponId);
+  window.__sudabangCloudGachaPull = (count) => doCloudGachaPull(count);
+  window.__sudabangCloudTransfer = (to, amount) => doCloudTransfer(to, amount);
+  window.__sudabangCloudFullscreen = () => toggleCloudFullscreen();
+  window.__sudabangCloudVehicleRepair = () => doCloudVehicleRepair();
+  window.__sudabangCloudGroundShootTarget = (id) => {
+    const g = state.cloud.ground;
+    if (!g || !g.scene) return null;
+    const dbg = g.scene.debug();
+    const sp = (dbg.spiders || []).find((s) => Number(s.id) === Number(id));
+    if (!sp) return null;
+    return g.scene.shootAt(sp.x, sp.y, Number(id));
+  };
+  window.__sudabangCloudGroundInfo = () => {
+    const g = state.cloud.ground;
+    return { open: g.open, zone: g.zone, credits: g.credits, kills: g.kills, gunLevel: g.gunLevel, heavenUnlocked: g.heavenUnlocked, lastKill: g.lastKill || null, lastShot: g.lastShot || null, scene: g.scene ? g.scene.debug() : null, heavenScene: g.heavenScene ? g.heavenScene.debug() : null };
+  };
 
   // Initial state
   setupViewport();

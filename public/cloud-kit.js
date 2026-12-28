@@ -8,19 +8,21 @@ export { THREE };
 // Geometry cache (shared unit geometries, scaled per mesh)
 // ---------------------------------------------------------------------------
 const GEO = {};
+// v5.0.0: 공유 지오메트리·재질 표시 — 층 이동 시 이전 층 그룹을 정리(dispose)할 때 공유분은 건드리지 않습니다.
+const sharedGeo = (g) => { g.userData.shared = true; return g; };
 export const G = {
-  sphere: () => GEO.sphere || (GEO.sphere = new THREE.SphereGeometry(1, 16, 12)),
-  sphereHi: () => GEO.sphereHi || (GEO.sphereHi = new THREE.SphereGeometry(1, 26, 18)),
-  sphereLow: () => GEO.sphereLow || (GEO.sphereLow = new THREE.SphereGeometry(1, 8, 6)),
-  box: () => GEO.box || (GEO.box = new THREE.BoxGeometry(1, 1, 1)),
-  cone: () => GEO.cone || (GEO.cone = new THREE.ConeGeometry(1, 1, 20)),
-  coneLow: () => GEO.coneLow || (GEO.coneLow = new THREE.ConeGeometry(1, 1, 8)),
-  cone4: () => GEO.cone4 || (GEO.cone4 = new THREE.ConeGeometry(1, 1, 4)),
-  cyl: () => GEO.cyl || (GEO.cyl = new THREE.CylinderGeometry(1, 1, 1, 20)),
-  cylLow: () => GEO.cylLow || (GEO.cylLow = new THREE.CylinderGeometry(1, 1, 1, 10)),
-  octa: () => GEO.octa || (GEO.octa = new THREE.OctahedronGeometry(1, 0)),
-  circle: () => GEO.circle || (GEO.circle = new THREE.CircleGeometry(1, 44)),
-  plane: () => GEO.plane || (GEO.plane = new THREE.PlaneGeometry(1, 1)),
+  sphere: () => GEO.sphere || (GEO.sphere = sharedGeo(new THREE.SphereGeometry(1, 16, 12))),
+  sphereHi: () => GEO.sphereHi || (GEO.sphereHi = sharedGeo(new THREE.SphereGeometry(1, 26, 18))),
+  sphereLow: () => GEO.sphereLow || (GEO.sphereLow = sharedGeo(new THREE.SphereGeometry(1, 8, 6))),
+  box: () => GEO.box || (GEO.box = sharedGeo(new THREE.BoxGeometry(1, 1, 1))),
+  cone: () => GEO.cone || (GEO.cone = sharedGeo(new THREE.ConeGeometry(1, 1, 20))),
+  coneLow: () => GEO.coneLow || (GEO.coneLow = sharedGeo(new THREE.ConeGeometry(1, 1, 8))),
+  cone4: () => GEO.cone4 || (GEO.cone4 = sharedGeo(new THREE.ConeGeometry(1, 1, 4))),
+  cyl: () => GEO.cyl || (GEO.cyl = sharedGeo(new THREE.CylinderGeometry(1, 1, 1, 20))),
+  cylLow: () => GEO.cylLow || (GEO.cylLow = sharedGeo(new THREE.CylinderGeometry(1, 1, 1, 10))),
+  octa: () => GEO.octa || (GEO.octa = sharedGeo(new THREE.OctahedronGeometry(1, 0))),
+  circle: () => GEO.circle || (GEO.circle = sharedGeo(new THREE.CircleGeometry(1, 44))),
+  plane: () => GEO.plane || (GEO.plane = sharedGeo(new THREE.PlaneGeometry(1, 1))),
   torus: (R, tube, radial, tubular, arc) => torusGeo(R, tube, radial, tubular, arc)
 };
 
@@ -30,6 +32,7 @@ export function torusGeo(radius, tube, radial, tubular, arc) {
   let g = torusCache.get(key);
   if (!g) {
     g = new THREE.TorusGeometry(radius, tube, radial || 10, tubular || 28, arc == null ? Math.PI * 2 : arc);
+    g.userData.shared = true;
     torusCache.set(key, g);
   }
   return g;
@@ -70,6 +73,7 @@ export function mat(color, opts = {}) {
   if (opts.side) m.side = opts.side;
   if (opts.flat) m.flatShading = true;
   if (opts.depthWrite === false) m.depthWrite = false;
+  m.userData.shared = true; // v5.0.0: 공유 재질 표시
   matCache.set(key, m);
   return m;
 }

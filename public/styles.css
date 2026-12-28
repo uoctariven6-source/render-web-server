@@ -2261,6 +2261,9 @@ html.dark .cloud-join-hint { background: rgba(19, 26, 48, 0.72); }
 }
 .cloud-stat-label { font-size: 10.5px; font-weight: 600; color: var(--ink-3, #7a85a8); }
 .cloud-coins-pill strong { color: #c98a00; font-size: 13px; }
+/* v5.0.1: 관리자 돈 무제한 배지 (∞ 무제한) */
+.cloud-coins-badge { display: inline-flex; align-items: center; margin-left: 3px; padding: 1px 5px; border-radius: 5px; font-size: 9.5px; font-style: normal; font-weight: 900; letter-spacing: 0.02em; color: #7a4a00; background: #ffe7a8; border: 1px solid #e0b23a; line-height: 1.35; }
+.cloud-coins-badge[hidden] { display: none; }
 .cloud-tier-pill strong { color: var(--accent, #3b5bdb); font-size: 12px; }
 .cloud-energy-bar { display: inline-block; width: 64px; height: 7px; border-radius: 10px; background: var(--line, #dfe5f5); overflow: hidden; }
 .cloud-energy-bar i { display: block; height: 100%; width: 100%; border-radius: 10px; background: linear-gradient(90deg, #4fd18b, #8fe3a6); transition: width 240ms ease; }
@@ -2977,7 +2980,7 @@ html.dark .cloud-fight-weapon { border-color: rgba(120, 140, 220, 0.24); }
 .cloud-joystick {
   position: absolute; left: 14px; bottom: 68px; width: 112px; height: 112px; z-index: 34;
   display: flex; align-items: center; justify-content: center; pointer-events: auto;
-  touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
 }
 .cloud-joystick[hidden] { display: none; }
 .cloud-joystick-base {
@@ -2999,7 +3002,7 @@ html.dark .cloud-fight-weapon { border-color: rgba(120, 140, 220, 0.24); }
   border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
   background: var(--modal-bg, rgba(255, 255, 255, 0.95)); color: var(--ink, #2a3150);
   font-family: inherit; font-weight: 800; font-size: 13px; cursor: pointer; pointer-events: auto;
-  box-shadow: 0 6px 16px rgba(40, 60, 120, 0.18); touch-action: none;
+  box-shadow: 0 6px 16px rgba(40, 60, 120, 0.18); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
 .cloud-jump-btn[hidden] { display: none; }
 .cloud-jump-btn:hover { border-color: var(--accent, #3b5bdb); transform: translateY(-1px); }

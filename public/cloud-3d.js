@@ -32,7 +32,7 @@ const JUMP_MS = 650;
 const JUMP_HEIGHT = 58;
 const MAX_FLOORS = 8;
 
-const VERSION = '5.0.0';
+const VERSION = '5.0.1';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -302,7 +302,17 @@ function createWorld(container) {
   scene.add(avatarRoot);
 
   // v5.0.0: 1인칭(FPS) 시점 — 총(원거리 무기)을 들면 기본 1인칭 · 크로스헤어(앱 DOM) · 총기 뷰모델 · 조준선
+  // v5.0.1: 1인칭은 독립적인 시선 각도(fpsYaw/fpsPitch)를 사용 — 이동(조이스틱/WASD)이 시선을 덮어쓰지 않고,
+  //   시선 회전은 오직 화면 드래그(lookBy)나 조준(setFacing)으로만 바뀝니다. 시야(FOV)도 1인칭에서 넓게.
   let firstPerson = false;
+  let fpsActiveNow = false;
+  let fpsYaw = 0;
+  let fpsPitch = -0.04;
+  const FPS_FOV = 80;
+  const TPS_FOV = 45;
+  const FPS_PITCH_DEFAULT = -0.04;
+  const FPS_PITCH_MIN = -1.05;
+  const FPS_PITCH_MAX = 1.05;
   let viewModel = null;
   let viewModelWeaponId = null;
   const aimLine = (() => {
@@ -327,9 +337,24 @@ function createWorld(container) {
   }
   function setFirstPerson(on) {
     firstPerson = Boolean(on);
+    if (!firstPerson) fpsActiveNow = false;
     return firstPerson;
   }
   function toggleFirstPerson() { return setFirstPerson(!firstPerson); }
+  // v5.0.1: 1인칭 시선 회전 — 화면 드래그(포인터) 전용. fpsYaw 는 좌우 시선, fpsPitch 는 위아래 시선.
+  function lookBy(dxPx, dyPx) {
+    if (!fpsActiveNow) return null;
+    const dx = Number(dxPx) || 0;
+    const dy = Number(dyPx) || 0;
+    fpsYaw -= dx * 0.0052;
+    while (fpsYaw > Math.PI) fpsYaw -= Math.PI * 2;
+    while (fpsYaw < -Math.PI) fpsYaw += Math.PI * 2;
+    fpsPitch = Math.max(FPS_PITCH_MIN, Math.min(FPS_PITCH_MAX, fpsPitch - dy * 0.0042));
+    return { yaw: fpsYaw, pitch: fpsPitch };
+  }
+  function getLook() {
+    return { yaw: fpsYaw, pitch: fpsPitch, active: Boolean(fpsActiveNow), fov: camera.fov };
+  }
   function setAimTarget(wx, wy, range) {
     if (wx == null || wy == null || !Number.isFinite(Number(wx)) || !Number.isFinite(Number(wy))) { aimLine.target = null; return; }
     aimLine.target = { x: Number(wx), y: Number(wy) };
@@ -386,7 +411,8 @@ function createWorld(container) {
         w.group.rotation.y = Math.PI; // +Z 총구 → -Z(화면 앞)
         w.group.position.set(0, 0, 0);
         holder.add(w.group);
-        holder.position.set(13, -13, -52);
+        // v5.0.1: 넓어진 1인칭 시야(FOV 80)에서도 시야를 가리지 않도록 오른쪽 아래로 살짝 내립니다.
+        holder.position.set(12, -11, -58);
         holder.rotation.set(0.02, -0.08, 0.03);
         viewModel = new THREE.Group();
         viewModel.add(holder);
@@ -402,7 +428,7 @@ function createWorld(container) {
       viewModel.quaternion.copy(camera.quaternion);
       // 공격/이동 시 살짝 흔들리는 반동
       const bob = rec.speed > 0.05 ? Math.sin(((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000) * 9) * 1.1 * rec.speed : 0;
-      viewModel.children[0].position.set(13 + bob * 0.6, -13 + Math.abs(bob), -52);
+      viewModel.children[0].position.set(12 + bob * 0.6, -11 + Math.abs(bob), -58);
     }
   }
   // v4.4.0: 귀족 금고 · 경찰 NPC (서버 상태로 동적 갱신) · 점프/피격 이펙트
@@ -718,6 +744,13 @@ function createWorld(container) {
     const y = Number(yaw);
     if (!rec || !Number.isFinite(y)) return;
     rec.targetYaw = y;
+    // v5.0.1: 1인칭 중 조준/클릭 방향 지정이면 1인칭 시선(fpsYaw)도 그 방향으로 함께 회전
+    if (rec.isMe && fpsActiveNow) {
+      fpsYaw = y;
+      while (fpsYaw > Math.PI) fpsYaw -= Math.PI * 2;
+      while (fpsYaw < -Math.PI) fpsYaw += Math.PI * 2;
+      rec.yaw = fpsYaw;
+    }
   }
 
   // v4.4.0: 포물선 점프 — 650ms 동안 최고 58 월드 단위로 부드럽게 솟았다 내려옵니다.
@@ -914,6 +947,8 @@ function createWorld(container) {
   }
 
   function orbitBy(dxPx, dyPx) {
+    // v5.0.1: 1인칭 중에는 궤도 카메라 대신 1인칭 시선을 회전합니다.
+    if (fpsActiveNow) { lookBy(dxPx, dyPx); return; }
     cam.tTheta -= dxPx * 0.0052;
     cam.tPhi = Math.max(0.40, Math.min(1.28, cam.tPhi - dyPx * 0.0042));
     cam.recentering = false;
@@ -953,14 +988,23 @@ function createWorld(container) {
   //   방향 성분(fx, fz)·(rx, rz)은 app.js 월드 좌표의 (dx, dy) 성분과 그대로 같습니다.
   const _moveBasis = { fx: 0, fz: -1, rx: 1, rz: 0 };
   function cameraBasis() {
+    // v5.0.1: 1인칭에서는 독립적인 1인칭 시선(fpsYaw) 기준 — 이동 방향·camera->target 거리와 무관하게 항상 유효한 단위 벡터.
+    if (fpsActiveNow) {
+      const sy = Math.sin(fpsYaw), cy = Math.cos(fpsYaw);
+      _moveBasis.fx = sy; _moveBasis.fz = cy;
+      _moveBasis.rx = -cy; _moveBasis.rz = sy;
+      return _moveBasis;
+    }
+    // 3인칭: forward = camera -> target 수평 정규화. 거리가 0에 가까우면(퇴화) orbit theta 로 폴백해 NaN/0 을 차단합니다.
     let fx = cam.tx - camera.position.x;
     let fz = cam.tz - camera.position.z;
     let fl = Math.hypot(fx, fz);
-    if (!(fl > 1e-6)) {
-      // 카메라가 아직 배치되기 전(초기) 등 퇴화한 경우: orbit yaw(theta) 기준으로 계산
+    if (!Number.isFinite(fl) || fl < 1e-3) {
+      // 카메라가 아직 배치되기 전(초기)이거나 camera -> target 거리가 0에 가까운 경우: orbit yaw(theta) 기준으로 계산
       fx = -Math.sin(cam.theta);
       fz = -Math.cos(cam.theta);
-      fl = Math.hypot(fx, fz) || 1;
+      fl = Math.hypot(fx, fz);
+      if (!Number.isFinite(fl) || fl < 1e-6) { fx = 0; fz = -1; fl = 1; }
     }
     fx /= fl; fz /= fl;
     // right = forward × up (up = (0, 1, 0)) → 3D (X, Z) 에서 (-fz, fx)
@@ -1240,6 +1284,16 @@ function createWorld(container) {
       for (const rec of avatars.values()) if (rec.isMe) { meRec = rec; break; }
     }
 
+    // v5.0.1: 1인칭(FPS) 활성 판정 — 내 아바타가 총을 들고 2층 이상·집 밖일 때. 진입 시 현재 아바타 방향에서 시선 시작.
+    const meFpActive = Boolean(firstPerson && meRec && !inHouse && floor >= WEAPON_SHOP.minFloor && meRec.weapon && isGunWeaponId(meRec.weapon));
+    if (meFpActive && !fpsActiveNow) {
+      const initYaw = Number.isFinite(meRec.targetYaw) ? meRec.targetYaw : (Number.isFinite(meRec.yaw) ? meRec.yaw : 0);
+      fpsYaw = initYaw;
+      while (fpsYaw > Math.PI) fpsYaw -= Math.PI * 2;
+      while (fpsYaw < -Math.PI) fpsYaw += Math.PI * 2;
+      fpsPitch = FPS_PITCH_DEFAULT;
+    }
+
     const nowMs = ts || 0;
     for (const rec of avatars.values()) {
       const X = rec.wx - WORLD_W / 2;
@@ -1257,7 +1311,8 @@ function createWorld(container) {
       // v4.4.0: 차량 모델별 속도 버프 — 소형차 440 · 세단 540 · 스포츠카 720 · 구름 오픈카 920
       const maxSpd = usingJet ? 620 : (ridingVeh ? (VEHICLE_SPEEDS[ridingVeh] || 440) : 190);
       if (moved > 0.08 && !sitting) {
-        rec.targetYaw = Math.atan2(dx, dy);
+        // v5.0.1: 1인칭(FPS)에서는 조이스틱/WASD 이동 방향이 1인칭 시선을 덮어쓰지 않습니다 (제자리 고속 회전 방지).
+        if (!(rec.isMe && meFpActive)) rec.targetYaw = Math.atan2(dx, dy);
         rec.speed += (Math.min(1.15, moved / Math.max(0.5, maxSpd * dt)) - rec.speed) * Math.min(1, dt * 10);
         rec.lastMoveAt = nowMs;
       } else {
@@ -1265,11 +1320,13 @@ function createWorld(container) {
       }
       rec.lastX = rec.wx;
       rec.lastY = rec.wy;
+      // v5.0.1: 1인칭 시선(fpsYaw)을 아바타 방향으로 동기화 — 시선은 드래그/조준으로만 바뀜
+      if (rec.isMe && meFpActive) rec.targetYaw = fpsYaw;
       if (sitting && Number.isFinite(sitting.yaw)) rec.targetYaw = sitting.yaw;
       let diff = rec.targetYaw - rec.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      rec.yaw += diff * Math.min(1, dt * 10);
+      rec.yaw += diff * Math.min(1, dt * (rec.isMe && meFpActive ? 18 : 10));
 
       const floorY = sitting ? 0 : village.floorAt(rec.wx, rec.wy);
       rec.lift += (floorY - (rec.lift || 0)) * Math.min(1, dt * 9);
@@ -1388,17 +1445,26 @@ function createWorld(container) {
     camera.position.set(cam.tx + Math.sin(cam.theta) * sp * cam.radius, cam.ty + cp * cam.radius, cam.tz + Math.cos(cam.theta) * sp * cam.radius);
     camera.lookAt(cam.tx, cam.ty, cam.tz);
     // v5.0.0: 1인칭(FPS) — 총을 들면 기본 1인칭 시점(눈높이 · 바라보는 방향)
+    // v5.0.1: 독립 1인칭 시선(fpsYaw/fpsPitch) · 넓은 시야(FOV 80°) · 눈높이/뷰모델 조정
     let fpNow = false;
-    if (firstPerson && meRec && meRec.weaponActive && isGunWeaponId(meRec.weapon) && !inHouse) {
-      const eyeY = (meRec.lift || 0) + 44 + (meRec.jumpHeight || 0);
+    if (meFpActive && meRec) {
+      const eyeY = (meRec.lift || 0) + 46 + (meRec.jumpHeight || 0);
       const mx = meRec.wx - WORLD_W / 2;
       const mz = meRec.wy - WORLD_H / 2;
-      const yaw = meRec.yaw;
-      camera.position.set(mx + Math.sin(yaw) * 4, eyeY, mz + Math.cos(yaw) * 4);
-      camera.lookAt(mx + Math.sin(yaw) * 140, eyeY - 6, mz + Math.cos(yaw) * 140);
-      if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+      const cosp = Math.cos(fpsPitch);
+      const dirX = Math.sin(fpsYaw) * cosp;
+      const dirY = Math.sin(fpsPitch);
+      const dirZ = Math.cos(fpsYaw) * cosp;
+      // 눈높이에서 1인칭 시선 방향으로 카메라 배치 (아바타는 숨기고 총기 뷰모델만 표시)
+      camera.position.set(mx + dirX * 3, eyeY, mz + dirZ * 3);
+      camera.lookAt(camera.position.x + dirX * 100, eyeY + dirY * 100, camera.position.z + dirZ * 100);
+      if (camera.fov !== FPS_FOV) { camera.fov = FPS_FOV; camera.updateProjectionMatrix(); }
       fpNow = true;
-    } else if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+      fpsActiveNow = true;
+    } else {
+      if (camera.fov !== TPS_FOV) { camera.fov = TPS_FOV; camera.updateProjectionMatrix(); }
+      fpsActiveNow = false;
+    }
     // v5.0.0: 조준선(레이저) — 무기를 들고 조준점이 있으면 내 위치 → 조준점까지 선과 목표 링을 그립니다.
     if (meRec && meRec.weaponActive && aimLine.target && !inHouse) {
       const ox = meRec.wx;
@@ -1517,6 +1583,11 @@ function createWorld(container) {
         tTheta: cam.tTheta, tPhi: cam.tPhi, tRadius: cam.tRadius,
         pos: camera.position.toArray().map((v) => Math.round(v * 10) / 10),
         target: [Math.round(cam.tx), Math.round(cam.ty), Math.round(cam.tz)],
+        // v5.0.1: 1인칭 시선(독립 yaw/pitch) · 활성 여부 · 현재 FOV
+        fpsYaw: Math.round(fpsYaw * 1000) / 1000,
+        fpsPitch: Math.round(fpsPitch * 1000) / 1000,
+        fpsActive: Boolean(fpsActiveNow),
+        fov: camera.fov,
         // v4.4.1: 화면 기준 이동 변환에 쓰는 수평 전방/우측 벡터 (월드 dx, dy 성분)
         forward: (() => { const b = cameraBasis(); return [Math.round(b.fx * 1000) / 1000, Math.round(b.fz * 1000) / 1000]; })(),
         right: (() => { const b = cameraBasis(); return [Math.round(b.rx * 1000) / 1000, Math.round(b.rz * 1000) / 1000]; })()
@@ -1527,6 +1598,9 @@ function createWorld(container) {
         // v5.0.0: 1인칭(FPS) · 조준선 · 룩모델 · 신규 층/뽑기/아레나/닥터둠
         firstPerson: Boolean(firstPerson),
         fpsActive: Boolean(firstPerson && me && me.weaponActive && isGunWeaponId(me.weapon)),
+        fpsCameraActive: Boolean(fpsActiveNow),
+        fpsYaw: Math.round(fpsYaw * 1000) / 1000,
+        fpsPitch: Math.round(fpsPitch * 1000) / 1000,
         viewModel: Boolean(viewModel && viewModel.visible),
         viewModelWeapon: viewModelWeaponId,
         aimTarget: aimLine.target ? { x: aimLine.target.x, y: aimLine.target.y, range: aimLine.range } : null,
@@ -1654,6 +1728,8 @@ function createWorld(container) {
     playAttackFx,
     // v5.0.0: 1인칭(FPS) · 조준선 · 화면→지면 조준점 · 탈것/뽑기/아레나/닥터둠
     setFirstPerson, toggleFirstPerson, getFirstPerson: () => firstPerson, isGunWeaponId,
+    // v5.0.1: 1인칭 독립 시선 회전(드래그 전용) · 시선 상태 조회
+    lookBy, getLook,
     setAimTarget, groundPointAt, centerAimPoint,
     DOOM_SPOT, ROYALE_SPOT, SEVEN_BLOCKS: CITY_BLOCKS_7F, EIGHT_BLOCKS: CITY_BLOCKS_8F,
     // v4.4.0: 6층 금고/경찰 · 방향 지정 · 포물선 점프

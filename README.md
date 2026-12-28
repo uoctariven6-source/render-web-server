@@ -6,6 +6,13 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## 기능
 
+- **v5.0.1 — 긴급 버그 수정 · 1인칭 시야 확대/조이스틱 회전 수정 · 멀티터치 점프 · 뽑기 확률 상향 · 관리자 돈 무제한**
+  - **1인칭(FPS) 시야 확대**: 총을 든 1인칭 시점의 FOV를 62°→**80°**로 넓히고 3인칭(45°)으로 돌아가면 원래 FOV로 복원합니다. 눈높이(46)와 총기 뷰모델 위치도 넓어진 시야를 가리지 않게 조정했습니다.
+  - **1인칭 조이스틱 고속 회전 루프 수정**: 1인칭은 독립적인 시선 각도(`fpsYaw`/`fpsPitch`)를 사용합니다. `cameraBasis()`가 1인칭에서 `forward=[sin(fpsYaw), cos(fpsYaw)]`·`right=[-cos, sin]`을 돌려주고, 조이스틱/WASD 이동 방향이 1인칭 시선을 덮어쓰지 않습니다(시선은 화면 드래그 `lookBy` 또는 조준 클릭으로만 회전). 3인칭 `camera→target` 거리가 0에 가까워도 `theta` 폴백으로 NaN/0을 차단합니다.
+  - **조이스틱을 누른 채 점프**: 점프 버튼(`#cloud-jump-btn`)이 `click` 대기 없이 `pointerdown`에서 즉시 반응하고, 조이스틱 `pointerId`와 캡처 범위를 분리해 모바일 멀티터치에서도 조이스틱을 누른 채 다른 손가락으로 바로 점프됩니다(`touch-action: none` 확인 · 키보드 접근성용 `click detail 0`만 허용).
+  - **천상 뽑기 확률 대폭 상향**: 희귀 70.7%→**15%** · 초희귀 22%→**27%** · 영웅 6%→**30%** · 신화 1.2%→**18%** · 전설 0.1%→**10%**(합계 100%).
+  - **관리자 돈 무제한**: `role === 'admin'` 계정은 구름 도시의 상점 구매·무기 강화·뽑기·코인 매수·귀족 금고 경찰 고용/추가/레벨업·차량 수리·송금·카지노 베팅에서 잔액 검사·차감 없이 항상 성공합니다. `publicCitizen()`에 `isAdmin`/`adminUnlimited`를 노출하고 HUD 보유 금액에 `∞` + `무제한` 배지(`#cloud-coins-badge`)를 표시합니다. 지상 서바이벌의 지상 전용 크레딧 격리 규칙은 그대로 유지됩니다.
+  - `APP_VERSION` · `package.json` · `sw.js` `SW_VERSION` · `cloud-3d.js` `VERSION` · 테스트 버전 단언을 모두 `5.0.1`로 올렸습니다.
 - **v5.0.0 — 초대형 업데이트 (FPS · 강화 · 뽑기 · 로얄 · 사막 · 천국 · 닥터둠)**
   - 걷는 중 점프 + 자연스러운 점프 모션 + 점프 버튼 확대(92px) · 게임 화면 전체화면 토글(`#cloud-fullscreen-btn`)
   - 현실 한국 물가(전투기 6,500만 · 탱크 8,000만 · 세단 3,200만 · 펜트하우스 12억) · 음식 16종 추가 · 3D 모델링 디테일(차량 미러/그릴/도어/배기/안테나 · 뽑기 성 · 클래시 아레나 · 닥터 둠 성)
@@ -203,7 +210,7 @@ Render의 **Free Web Service**에 Node.js + Express + `ws`(WebSocket)로 배포�
 
 ## API
 
-- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "5.0.0", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
+- `GET /api/health` — 헬스 체크 (`{ "ok": true, "version": "5.0.1", "storage": "postgres"|"memory", "db": { "configured", "connected", "status" } }`, 200, 연결 문자열·비밀번호 등 시크릿은 노출하지 않음)
 - `GET /api/status` — 접속 인원·방 수·메시지 수 등 서버 상태 JSON (팀 코드는 노출하지 않음, `storage`/`dbConnected` 포함)
 - **계정 API**
   - `POST /api/auth/register` — body: `{ username, password, nickname?, remember? }` → `201 { ok: true, account, remember, token }` (`token`은 remember=true일 때만, false면 `null`; `400 invalid_username|invalid_password`, `409 username_taken`)
@@ -387,6 +394,7 @@ node cloud-verify.mjs
 
 ## 버전
 
+- 5.0.1 — 1인칭(FPS) 시야 80°(3인칭 45° 복원)·독립 fpsYaw/fpsPitch/드래그 `lookBy`·`cameraBasis` FPS 분기·camera→target 퇴화 가드 · 조이스틱+점프 멀티터치 `pointerdown` 즉시 점프·pointerId 격리 · 뽑기 확률 희귀 15%/초희귀 27%/영웅 30%/신화 18%/전설 10% · 관리자(`role=admin`) 돈 무제한(상점·강화·뽑기·코인·경찰·수리·송금·카지노, HUD ∞ 무제한 배지, 지상 격리 유지)
 - 4.4.1 — 화면 기준 조이스틱/WASD 이동: 3D 카메라 수평 전방(forward = camera -> target XZ 정규화)·우측(right = forward × up) 벡터 기준으로 조이스틱 `(joyX, joyY)`·WASD 입력을 월드 `(dx, dz)`로 변환 (`cloud-3d.js` `cameraBasis()`·`screenDirToWorld()`·`debug.camera.forward/right`, `app.js` `cloudMoveInputToWorld()`·`moveBasis`·`joystick.world`·`lastMoveInput`) · 2D 폴백은 기존 화면=월드 축 유지 · 미니맵/전체 지도 자동 이동·집 실내 이동·캐릭터 회전·화면 클릭 방향 자동 공격 유지 · `server.js`/`package.json`/`sw.js`/`cloud-3d.js`/테스트 4.4.1 (격리 테스트 478체크 · cloud-verify 159+82+29체크)
 - 4.4.0 — 6층 천상 궁전(진입: tier 1 불가 · 2~4층 강도 · 5층 귀족/금고 주인) · 6층 초고가 음식 100만~300만 · 저택 1억/3억/10억 · 스킨 5천만/1억 5천만/5억(3D 갑옷·날개·오라·파티클) · 귀족 금고 8슬롯·경찰 고용(현금 20%)/추가 1,000만/레벨업 100만·최대 10Lv(HP 120→660·공격 12→57)·강도 전투 후 20% 약탈·120초 쿨다운 · 구름 코인 거래소 4종목 5초 시세 변동·매수/매도·DB 영속 · 자동차 속도 440/540/720/920 · 하단 인벤토리 퀵슬롯 · 조이스틱 360도 · 점프 버튼/Space 포물선 점프 · 무기 장착 중 화면 클릭 방향 자동 공격 · 집 소유자 전용 프라이빗 실내·초대/취소/내보내기 · 기운 자동 회복(NULL/미래 regen_at 보정·5초 sync·게스트 로컬 회복) 수정, `server.js`/`package.json`/`sw.js`/`cloud-3d.js`/`cloud-avatar.js`/`cloud-city.js`/`app.js`/`styles.css`/`index.html` 4.4.0
 - 4.3.0 — 2층 이상 무기 매장·자유 전투·시급 1만원·현실 물가·자연 기운 회복: 시급 10,000원(오피스 10,000·물류센터 12,000)×층 배율(1.0/1.5/2.2/3.0/4.2), 시간당 기운 2~5로 대폭 완화, **5초마다 +1 자연 회복**(근무 중 정지 · `energy_regen_at` 컬럼 무손실 추가 · `cloud-energy` 푸시), 현실 한국 가격 전면 적용(식당 8,000~35,000·카페 4,500~14,000·마트 2,500~30,000·악세서리 15,000~350,000·자동차 300,000~5,000,000·집 350,000~10,000,000원), 승급 기준 `100,000/400,000/1,500,000/5,000,000`, 도박장 프리셋 `1,000/5,000/10,000/50,000`, 19번째 장소 **무기 매장**(공원 블록 분할 2630,1425 · 3D 진열대 5 · 공중 표지 `무기 매장 (2F+)` · 1층 잠금 안내 · 미니맵 19블록 `무기` · 확장 지도 21곳 · 2D 폴백), 무기 5종(전술 단검 35,000 · 권총 120,000 · 돌격 소총 280,000 · 수류탄 65,000 · 구름 전투기 1,500,000원)과 3D 모델(손 장착·전투기 탑승 속도 620)·공격 이펙트(근접 섬광·총알 궤적·폭발 구체·미사일), **1층 무효**(구매·장착·무기 공격 `floor_restricted` · 결투장 밖 `outside_arena`), **2층 이상 어디서나 자유 전투**(무기/맨손 · 전투 HUD 상시 + 무기 이름/공격력/사거리 · 근무 중·착석 중 제외 · AOE `hits[]`), 결투장 입구 아치 표지 축소, 내 아바타 3D 클릭으로 꾸미기 모달 금지(전용 버튼만 · 피킹 의자 우선), `cloud-3d.js` `VERSION` 4.3.0

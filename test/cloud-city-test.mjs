@@ -1,4 +1,4 @@
-// 수다방 v5.0.0 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
+// 수다방 v5.0.1 · 구름 도시 경제/전투 E2E 테스트 (격리 스키마)
 //   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 10,000원 × 층 배율(1.0/1.5/2.2/3.0/4.2)
 //   - 현실 한국 물가(음식·카페·마트·악세서리·자동차·집)와 승급 기준(100,000/400,000/1,500,000/5,000,000)
 //   - 일하는 효율 개선: 시간당 기운 소모 2~5 · 자연 기운 회복(근무 중이 아니면 5초마다 +1, 최대 100)
@@ -12,6 +12,7 @@
 //   - WebSocket: 같은 층끼리만 동기화, cloud-pose(앉기·좌석 충돌) · cloud-work · cloud-equip · cloud-floor · cloud-energy
 //   - 서버 재시작 후 cloud_citizens(코인·계급·층·기력·소유·장착) 유지
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -31,7 +32,7 @@ const PORT = 3129;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WS_URL = `ws://127.0.0.1:${PORT}/ws`;
 const TEST_PW = 'city-test-1234';
-const USERS = { A: 'zz_city_a', B: 'zz_city_b', C: 'zz_city_c' };
+const USERS = { A: 'zz_city_a', B: 'zz_city_b', C: 'zz_city_c', ADMIN: 'zz_city_admin' };
 const ALL_USERS = Object.values(USERS);
 const GAME_HOUR_MS = 10000;
 
@@ -194,7 +195,9 @@ try {
     reg[key] = await call('POST', '/api/auth/register', { body: { username: u, password: TEST_PW, nickname: `시민${key}` } });
     check(`account ${key} registered (${u})`, reg[key].status === 201 && reg[key].json && reg[key].json.ok, JSON.stringify(reg[key]).slice(0, 140));
   }
-  const ckA = reg.A.cookie, ckB = reg.B.cookie, ckC = reg.C.cookie;
+  const ckA = reg.A.cookie, ckB = reg.B.cookie, ckC = reg.C.cookie, ckAdmin = reg.ADMIN.cookie;
+  // v5.0.1: 관리자 계정(role = 'admin') — 돈 무제한 검증용
+  await sql("UPDATE accounts SET role = 'admin' WHERE username = $1", [USERS.ADMIN]);
 
   console.log('\n[시민 초기 상태 · 앉아서 하는 근무(10초=1시간) · 중간 이탈 · 완주 정산]');
   const cit0 = await citizenOf(ckA);
@@ -1172,6 +1175,8 @@ try {
   const gachaCat = cat.gacha;
   const legendItems = (gachaCat.tiers.find((t) => t.id === 'legend') || {}).items || [];
   check('catalog gacha: 6층 · 1회 500,000원 · 5등급(희귀/초희귀/영웅/신화/전설) 확률 합 1 · 전설에 playboy_panties(플레이보이 팬티 · 100,000,000원 · kind skin)', gachaCat.floor === 6 && gachaCat.cost === 500000 && gachaCat.tiers.length === 5 && Math.abs(gachaCat.tiers.reduce((s, t) => s + t.probability, 0) - 1) < 1e-6 && legendItems.some((i) => i.id === 'playboy_panties' && i.name === '플레이보이 팬티' && i.price === 100000000 && i.kind === 'skin') && itemOf('playboy_panties').kind === 'skin' && itemOf('playboy_panties').gacha === true && legendItems.some((i) => i.price === 90000000), JSON.stringify(legendItems));
+  const gachaRates = Object.fromEntries(gachaCat.tiers.map((t) => [t.id, t.probability]));
+  check('v5.0.1 뽑기 확률 대폭 상향: 희귀 15% · 초희귀 27% · 영웅 30% · 신화 18% · 전설 10% (합계 100%)', gachaRates.rare === 0.15 && gachaRates.super_rare === 0.27 && gachaRates.hero === 0.3 && gachaRates.mythic === 0.18 && gachaRates.legend === 0.1 && Math.abs(Object.values(gachaRates).reduce((a, b) => a + b, 0) - 1) < 1e-9, JSON.stringify(gachaRates));
   check('등급별 가격대: 희귀 1만 원대 · 초희귀 10만 원대 · 영웅 100만 원대 · 신화 1,000만 원대 · 전설 약 1억 원대', (() => { const t = Object.fromEntries(gachaCat.tiers.map((x) => [x.id, x.items])); return t.rare.every((i) => i.price >= 10000 && i.price < 100000) && t.super_rare.every((i) => i.price >= 100000 && i.price < 1000000) && t.hero.every((i) => i.price >= 1000000 && i.price < 10000000) && t.mythic.every((i) => i.price >= 10000000 && i.price < 100000000) && t.legend.every((i) => i.price >= 50000000); })(), JSON.stringify(gachaCat.tiers.map((x) => [x.id, x.probability, x.items.map((i) => i.price)])));
   await setCitizen(USERS.C, { coins: 8000000, currentFloor: 6, tier: 5, totalEarned: 5000000, energy: 100 });
   const gacha1 = await call('POST', '/api/cloud/gacha/pull', { body: { count: 1 }, cookie: ckC });
@@ -1194,6 +1199,53 @@ try {
   check('보유 현금 초과 송금 → 400 insufficient_coins', txTooMuch.status === 400 && txTooMuch.json.code === 'insufficient_coins');
   const txNo = await call('POST', '/api/cloud/transfer', { body: { to: 'nobody_here_xyz', amount: 100 }, cookie: ckA });
   check('없는 상대에게 송금 → 404 no_account', txNo.status === 404 && txNo.json.code === 'no_account');
+
+  // 4b) v5.0.1 관리자(role = admin)는 구름 도시 돈 무제한 — 0원이어도 모든 지출이 성공하고 coins 는 0 유지
+  console.log('\n[v5.0.1 관리자 돈 무제한 — 상점·강화·뽑기·코인·금고 경찰·송금·지상 격리]');
+  await setCitizen(USERS.ADMIN, { tier: 5, totalEarned: 5000000, currentFloor: 6, coins: 0, energy: 100 });
+  const adminCit0 = await citizenOf(ckAdmin);
+  check('v5.0.1 관리자 계정(role admin) → citizen.isAdmin · adminUnlimited true (보유 0원)', adminCit0.isAdmin === true && adminCit0.adminUnlimited === true && adminCit0.coins === 0, JSON.stringify({ isAdmin: adminCit0.isAdmin, adminUnlimited: adminCit0.adminUnlimited, coins: adminCit0.coins }));
+  const adminBuyJet = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'cloud_jet' }, cookie: ckAdmin });
+  const adminBuyHome = await call('POST', '/api/cloud/shop/buy', { body: { itemId: 'sky_penthouse' }, cookie: ckAdmin });
+  check('v5.0.1 관리자(0원) 상점 구매: 구름 전투기 65,000,000원 · 6층 스카이 펜트하우스 100,000,000원이 잔액 부족 없이 성공 · coins 0 유지 · 소유 목록 추가 · adminUnlimited true',
+    adminBuyJet.status === 200 && adminBuyJet.json.adminUnlimited === true && adminBuyJet.json.cost === 65000000 && adminBuyJet.json.citizen.coins === 0 && adminBuyJet.json.citizen.adminUnlimited === true && adminBuyJet.json.citizen.owned.some((e) => e.id === 'cloud_jet') &&
+    adminBuyHome.status === 200 && adminBuyHome.json.adminUnlimited === true && adminBuyHome.json.cost === 100000000 && adminBuyHome.json.citizen.coins === 0 && adminBuyHome.json.citizen.owned.some((e) => e.id === 'sky_penthouse'),
+    JSON.stringify({ jet: adminBuyJet.status, jetErr: adminBuyJet.json && adminBuyJet.json.code, home: adminBuyHome.status, homeErr: adminBuyHome.json && adminBuyHome.json.code }));
+  const adminEnh = await call('POST', '/api/cloud/weapon/enhance', { body: { weaponId: 'cloud_jet' }, cookie: ckAdmin });
+  check('v5.0.1 관리자 무기 강화: 0원인데도 성공(200) · 비용 표시 · coins 0 유지 · adminUnlimited true',
+    adminEnh.status === 200 && adminEnh.json.ok === true && adminEnh.json.cost > 0 && adminEnh.json.citizen.coins === 0 && adminEnh.json.citizen.adminUnlimited === true,
+    JSON.stringify({ st: adminEnh.status, err: adminEnh.json && adminEnh.json.code, cost: adminEnh.json && adminEnh.json.cost, coins: adminEnh.json && adminEnh.json.citizen && adminEnh.json.citizen.coins }));
+  const adminGacha = await call('POST', '/api/cloud/gacha/pull', { body: { count: 10 }, cookie: ckAdmin });
+  check('v5.0.1 관리자 6층 뽑기 10회(5,000,000원): 0원인데도 성공 · coins 0 유지 · 결과 10개',
+    adminGacha.status === 200 && adminGacha.json.count === 10 && adminGacha.json.totalCost === 5000000 && adminGacha.json.citizen.coins === 0 && Array.isArray(adminGacha.json.results) && adminGacha.json.results.length === 10,
+    JSON.stringify({ st: adminGacha.status, err: adminGacha.json && adminGacha.json.code, n: adminGacha.json && adminGacha.json.results && adminGacha.json.results.length }));
+  const adminCoinBuy = await call('POST', '/api/cloud/coin/buy', { body: { symbol: 'CLD', qty: 10 }, cookie: ckAdmin });
+  check('v5.0.1 관리자 코인 매수(CLD 10개): 0원인데도 성공 · 보유 수량 증가 · coins 0 유지',
+    adminCoinBuy.status === 200 && adminCoinBuy.json.side === 'buy' && (adminCoinBuy.json.holdings.CLD || 0) >= 10 && adminCoinBuy.json.citizen.coins === 0,
+    JSON.stringify({ st: adminCoinBuy.status, err: adminCoinBuy.json && adminCoinBuy.json.code, h: adminCoinBuy.json && adminCoinBuy.json.holdings }));
+  const adminPol1 = await call('POST', '/api/cloud/vault/police', { body: { action: 'hire' }, cookie: ckAdmin });
+  const adminPol2 = await call('POST', '/api/cloud/vault/police', { body: { action: 'add' }, cookie: ckAdmin });
+  const adminPol3 = await call('POST', '/api/cloud/vault/police', { body: { action: 'levelup', index: 0 }, cookie: ckAdmin });
+  check('v5.0.1 관리자 금고 경찰: 고용→추가→레벨업 모두 0원으로 성공 · cost 0 · coins 0 유지 · 경찰 2명·1명 Lv.2',
+    adminPol1.status === 200 && adminPol1.json.ok === true && adminPol1.json.cost === 0 && adminPol1.json.vault.police.length === 1 &&
+    adminPol2.status === 200 && adminPol2.json.ok === true && adminPol2.json.cost === 0 && adminPol2.json.vault.police.length === 2 &&
+    adminPol3.status === 200 && adminPol3.json.ok === true && adminPol3.json.cost === 0 && adminPol3.json.vault.police[0].level === 2 && adminPol3.json.citizen.coins === 0,
+    JSON.stringify({ p1: adminPol1.status, p2: adminPol2.status, p3: adminPol3.status, err: (adminPol1.json || {}).code || (adminPol2.json || {}).code || (adminPol3.json || {}).code }));
+  await setCitizen(USERS.B, { coins: 50000, currentFloor: 1, tier: 1, totalEarned: 0, energy: 100 });
+  const adminTx = await call('POST', '/api/cloud/transfer', { body: { to: USERS.B, amount: 123456789 }, cookie: ckAdmin });
+  const bAfterAdminTx = await citizenOf(ckB);
+  check('v5.0.1 관리자 송금(0원): 123,456,789원이 잔액 부족 없이 성공 · 관리자 coins 0 유지 · 상대 B 잔액 +123,456,789',
+    adminTx.status === 200 && adminTx.json.amount === 123456789 && adminTx.json.citizen.coins === 0 && adminTx.json.receiver.coins === 50000 + 123456789 && bAfterAdminTx.coins === 50000 + 123456789,
+    JSON.stringify({ st: adminTx.status, err: adminTx.json && adminTx.json.code, sender: adminTx.json && adminTx.json.citizen && adminTx.json.citizen.coins, receiver: bAfterAdminTx.coins }));
+  const adminGroundEnter = await call('POST', '/api/cloud/ground/enter', { cookie: ckAdmin });
+  const adminGroundUp = await call('POST', '/api/cloud/ground/upgrade', { cookie: ckAdmin });
+  check('v5.0.1 관리자도 지상 서바이벌 격리 규칙은 그대로: 지상 입장 isolated true · 지상 크레딧 0으로 총 강화 → 400 insufficient_credits (구름 도시 무제한 돈과 무관)',
+    adminGroundEnter.status === 200 && adminGroundEnter.json.isolated === true && adminGroundUp.status === 400 && adminGroundUp.json.code === 'insufficient_credits',
+    JSON.stringify({ enter: adminGroundEnter.status, isolated: adminGroundEnter.json && adminGroundEnter.json.isolated, up: adminGroundUp.status, upErr: adminGroundUp.json && adminGroundUp.json.code }));
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  check('v5.0.1 관리자 무제한 서버 가드: 구매·강화·뽑기·코인·금고경찰·송금·차량수리·카지노까지 모든 지출 경로가 cloudIsAdminAccount 로 검사/차감을 건너뜀',
+    (serverSrc.match(/cloudIsAdminAccount\(/g) || []).length >= 9 && serverSrc.includes('if (!adminUnlimited) citizen.coins -= totalCost;') && serverSrc.includes('if (!adminUnlimited) citizen.coins -= cost;') && serverSrc.includes("fromAdmin: cloudIsAdminAccount(account)") && serverSrc.includes('const adminUnlimited = cloudIsAdminAccount(client.account);') && serverSrc.includes('adminUnlimited,') && serverSrc.includes('isAdmin: adminUnlimited,'),
+    JSON.stringify({ count: (serverSrc.match(/cloudIsAdminAccount\(/g) || []).length }));
 
   // 5) '지상' 사막 서바이벌 — 격리 상태 · 거미 NPC · 지상 크레딧 · 10킬 천국 해금/입장
   await setCitizen(USERS.A, { tier: 2, totalEarned: 100000, currentFloor: 2, coins: 1000000, energy: 100 });
@@ -1305,7 +1357,7 @@ try {
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 5.0.0 + db connected', health2.version === '5.0.0' && health2.db.connected === true);
+  check('restart: /api/health version 5.0.1 + db connected', health2.version === '5.0.1' && health2.db.connected === true);
   const citAfter = await citizenOf(ckA);
   check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items incl. weapons, equipped accessories/vehicle/home/weapon and totalEarned 100,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && ['combat_knife', 'pistol', 'rifle', 'grenade', 'cloud_jet'].every((id) => citAfter.owned.some((e) => e.id === id)) && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.equipped.weapon === 'cloud_jet' && citAfter.totalEarned === 100000 && citAfter.workSession === null, JSON.stringify(citAfter));
   const rowAfter = await citizenRow(USERS.A);

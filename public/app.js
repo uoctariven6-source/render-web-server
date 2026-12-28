@@ -321,6 +321,7 @@
     // v4.0: 5층 구름 도시 HUD·패널
     cloudHud: $('cloud-hud'),
     cloudCoins: $('cloud-coins'),
+    cloudCoinsBadge: $('cloud-coins-badge'),
     cloudTier: $('cloud-tier'),
     cloudEnergy: $('cloud-energy'),
     cloudEnergyFill: $('cloud-energy-fill'),
@@ -7214,6 +7215,15 @@
         c.lostSince = 0;
         c.three.frame(dt, ts || 0, { participants: cloudSnapshotParticipants() });
       }
+      // v5.0.1: 1인칭 시선(fpsYaw/fpsPitch)을 앱 상태와 동기화 — 이동 입력은 이 시선을 바꾸지 않습니다.
+      if (c.firstPersonActive && typeof c.three.getLook === 'function') {
+        const look = c.three.getLook();
+        if (look && look.active && Number.isFinite(look.yaw)) {
+          c.lastFacing = look.yaw;
+          const meLook = c.you ? c.participants.get(c.you.id) : null;
+          if (meLook) { meLook.yaw = look.yaw; meLook.targetYaw = look.yaw; }
+        }
+      }
       // v5.0.0: 1인칭(FPS)이면 크로스헤어(화면 중앙)가 가리키는 곳을 조준점으로 유지
       if (c.firstPersonActive && cloudIsGunWeapon(cloudActiveWeapon()) && !c.house && typeof c.three.centerAimPoint === 'function') {
         const statsFps = cloudFightStats();
@@ -7379,7 +7389,20 @@
       }
       if (drag.moved) {
         if (c.mode3d && c.three) {
-          c.three.orbitBy(dx, dy); // 3D: 드래그로 카메라 회전(Orbit)
+          // v5.0.1: 1인칭(FPS)에서는 드래그로 1인칭 시선(fpsYaw/fpsPitch)만 회전 — 조이스틱/WASD 이동은 시선을 덮어쓰지 않음
+          const looked = (c.firstPersonActive && typeof c.three.lookBy === 'function') ? c.three.lookBy(dx, dy) : null;
+          if (looked && Number.isFinite(looked.yaw)) {
+            c.lastFacing = looked.yaw;
+            const me = c.you ? c.participants.get(c.you.id) : null;
+            if (me) { me.yaw = looked.yaw; me.targetYaw = looked.yaw; }
+            const nowYaw = Date.now();
+            if (c.ws && c.ws.readyState === WebSocket.OPEN && nowYaw - (c.lastYawSentAt || 0) > 90) {
+              c.lastYawSentAt = nowYaw;
+              try { c.ws.send(JSON.stringify({ type: 'cloud-face', yaw: Math.round(looked.yaw * 10000) / 10000 })); } catch (_) {}
+            }
+          } else {
+            c.three.orbitBy(dx, dy); // 3D: 드래그로 카메라 회전(Orbit)
+          }
         } else {
           const scale = c.view.scale || 1;
           const { minX, maxX, minY, maxY } = cloudCameraBounds();
@@ -8489,6 +8512,15 @@
     };
   }
   function cloudCitizen() { return state.cloud.citizen || cloudDefaultCitizen(); }
+  // v5.0.1: 관리자(role === 'admin')는 구름 도시에서 돈 무제한 — 잔액 검사·원 부족 비활성화를 건너뛰고 HUD 에 ∞ 무제한 배지 표시
+  function cloudAdminUnlimited() {
+    const c = state.cloud;
+    const cit = c.citizen;
+    return Boolean(isAdmin() || (cit && (cit.isAdmin || cit.adminUnlimited)));
+  }
+  function cloudCoinsText(cit) {
+    return cloudAdminUnlimited() ? '∞ (무제한)' : formatWon(cit ? cit.coins : 0);
+  }
   function cloudFloorList() {
     const cat = state.cloud.catalog;
     return (cat && Array.isArray(cat.floors) && cat.floors.length) ? cat.floors : CLOUD_FLOORS_FALLBACK;
@@ -8569,7 +8601,12 @@
   function updateCloudHud() {
     const c = state.cloud;
     const cit = cloudCitizen();
-    if (els.cloudCoins) els.cloudCoins.textContent = formatWon(cit.coins);
+    const adminUnlim = cloudAdminUnlimited();
+    if (els.cloudCoins) els.cloudCoins.textContent = adminUnlim ? '∞' : formatWon(cit.coins);
+    if (els.cloudCoinsBadge) {
+      els.cloudCoinsBadge.hidden = !adminUnlim;
+      els.cloudCoinsBadge.textContent = adminUnlim ? '무제한' : '';
+    }
     if (els.cloudTier) {
       const next = cit.nextTierAt;
       els.cloudTier.textContent = cit.tierLabel || `${cit.tier}층`;
@@ -9141,15 +9178,16 @@
       const pullRow = add(mkEl('div', 'gacha-pull-row'));
       const pull1 = mkEl('button', 'btn primary gacha-pull-btn', `1회 뽑기 (${formatWon(gcfg.cost)})`);
       pull1.type = 'button'; pull1.id = 'cloud-gacha-pull-1';
-      pull1.disabled = Boolean(c.gachaBusy) || cit.coins < gcfg.cost;
+      const adminUnlim = cloudAdminUnlimited();
+      pull1.disabled = Boolean(c.gachaBusy) || (!adminUnlim && cit.coins < gcfg.cost);
       pull1.addEventListener('click', () => doCloudGachaPull(1));
       pullRow.appendChild(pull1);
       const pull10 = mkEl('button', 'btn secondary gacha-pull-btn', `10회 뽑기 (${formatWon(gcfg.cost * 10)})`);
       pull10.type = 'button'; pull10.id = 'cloud-gacha-pull-10';
-      pull10.disabled = Boolean(c.gachaBusy) || cit.coins < gcfg.cost * 10;
+      pull10.disabled = Boolean(c.gachaBusy) || (!adminUnlim && cit.coins < gcfg.cost * 10);
       pull10.addEventListener('click', () => doCloudGachaPull(10));
       pullRow.appendChild(pull10);
-      add(mkEl('div', 'cloud-chip', `보유 현금 ${formatWon(cit.coins)}`));
+      add(mkEl('div', 'cloud-chip', `보유 현금 ${cloudCoinsText(cit)}`));
       const tiersWrap = add(mkEl('div', 'gacha-tiers'));
       for (const t of (gcfg.tiers || [])) {
         const sec = mkEl('div', 'gacha-tier');
@@ -9311,7 +9349,7 @@
       const holdings = cit.holdings || c.holdings || {};
       const totalValue = markets.reduce((sum, m) => sum + (Number(holdings[m.symbol]) || 0) * (Number(m.price) || 0), 0);
       const summary = add(mkEl('div', 'cloud-inv-summary'));
-      summary.appendChild(mkEl('span', 'cloud-chip', `보유 현금 ${formatWon(cit.coins)}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `보유 현금 ${cloudCoinsText(cit)}`));
       summary.appendChild(mkEl('span', 'cloud-chip', `코인 평가액 ${formatWon(totalValue)}`));
       const list = add(mkEl('div', 'coin-list'));
       for (const m of markets) {
@@ -9477,7 +9515,7 @@
     if (panel.kind === 'inventory') {
       const buffs = cit.equipped && cit.equipped.buffs ? cit.equipped.buffs : null;
       const summary = add(mkEl('div', 'cloud-inv-summary'));
-      summary.appendChild(mkEl('span', 'cloud-chip', `보유 ${formatWon(cit.coins)}`));
+      summary.appendChild(mkEl('span', 'cloud-chip', `보유 ${cloudCoinsText(cit)}`));
       summary.appendChild(mkEl('span', 'cloud-chip', `누적 수익 ${formatWon(cit.totalEarned)}`));
       summary.appendChild(mkEl('span', 'cloud-chip', `기운 ${cit.energy}/${cit.maxEnergy}`));
       if (buffs && (buffs.workUses > 0 || buffs.charmUses > 0)) {
@@ -9712,14 +9750,15 @@
         right.appendChild(b);
       }
     } else {
+      const adminUnlim = cloudAdminUnlimited();
       const priceBtn = mkEl('button', 'btn small primary cloud-buy-btn', `${formatWon(item.price)} · 구매`);
       priceBtn.type = 'button';
       priceBtn.dataset.buy = item.id;
-      priceBtn.disabled = locked || cit.coins < item.price;
+      priceBtn.disabled = locked || (!adminUnlim && cit.coins < item.price);
       if (weaponFloorLocked) priceBtn.textContent = '2층 이상에서만';
       else if (minFloorLocked) priceBtn.textContent = `${item.minFloor}층에서만`;
       else if (locked) priceBtn.textContent = `${item.minTier}층 계급 필요`;
-      else if (cit.coins < item.price) priceBtn.textContent = `${formatWon(item.price)} (원 부족)`;
+      else if (!adminUnlim && cit.coins < item.price) priceBtn.textContent = `${formatWon(item.price)} (원 부족)`;
       priceBtn.addEventListener('click', () => doCloudBuy(item.id));
       right.appendChild(priceBtn);
       if (!unique && owned > 0) right.insertBefore(mkEl('span', 'cloud-owned-badge', `${owned}개 보유`), priceBtn);
@@ -10470,7 +10509,7 @@
     const myId = c.you ? c.you.id : null;
     const mine = (st.bets || []).find((b) => b.id === myId) || null;
     const need = amount - (mine ? Number(mine.amount) || 0 : 0);
-    const poor = need > Number(cit.coins || 0);
+    const poor = !cloudAdminUnlimited() && need > Number(cit.coins || 0);
     btn.textContent = poor ? `${formatWon(amount)} (원 부족)` : `베팅 확정 (${formatWon(amount)})`;
     btn.disabled = !Number.isFinite(amount) || amount < 1 || poor;
   }
@@ -10720,10 +10759,13 @@
     el.addEventListener('pointerdown', (event) => {
       if (!c.open || !c.joined) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+      // v5.0.1: 이미 다른 손가락이 조이스틱을 잡고 있으면 그 포인터만 조이스틱을 조작합니다 (점프 버튼 등 다른 손가락과 분리)
+      if (c.joy.active && c.joy.pointerId != null && c.joy.pointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       c.joy.pointerId = event.pointerId;
       el.classList.add('active');
+      // 캡처 범위는 조이스틱 요소로만 한정 — 다른 손가락(점프 버튼)의 포인터를 가로채지 않습니다.
       try { el.setPointerCapture(event.pointerId); } catch (_) {}
       setCloudJoystickFromPointer(event);
     });
@@ -10741,7 +10783,9 @@
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('lostpointercapture', () => { if (c.joy.active) resetCloudJoystick(); });
+    el.addEventListener('lostpointercapture', (event) => {
+      if (c.joy.active && (c.joy.pointerId == null || event.pointerId === c.joy.pointerId)) resetCloudJoystick();
+    });
   }
 
   // ---- 점프 (우측 하단 버튼 · Space) — 3D 포물선 점프 ----
@@ -10812,6 +10856,8 @@
     const want = cloudFpsWanted();
     c.firstPersonActive = want;
     if (c.three && typeof c.three.setFirstPerson === 'function') { try { c.three.setFirstPerson(want); } catch (_) {} }
+    // v5.0.1: 1인칭으로 전환하면 현재 3D 시선/아바타 방향을 유지, 해제하면 궤도 카메라 그대로
+    if (!want) c.lastYawSentAt = 0;
     const hasGun = cloudHasGunEquipped();
     if (els.cloudFpsToggle) {
       els.cloudFpsToggle.hidden = !(c.joined && hasGun);
@@ -11955,7 +12001,28 @@
 
   // v4.4.0: 조이스틱 · 점프 버튼 · 하단 인벤토리 퀵슬롯 wiring
   bindCloudJoystick();
-  if (els.cloudJumpBtn) els.cloudJumpBtn.addEventListener('click', (event) => { event.stopPropagation(); doCloudJump(); });
+  if (els.cloudJumpBtn) {
+    // v5.0.1: 멀티터치 — 조이스틱을 누른 채 다른 손가락으로 점프 버튼을 눌러도 즉시 점프되도록
+    //   click 대기 없이 pointerdown 에서 바로 반응하고, 조이스틱 포인터와 서로 간섭하지 않게 분리합니다.
+    els.cloudJumpBtn.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      doCloudJump();
+    });
+    if (typeof window !== 'undefined' && !('PointerEvent' in window)) {
+      els.cloudJumpBtn.addEventListener('touchstart', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        doCloudJump();
+      }, { passive: false });
+    }
+    // 키보드(Enter/Space) 접근성용 click 만 처리 — 포인터 입력은 pointerdown 에서 이미 점프
+    els.cloudJumpBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (event.detail === 0) doCloudJump();
+    });
+  }
   // v5.0.0: 전체화면 · 지상 · 1인칭(FPS) · 뽑기 · 클래시 로얄 · 지상/천국 · 탈것 수리/재소환
   if (els.cloudFullscreenBtn) els.cloudFullscreenBtn.addEventListener('click', (event) => { event.stopPropagation(); toggleCloudFullscreen(); });
   if (els.cloudGroundBtn) els.cloudGroundBtn.addEventListener('click', (event) => { event.stopPropagation(); enterCloudGround('ground'); });

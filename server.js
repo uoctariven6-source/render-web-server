@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '5.0.0';
+const APP_VERSION = '5.0.1';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -366,11 +366,12 @@ const CLOUD_GACHA = {
   cost: 500000,
   maxPulls: 10,
   tiers: [
-    { id: 'rare', label: '희귀', priceRange: '1만 원대', color: '#4f8ad8', probability: 0.707 },
-    { id: 'super_rare', label: '초희귀', priceRange: '10만 원대', color: '#2aa876', probability: 0.22 },
-    { id: 'hero', label: '영웅', priceRange: '100만 원대', color: '#9b59d0', probability: 0.06 },
-    { id: 'mythic', label: '신화', priceRange: '1,000만 원대', color: '#e08a1e', probability: 0.012 },
-    { id: 'legend', label: '전설', priceRange: '약 1억 원대', color: '#e5484d', probability: 0.001 }
+    // v5.0.1: 좋은 등급 확률 대폭 상향 — 희귀 15% · 초희귀 27% · 영웅 30% · 신화 18% · 전설 10% (합계 100%)
+    { id: 'rare', label: '희귀', priceRange: '1만 원대', color: '#4f8ad8', probability: 0.15 },
+    { id: 'super_rare', label: '초희귀', priceRange: '10만 원대', color: '#2aa876', probability: 0.27 },
+    { id: 'hero', label: '영웅', priceRange: '100만 원대', color: '#9b59d0', probability: 0.30 },
+    { id: 'mythic', label: '신화', priceRange: '1,000만 원대', color: '#e08a1e', probability: 0.18 },
+    { id: 'legend', label: '전설', priceRange: '약 1억 원대', color: '#e5484d', probability: 0.10 }
   ]
 };
 function cloudGachaItemsOf(rarity) {
@@ -1940,8 +1941,28 @@ function nextTierThreshold(tier) {
   return CLOUD_TIER_THRESHOLDS[tier + 1];
 }
 
+// v5.0.1: 관리자(account.role === 'admin')는 구름 도시에서 돈 무제한 — 모든 지출의 잔액 검사·차감을 건너뜁니다.
+//   (지상 서바이벌의 지상 전용 크레딧 격리 규칙은 별도라 그대로 유지됩니다.)
+const cloudAdminCache = new Map(); // username -> boolean
+function cloudIsAdminAccount(account) { return Boolean(account && account.role === 'admin'); }
+function cloudSetAdminCached(username, isAdmin) { if (username) cloudAdminCache.set(username, Boolean(isAdmin)); }
+function cloudIsAdminUsername(username) { return Boolean(username && cloudAdminCache.get(username)); }
+async function refreshCloudAdminCache() {
+  try {
+    if (db.pool) {
+      const res = await dbQuery("SELECT username FROM accounts WHERE role = 'admin'");
+      cloudAdminCache.clear();
+      for (const row of res.rows) cloudAdminCache.set(row.username, true);
+    } else {
+      cloudAdminCache.clear();
+      for (const [u, rec] of memoryAccounts.entries()) if (rec && rec.role === 'admin') cloudAdminCache.set(u, true);
+    }
+  } catch (err) { reportDbError('admin cache', err); }
+}
+
 function publicCitizen(c, username) {
   const next = nextTierThreshold(c.tier);
+  const adminUnlimited = cloudIsAdminUsername(username);
   const floorInfo = CLOUD_FLOORS.find((f) => f.floor === c.currentFloor) || CLOUD_FLOORS[0];
   const role = cloudRoleFor(c.tier, c.currentFloor);
   const holdings = normalizeHoldings(c.holdings);
@@ -1958,6 +1979,8 @@ function publicCitizen(c, username) {
   for (let f = 1; f <= CLOUD_CITY_FLOORS; f += 1) if (cloudCanEnterFloor(c.tier, f)) unlocked.push(f);
   return {
     accountId: username ? citizenAccountId(username) : null,
+    isAdmin: adminUnlimited,
+    adminUnlimited,
     coins: c.coins,
     totalEarned: c.totalEarned,
     tier: c.tier,
@@ -3045,6 +3068,7 @@ async function initDatabase() {
       await loadFromDatabase();
       console.log('[db] connected to Postgres; rooms and chat history loaded');
       await ensureBootstrapAdmin();
+      await refreshCloudAdminCache();
       return;
     } catch (err) {
       markDbError(err);
@@ -3214,9 +3238,11 @@ async function createAccountRecord({ username, password, nickname = '', avatar =
       [record.id, record.username, record.password_hash, record.nickname,
         record.avatar ? JSON.stringify(record.avatar) : null, record.role, now]
     );
+    cloudSetAdminCached(record.username, res.rows[0] && res.rows[0].role === 'admin');
     return res.rows[0];
   }
   memoryAccounts.set(username, record);
+  cloudSetAdminCached(username, record.role === 'admin');
   return record;
 }
 
@@ -3236,7 +3262,9 @@ async function updateAccountRecord(username, updates) {
       `UPDATE accounts SET ${sets.join(', ')} WHERE username = $${params.length} RETURNING *`,
       params
     );
-    return res.rows[0] || null;
+    const updatedRow = res.rows[0] || null;
+    if (updatedRow) cloudSetAdminCached(username, updatedRow.role === 'admin');
+    return updatedRow;
   }
   const rec = memoryAccounts.get(username);
   if (!rec) return null;
@@ -3246,6 +3274,7 @@ async function updateAccountRecord(username, updates) {
   if (has('role')) rec.role = updates.role === 'admin' ? 'admin' : 'user';
   if (has('password')) rec.password_hash = hashPassword(String(updates.password));
   rec.updated_at = new Date().toISOString();
+  cloudSetAdminCached(username, rec.role === 'admin');
   return rec;
 }
 
@@ -3377,6 +3406,7 @@ async function resolveRequestSession(req, res) {
     if (res && !banned && (slid || candidate.source === 'header')) {
       setSessionCookie(req, res, candidate.token, { persistent: found.remember });
     }
+    if (found.account) cloudSetAdminCached(found.account.username, found.account.role === 'admin');
     return {
       account: found.account,
       token: candidate.token,
@@ -4585,13 +4615,14 @@ async function handleCloudBuy(req, res, next) {
       return res.status(409).json({ ok: false, code: 'already_owned', error: '이미 가지고 있는 상품이에요.' });
     }
     const cost = item.price * qty;
-    if (citizen.coins < cost) {
+    const adminUnlimited = cloudIsAdminAccount(account);
+    if (!adminUnlimited && citizen.coins < cost) {
       return res.status(400).json({ ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost });
     }
-    citizen.coins -= cost;
+    if (!adminUnlimited) citizen.coins -= cost;
     addOwned(citizen, item.id, qty);
     await saveCitizenFor(account.username, citizen);
-    res.json({ ok: true, item: { ...item }, qty, cost, citizen: publicCitizen(citizen, account.username) });
+    res.json({ ok: true, item: { ...item }, qty, cost, adminUnlimited, citizen: publicCitizen(citizen, account.username) });
   } catch (err) {
     if (res.headersSent) return;
     if (db.pool) return storageUnavailable(res, 'cloud buy', err);
@@ -4822,6 +4853,7 @@ app.post('/api/cloud/vault/police', async (req, res, next) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const action = body.action === 'hire' || body.action === 'add' || body.action === 'levelup' ? body.action : null;
     if (!action) return res.status(400).json({ ok: false, code: 'invalid_action', error: 'action 은 hire / add / levelup 중 하나여야 해요.' });
+    const adminUnlimited = cloudIsAdminAccount(account);
     const out = await withCitizenLock(account.username, async () => {
       const citizen = await loadCitizenFor(account.username);
       if (citizen.tier < CLOUD_VAULT.ownerTier) {
@@ -4836,27 +4868,27 @@ app.post('/api/cloud/vault/police', async (req, res, next) => {
       let note = '';
       if (action === 'hire') {
         if (vault.police.length > 0) return { status: 409, body: { ok: false, code: 'already_hired', error: '이미 경찰이 있어요. 경찰을 더 세우려면 추가(1,000만 원)를 이용해 주세요.' } };
-        cost = Math.floor(citizen.coins * CLOUD_VAULT.firstPolicePercent / 100);
-        citizen.coins = Math.max(0, citizen.coins - cost);
+        cost = adminUnlimited ? 0 : Math.floor(citizen.coins * CLOUD_VAULT.firstPolicePercent / 100);
+        if (!adminUnlimited) citizen.coins = Math.max(0, citizen.coins - cost);
         vault.police.push(makeCloudPolice(1));
-        note = `보유 현금의 ${CLOUD_VAULT.firstPolicePercent}% (${formatWon(cost)})를 내고 경찰 1명을 세웠어요.`;
+        note = adminUnlimited ? '관리자 무제한 — 경찰 1명을 무료로 세웠어요.' : `보유 현금의 ${CLOUD_VAULT.firstPolicePercent}% (${formatWon(cost)})를 내고 경찰 1명을 세웠어요.`;
       } else if (action === 'add') {
         if (vault.police.length === 0) return { status: 400, body: { ok: false, code: 'hire_first', error: '먼저 첫 경찰을 고용해 주세요. (보유 현금의 20%)' } };
         if (vault.police.length >= CLOUD_VAULT.maxPolice) return { status: 409, body: { ok: false, code: 'police_limit', error: `경찰은 금고당 최대 ${CLOUD_VAULT.maxPolice}명까지 세울 수 있어요.` } };
-        cost = CLOUD_VAULT.extraPoliceCost;
-        if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
-        citizen.coins -= cost;
+        cost = adminUnlimited ? 0 : CLOUD_VAULT.extraPoliceCost;
+        if (!adminUnlimited && citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+        if (!adminUnlimited) citizen.coins -= cost;
         vault.police.push(makeCloudPolice(1));
-        note = `${formatWon(cost)}을 내고 경찰 1명을 추가했어요.`;
+        note = adminUnlimited ? '관리자 무제한 — 경찰 1명을 무료로 추가했어요.' : `${formatWon(cost)}을 내고 경찰 1명을 추가했어요.`;
       } else {
         if (vault.police.length === 0) return { status: 400, body: { ok: false, code: 'no_police', error: '레벨업할 경찰이 없어요. 먼저 경찰을 세워 주세요.' } };
         const idx = Math.floor(Number(body.index != null ? body.index : (body.policeIndex != null ? body.policeIndex : 0)));
         const target = Number.isInteger(idx) ? vault.police[idx] : null;
         if (!target) return { status: 404, body: { ok: false, code: 'police_not_found', error: '그 번호의 경찰이 없어요.', policeCount: vault.police.length } };
         if (target.level >= CLOUD_VAULT.maxPoliceLevel) return { status: 400, body: { ok: false, code: 'max_level', error: `경찰은 이미 최고 레벨(${CLOUD_VAULT.maxPoliceLevel}레벨)이에요.` } };
-        cost = CLOUD_VAULT.levelUpCost;
-        if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
-        citizen.coins -= cost;
+        cost = adminUnlimited ? 0 : CLOUD_VAULT.levelUpCost;
+        if (!adminUnlimited && citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+        if (!adminUnlimited) citizen.coins -= cost;
         target.level += 1;
         target.maxHp = cloudPoliceMaxHp(target.level);
         target.attack = cloudPoliceAttack(target.level);
@@ -4865,7 +4897,7 @@ app.post('/api/cloud/vault/police', async (req, res, next) => {
       }
       await saveCitizenFor(account.username, citizen);
       await saveCloudVault(vault);
-      return { status: 200, body: { ok: true, action, cost, note, citizen: publicCitizen(citizen, account.username), vault: publicVault(vault, citizen, account.nickname || account.username) } };
+      return { status: 200, body: { ok: true, action, cost, adminUnlimited, note, citizen: publicCitizen(citizen, account.username), vault: publicVault(vault, citizen, account.nickname || account.username) } };
     });
     if (out.status === 200) broadcastVaultState();
     res.status(out.status).json(out.body);
@@ -4919,10 +4951,11 @@ async function handleCloudCoinTrade(req, res, next, side) {
       const held = holdings[symbol] || 0;
       if (side === 'buy') {
         const cost = price * qty;
-        if (citizen.coins < cost) {
+        const adminUnlimited = cloudIsAdminAccount(account);
+        if (!adminUnlimited && citizen.coins < cost) {
           return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost, price } };
         }
-        citizen.coins -= cost;
+        if (!adminUnlimited) citizen.coins -= cost;
         holdings[symbol] = held + qty;
         citizen.holdings = holdings;
         await saveCitizenFor(account.username, citizen, { skipRegen: true });
@@ -4972,10 +5005,11 @@ app.post('/api/cloud/weapon/enhance', async (req, res, next) => {
       const level = Math.max(CLOUD_ENHANCE.minLevel, Math.floor(Number(citizen.equipped.weaponLevels[weaponId]) || 1));
       if (level >= CLOUD_ENHANCE.maxLevel) return { status: 400, body: { ok: false, code: 'max_level', error: '이미 최고 강화 레벨이에요.' } };
       const cost = cloudEnhanceCost(item, level);
-      if (citizen.coins < cost) {
+      const adminUnlimited = cloudIsAdminAccount(account);
+      if (!adminUnlimited && citizen.coins < cost) {
         return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
       }
-      citizen.coins -= cost;
+      if (!adminUnlimited) citizen.coins -= cost;
       const chance = cloudEnhanceChance(level);
       const success = Math.random() < chance;
       // v5.0.0: 무제한 강화 — 성공 시 +1, 실패 시 -1 (최소 1), 상한 없음
@@ -5015,10 +5049,11 @@ app.post('/api/cloud/gacha/pull', async (req, res, next) => {
       if (citizen.currentFloor !== CLOUD_GACHA.floor) {
         return { status: 403, body: { ok: false, code: 'floor_restricted', error: '천상 뽑기 성은 6층에 있어요. 6층에서 뽑을 수 있어요.', requiredFloor: CLOUD_GACHA.floor, currentFloor: citizen.currentFloor } };
       }
-      if (citizen.coins < totalCost) {
+      const adminUnlimited = cloudIsAdminAccount(account);
+      if (!adminUnlimited && citizen.coins < totalCost) {
         return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(totalCost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost: totalCost, costEach: CLOUD_GACHA.cost } };
       }
-      citizen.coins -= totalCost;
+      if (!adminUnlimited) citizen.coins -= totalCost;
       const results = [];
       for (let i = 0; i < count; i += 1) {
         const rolled = rollCloudGacha();
@@ -5061,7 +5096,7 @@ async function performCloudTransfer(account, body) {
   const targetAcct = await findAccountByUsername(targetRaw);
   if (!targetAcct) return { status: 404, body: { ok: false, code: 'no_account', error: '그 아이디의 계정을 찾을 수 없어요.', to: targetRaw } };
   if (targetAcct.is_banned) return { status: 403, body: { ok: false, code: 'account_banned', error: '차단된 계정에는 보낼 수 없어요.' } };
-  const out = await cloudTransferCoins(fromUsername, targetAcct.username, amount);
+  const out = await cloudTransferCoins(fromUsername, targetAcct.username, amount, { fromAdmin: cloudIsAdminAccount(account) });
   if (!out.ok) {
     if (out.code === 'insufficient_coins') return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(amount)}, 보유 ${formatWon(out.coins)})`, coins: out.coins, amount } };
     return { status: 400, body: { ok: false, code: out.code || 'transfer_failed', error: '송금하지 못했어요.' } };
@@ -5103,8 +5138,9 @@ app.post('/api/cloud/vehicle/repair', async (req, res, next) => {
       const item = vehicleId ? CLOUD_ITEMS[vehicleId] : null;
       if (!item || (item.kind !== 'vehicle' && item.kind !== 'weapon')) return { status: 404, body: { ok: false, code: 'unknown_vehicle', error: '수리할 탈것을 찾을 수 없어요.' } };
       const cost = Math.max(1000, Math.round(item.price * CLOUD_VEHICLE_REPAIR_PERCENT / 100));
-      if (citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
-      citizen.coins -= cost;
+      const adminUnlimited = cloudIsAdminAccount(account);
+      if (!adminUnlimited && citizen.coins < cost) return { status: 400, body: { ok: false, code: 'insufficient_coins', error: `원이 부족해요. (필요 ${formatWon(cost)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins, cost } };
+      if (!adminUnlimited) citizen.coins -= cost;
       await saveCitizenFor(account.username, citizen, { skipRegen: true });
       for (const c of downClients) {
         if (c.cloudVehicleDownId && c.cloudVehicleDownId !== vehicleId) continue;
@@ -5789,7 +5825,7 @@ async function handleSubscribeRooms(client, msg) {
   if (client.sessionToken) {
     try {
       const account = await findAccountBySessionToken(client.sessionToken);
-      if (account && !account.is_banned) client.account = account;
+      if (account && !account.is_banned) { client.account = account; cloudSetAdminCached(account.username, account.role === 'admin'); }
       else if (!client.joined) client.account = null;
     } catch (err) {
       reportDbError('ws subscribe account', err);
@@ -6489,6 +6525,7 @@ async function handleCloudJoin(client, msg) {
         try { closeSocketSoon(other.ws, 4002, 'replaced'); } catch (_) {}
       }
     }
+    if (account) cloudSetAdminCached(account.username, account.role === 'admin');
     client.nickname = cloudNicknameFor(msg.nickname, account);
     client.cloudAvatar = cloudAvatar;
     client.cloudJoined = true;
@@ -6708,15 +6745,16 @@ function withCitizenLocks(usernames, fn) {
   const run = (i) => (i >= uniq.length ? Promise.resolve().then(fn) : withCitizenLock(uniq[i], () => run(i + 1)));
   return run(0);
 }
-async function cloudTransferCoins(fromUsername, toUsername, amount) {
+async function cloudTransferCoins(fromUsername, toUsername, amount, { fromAdmin = false } = {}) {
   if (!fromUsername || !toUsername || fromUsername === toUsername) return { ok: false, code: 'invalid_target' };
   const amt = Math.floor(Number(amount) || 0);
   if (!Number.isInteger(amt) || amt < 1) return { ok: false, code: 'invalid_amount' };
   return withCitizenLocks([fromUsername, toUsername], async () => {
     const fromCit = await loadCitizenFor(fromUsername);
     const toCit = await loadCitizenFor(toUsername);
-    if (fromCit.coins < amt) return { ok: false, code: 'insufficient_coins', coins: fromCit.coins, amount: amt };
-    fromCit.coins -= amt;
+    // v5.0.1: 관리자 송금은 잔액 검사·차감 없이 항상 성공 (받는 사람 잔액은 그대로 증가)
+    if (!fromAdmin && fromCit.coins < amt) return { ok: false, code: 'insufficient_coins', coins: fromCit.coins, amount: amt };
+    if (!fromAdmin) fromCit.coins -= amt;
     toCit.coins += amt;
     await saveCitizenFor(fromUsername, fromCit, { skipRegen: true });
     await saveCitizenFor(toUsername, toCit, { skipRegen: true });
@@ -7285,10 +7323,11 @@ async function handleCloudCasinoBet(client, msg) {
     const existing = table.bets.get(client.id);
     const prev = existing ? existing.amount : 0;
     const delta = amount - prev;
-    if (delta > 0 && citizen.coins < delta) {
+    const adminUnlimited = cloudIsAdminAccount(client.account);
+    if (delta > 0 && !adminUnlimited && citizen.coins < delta) {
       return { ok: false, code: 'insufficient_coins', message: `원이 부족해요. (필요 ${formatWon(delta)}, 보유 ${formatWon(citizen.coins)})`, coins: citizen.coins };
     }
-    citizen.coins -= delta;
+    if (!adminUnlimited) citizen.coins -= delta;
     await saveCitizenFor(username, citizen);
     table.bets.set(client.id, {
       id: client.id, nickname: client.nickname, seatId, seatIndex, amount,
@@ -8132,6 +8171,7 @@ async function startServer() {
   await initWebPush();
   await initDatabase();
   if (!db.configured) await ensureBootstrapAdmin();
+  await refreshCloudAdminCache();
   server.listen(PORT, () => {
     console.log(`render-web-server chat listening on port ${PORT} (storage: ${db.pool ? 'postgres' : 'memory'})`);
   });

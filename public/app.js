@@ -340,6 +340,14 @@
     cloudWorkStatusText: $('cloud-work-status-text'),
     cloudWorkStatusFill: $('cloud-work-status-fill'),
     cloudWorkStatusTime: $('cloud-work-status-time'),
+    // v4.2.0: 구름 결투장 전투 HUD (체력 바 · 공격 · KO 배너)
+    cloudFightHud: $('cloud-fight-hud'),
+    cloudHpFill: $('cloud-hp-fill'),
+    cloudHpText: $('cloud-hp-text'),
+    cloudAttackBtn: $('cloud-attack-btn'),
+    cloudAttackLabel: $('cloud-attack-label'),
+    cloudRespawnBtn: $('cloud-respawn-btn'),
+    cloudKoBanner: $('cloud-ko-banner'),
     // v4.0.2: 실시간 미니맵 · 확장 도시 지도
     cloudMinimap: $('cloud-minimap'),
     cloudMinimapMap: $('cloud-minimap-map'),
@@ -551,7 +559,10 @@
       // v4.1.0: 앉아서 하는 근무 · 돌림판 도박장
       work: null, workFinishing: false, workRestoring: false,
       casino: null, casinoBet: 100, casinoBetInput: '', casinoWheelRot: 0, casinoSpinAnim: null, casinoResult: null,
-      rouletteAngle3d: 0, lastClockTick: 0, lastClockText: ''
+      rouletteAngle3d: 0, lastClockTick: 0, lastClockText: '',
+      // v4.2.0: 결투장 전투 — 체력 100 · KO · 공격 쿨타임 · 무대 안/밖 · KO 선언 배너
+      hp: 100, koUntil: 0, inArena: false, lastAttackSent: 0, attackCooldownUntil: 0,
+      lastHitAt: 0, lastHitBy: '', lastDamage: 0, lastKo: null, fightBanner: '', fightBannerAt: 0
     }
   };
 
@@ -584,7 +595,9 @@
     { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
     { id: 'casino', name: '구름 도박장', wx: 3460, wy: 3340, w: 620, d: 700, kind: 'casino' },
     { id: 'parking', name: '구름 주차장', wx: 4130, wy: 3340, w: 560, d: 700, kind: 'parking' },
-    { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
+    { id: 'hotel', name: '구름 호텔', wx: 4955, wy: 3340, w: 580, d: 700, kind: 'hotel' },
+    // v4.2.0: 18번째 장소 — 구름 결투장 (cloud-city.js CITY_BLOCKS 와 같은 좌표)
+    { id: 'arena', name: '구름 결투장', wx: 5560, wy: 3340, w: 590, d: 700, kind: 'arena' }
   ];
   // v4.1.0: 미니맵/지도용 직업 id (층별 cloud-city.js FLOOR_JOBS·server.js CLOUD_JOBS 순서와 같음)
   const CLOUD_JOB_IDS = [
@@ -635,6 +648,7 @@
     casino: { short: '도박', tag: '돌림판', desc: '구름 도박장 · 2명 이상 앉아 돌림판으로 판돈을 뺏기' },
     parking: { short: '주차', tag: '구경', desc: '주차장 · 자동차 구경' },
     hotel: { short: '호텔', tag: '휴식', desc: '호텔 · 휴식과 구경' },
+    arena: { short: '결투', tag: '대결', desc: '결투장 · 이곳에서만 대결 가능' },
     plaza: { short: '광장', tag: '분수대', desc: '중앙 광장 · 분수대·안내판' },
     elevator: { short: '엘리', tag: '층 이동', desc: '층 이동 · 1F~5F 엘리베이터' }
   };
@@ -652,6 +666,7 @@
       case 'dealer': return { x: b.wx, y: b.wy + b.d / 2 - 42 };
       case 'work': return { x: b.wx, y: b.wy + b.d / 2 - 44 };
       case 'casino': return { x: b.wx, y: b.wy + b.d / 2 - 30 };
+      case 'arena': return { x: b.wx, y: b.wy + 40 };
       case 'housing': return { x: b.wx, y: b.wy - 50 };
       case 'hotel': return { x: b.wx, y: Math.min(3715, b.wy + 385) };
       case 'towers': return { x: b.wx, y: b.wy + 300 };
@@ -662,6 +677,7 @@
     restaurant: '#fff0dc', cafe: '#f6e3cf', mart: '#e4f0ff', accessory: '#ffe6f2', work: '#e8ecff',
     dealer: '#e6edf7', library: '#fff6d9', towers: '#eae6ff', hotel: '#ffe9e2', parking: '#d7dcec',
     casino: '#fbe7b8',
+    arena: '#ffe3e0',
     housing: '#eafaf0', park: '#e2f8e8', sports: '#e3f4ff', garden: '#eefbe6', farm: '#fbf6dc'
   };
   const CLOUD_HEARING_RADIUS = 780;
@@ -676,6 +692,15 @@
   const CLOUD_GAME_HOUR_MS = 10000;
   const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
   const CLOUD_CASINO_PRESETS = [100, 500, 1000, 5000];
+  // v4.2.0: 구름 결투장 — 서버 CLOUD_ARENA/CLOUD_FIGHT_* 와 같은 값. 이 무대 안에서만 공격할 수 있어요.
+  const CLOUD_ARENA_ZONE = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
+  const CLOUD_FIGHT = { hpMax: 100, damage: 15, range: 140, cooldownMs: 650, koMs: 3000, knockback: 14 };
+  function cloudInArena(x, y) {
+    const px = Number(x);
+    const py = Number(y);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+    return Math.abs(px - CLOUD_ARENA_ZONE.x) <= CLOUD_ARENA_ZONE.halfW && Math.abs(py - CLOUD_ARENA_ZONE.y) <= CLOUD_ARENA_ZONE.halfD;
+  }
   function formatWon(n) {
     const v = Math.round(Number(n) || 0);
     return `${v < 0 ? '-' : ''}${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}원`;
@@ -6293,8 +6318,13 @@
       vehicle: p.vehicle || null,
       work: p.work || null,
       accessories: Array.isArray(p.accessories) ? p.accessories.slice() : [],
+      // v4.2.0: 결투장 전투 상태 (체력 · KO · 공격/피격 순간)
+      hp: p.hp == null ? CLOUD_FIGHT.hpMax : Number(p.hp),
+      ko: Boolean(p.ko), koUntil: p.koMs ? Date.now() + Number(p.koMs) : 0,
+      attackAt: 0, hitAt: 0, lastDamageAt: 0,
       x, y, dx: x, dy: y,
       el: null, innerEl: null, artEl: null, bubbleSlot: null, nameEl: null, statusEl: null,
+      hpBarEl: null, hpFillEl: null, dmgEl: null, dmgTimer: null,
       bubbleEl: null, lastBubble: null, lastBubbleAt: 0,
       floatDur: (4.8 + Math.random() * 1.8).toFixed(2),
       floatDelay: (-(Math.random() * 5)).toFixed(2)
@@ -6333,9 +6363,22 @@
     inner.appendChild(shadow);
     inner.appendChild(status);
     inner.appendChild(name);
+    // v4.2.0: 머리 위 체력 바 + 피격 데미지 숫자 (-15)
+    const hpBar = document.createElement('div');
+    hpBar.className = 'cloud-avatar-hp';
+    hpBar.hidden = true;
+    hpBar.setAttribute('aria-hidden', 'true');
+    const hpFill = document.createElement('i');
+    hpBar.appendChild(hpFill);
+    const dmg = document.createElement('div');
+    dmg.className = 'cloud-avatar-dmg';
+    dmg.hidden = true;
+    inner.appendChild(hpBar);
+    inner.appendChild(dmg);
     el.appendChild(inner);
     els.cloudAvatars.appendChild(el);
     p.el = el; p.innerEl = inner; p.artEl = art; p.bubbleSlot = slot; p.nameEl = name; p.statusEl = status;
+    p.hpBarEl = hpBar; p.hpFillEl = hpFill; p.dmgEl = dmg;
     art.addEventListener('click', (event) => {
       event.stopPropagation();
       if (cloudIsMe(p.id)) {
@@ -6367,6 +6410,11 @@
         sitting: isMe ? (c.sitting || null) : (p.sitting || null),
         vehicle: isMe ? (c.vehicle || null) : (p.vehicle || null),
         work: isMe ? (c.work || null) : (p.work || null),
+        // v4.2.0: 결투장 전투 상태(체력·KO·공격/피격 모션 시각) 를 3D 에 전달
+        hp: isMe ? c.hp : (p.hp == null ? CLOUD_FIGHT.hpMax : p.hp),
+        ko: isMe ? (c.koUntil > Date.now()) : Boolean(p.ko),
+        attackAt: p.attackAt || 0,
+        hitAt: p.hitAt || 0,
         floor: c.floor,
         isMe
       });
@@ -6398,6 +6446,21 @@
     }
   }
 
+  function cloudShowDamage(p, amount) {
+    if (!p || !p.dmgEl) return;
+    p.dmgEl.textContent = `-${Number(amount) || 0}`;
+    p.dmgEl.hidden = false;
+    p.dmgEl.classList.remove('show');
+    void p.dmgEl.offsetWidth;
+    p.dmgEl.classList.add('show');
+    const at = Date.now();
+    p.lastDamageAt = at;
+    window.clearTimeout(p.dmgTimer);
+    p.dmgTimer = window.setTimeout(() => {
+      if (p.lastDamageAt === at && p.dmgEl) { p.dmgEl.hidden = true; p.dmgEl.classList.remove('show'); }
+    }, 760);
+  }
+
   function updateCloudParticipantDom(p) {
     if (!p || !p.el) return;
     const c = state.cloud;
@@ -6406,6 +6469,23 @@
     const y = isMe ? c.myPos.y : p.dy;
     p.el.dataset.wx = x.toFixed(1);
     p.el.dataset.wy = y.toFixed(1);
+    // v4.2.0: 결투장 체력 바(머리 위) — 무대 안이거나 체력이 깎였거나 KO 일 때만 표시
+    if (p.hpBarEl) {
+      const hp = isMe ? c.hp : (p.hp == null ? CLOUD_FIGHT.hpMax : p.hp);
+      const ko = isMe ? (c.koUntil > Date.now()) : Boolean(p.ko);
+      const show = Boolean(ko || cloudInArena(x, y) || hp < CLOUD_FIGHT.hpMax);
+      if (p.hpBarEl.hidden === show) p.hpBarEl.hidden = !show;
+      const pct = Math.max(0, Math.min(100, (Number(hp) / CLOUD_FIGHT.hpMax) * 100));
+      const key = String(Math.round(pct));
+      if (p.hpFillEl && p.hpFillEl.dataset.pct !== key) {
+        p.hpFillEl.dataset.pct = key;
+        p.hpFillEl.style.width = `${pct}%`;
+        p.hpBarEl.classList.toggle('low', pct <= 30);
+      }
+      p.hpBarEl.classList.toggle('ko', ko);
+      p.el.classList.toggle('is-ko', ko);
+      p.el.classList.toggle('in-arena', Boolean(cloudInArena(x, y)));
+    }
     // v4.1.0: 머리 위 상태 배지 — 업무 중 00:07
     if (p.statusEl) {
       const w = isMe ? (c.work || null) : (p.work || null);
@@ -6752,7 +6832,9 @@
     let movedNow = false;
     // v4.0: 앉아 있을 때 이동 입력이 들어오면 자동으로 기립
     if (c.sitting && c.keys.size) standUpFromSeat();
-    if (!c.sitting) {
+    // v4.2.0: KO(쓰러짐) 동안에는 움직일 수 없습니다 — 3초 뒤 또는 다시 일어나기로 회복
+    if (cloudFightKnockedOut()) { c.myTarget = null; c.keys.clear(); }
+    if (!c.sitting && !cloudFightKnockedOut()) {
       if (c.keys.size) {
         let dx = 0;
         let dy = 0;
@@ -6900,6 +6982,10 @@
         if ((event.key === 'e' || event.key === 'E') && c.prompt && !c.panel) {
           event.preventDefault();
           triggerCloudPrompt();
+        } else if (event.key === 'f' || event.key === 'F') {
+          // v4.2.0: 결투장 공격 단축키 (무대 안에서만 동작 — 밖에서는 토스트 안내만)
+          event.preventDefault();
+          if (cloudInArena(c.myPos.x, c.myPos.y)) doCloudAttack();
         } else if (event.key === 'Escape' && c.panel) {
           event.preventDefault();
           closeCityPanel();
@@ -6931,7 +7017,7 @@
       if (!c.open) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap'))) return;
+      if (target && target.closest && (target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-popover') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-join-hint') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-panel') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap') || target.closest('.cloud-fight-hud') || target.closest('.cloud-ko-banner'))) return;
       if (document.activeElement && typeof document.activeElement.blur === 'function' && cloudTypingTarget(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
@@ -7416,6 +7502,7 @@
     c.casinoSpinAnim = null;
     c.casinoSpinAnimSpin = null;
     c.roulette3dSpin = null;
+    resetCloudFightState();
     updateCloudWorkStatus();
     if (els.cloudPanel) els.cloudPanel.hidden = true;
     if (els.cloudFullmap) els.cloudFullmap.hidden = true;
@@ -7456,6 +7543,7 @@
     buildCloudSky();
     buildCloudPlaces();
     bindCloudKeys();
+    bindCloudFightUi();
     bindCloudPointer();
     await ensureCloudAvatarLoaded();
     if (!c.open) return;
@@ -7554,6 +7642,8 @@
         c.floorInfo = msg.floorInfo || null;
         c.tier = Number(you.tier) || 1;
         c.sitting = null;
+        c.hp = CLOUD_FIGHT.hpMax;
+        c.koUntil = 0;
         c.vehicle = you.vehicle || null;
         c.accessories = Array.isArray(you.accessories) ? you.accessories.slice() : [];
         if (msg.citizen) {
@@ -7594,7 +7684,7 @@
           if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
         }
         if (!c.participants.has(c.you.id)) {
-          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y, floor: c.floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories }));
+          c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.you.x, y: c.you.y, floor: c.floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories, hp: you.hp != null ? you.hp : CLOUD_FIGHT.hpMax, ko: false }));
         } else {
           const meP = c.participants.get(c.you.id);
           meP.vehicle = c.vehicle; meP.accessories = c.accessories.slice(); meP.tier = c.tier; meP.floor = c.floor;
@@ -7629,6 +7719,18 @@
       }
       case 'cloud-floor-ok': {
         applyCloudFloorChange(Number(msg.floor) || 1, msg);
+        break;
+      }
+      case 'cloud-attack': {
+        handleCloudAttackEvent(msg);
+        break;
+      }
+      case 'cloud-ko': {
+        handleCloudKoEvent(msg);
+        break;
+      }
+      case 'cloud-hp': {
+        handleCloudHpEvent(msg);
         break;
       }
       case 'cloud-citizen': {
@@ -7985,7 +8087,7 @@
     if (els.cloudSubtitle) {
       const fi = c.floorInfo || cloudFloorList().find((x) => Number(x.floor) === c.floor);
       const nm = (fi && fi.name) || cloudFloorLabel(c.floor);
-      els.cloudSubtitle.textContent = `${nm} · 의자에 앉아 근무하고, 돌림판으로 돈을 뺏어요`;
+      els.cloudSubtitle.textContent = `${nm} · 일하고, 결투장에서 겨루고, 돌림판으로 돈을 뺏어요`;
     }
     // v4.0.2: 현재 층의 미니맵·확장 지도 갱신 + 미니맵을 HUD 바로 아래에 배치
     ensureCloudMapsForFloor();
@@ -8081,6 +8183,9 @@
     // v4.1.0: 층을 옮기면 진행 중인 근무는 서버에서 취소됨 · 새 층의 돌림판 상태로 교체
     c.work = null;
     updateCloudWorkStatus();
+    c.hp = CLOUD_FIGHT.hpMax;
+    c.koUntil = 0;
+    c.inArena = false;
     c.casino = (data && data.casino) || null;
     c.casinoResult = c.casino ? c.casino.lastResult : null;
     c.casinoSpinAnim = null;
@@ -8096,7 +8201,7 @@
     const list = (data && Array.isArray(data.participants)) ? data.participants : [];
     for (const p of list) if (p && p.id) c.participants.set(p.id, makeCloudParticipant(p));
     if (c.you && !c.participants.has(c.you.id)) {
-      c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.myPos.x, y: c.myPos.y, floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories }));
+      c.participants.set(c.you.id, makeCloudParticipant({ id: c.you.id, nickname: c.you.nickname, cloudAvatar: c.you.cloudAvatar, x: c.myPos.x, y: c.myPos.y, floor, tier: c.tier, vehicle: c.vehicle, accessories: c.accessories, hp: c.hp, ko: false }));
     }
     for (const record of c.bubbles.values()) window.clearTimeout(record.timer);
     c.bubbles.clear();
@@ -8780,6 +8885,15 @@
         if (els.cloudClock) els.cloudClock.textContent = text;
       }
       updateCloudWorkStatus();
+      // v4.2.0: 결투장 KO 자동 회복(3초) · 공격 쿨타임 · 무대 진입/이탈 감지
+      if (c.koUntil && Date.now() >= c.koUntil) {
+        c.koUntil = 0;
+        c.hp = CLOUD_FIGHT.hpMax;
+        const me = c.you ? c.participants.get(c.you.id) : null;
+        if (me) { me.hp = CLOUD_FIGHT.hpMax; me.ko = false; me.koUntil = 0; }
+        if (c.ws && c.ws.readyState === WebSocket.OPEN) { try { c.ws.send(JSON.stringify({ type: 'cloud-respawn' })); } catch (_) {} }
+      }
+      if (c.joined) updateCloudFightHud(false);
       if (c.panel) {
         if (c.panel.kind === 'work') updateWorkPanelLive();
         else if (c.panel.kind === 'casino') updateCasinoPanelLive();
@@ -8888,6 +9002,186 @@
     c_workFxTimer = window.setTimeout(() => { el.hidden = true; el.classList.remove('show'); }, result.luck.id === 'fever' || result.luck.id === 'jackpot' ? 3600 : 2600);
   }
   let c_workFxTimer = null;
+
+  // ---- v4.2.0: 구름 결투장 클라이언트 (전투는 무대 안에서만 · 그 밖은 UI/서버 모두 차단) ----
+  function cloudFightKnockedOut() {
+    const c = state.cloud;
+    return c.koUntil > Date.now();
+  }
+  function resetCloudFightState() {
+    const c = state.cloud;
+    c.hp = CLOUD_FIGHT.hpMax;
+    c.koUntil = 0;
+    c.inArena = false;
+    c.lastAttackSent = 0;
+    c.attackCooldownUntil = 0;
+    c.lastHitAt = 0;
+    c.lastHitBy = '';
+    c.lastDamage = 0;
+    if (els.cloudKoBanner) { els.cloudKoBanner.hidden = true; els.cloudKoBanner.textContent = ''; }
+    if (els.cloudFightHud) { els.cloudFightHud.hidden = true; els.cloudFightHud.classList.remove('ko'); }
+  }
+  function cloudFightNearestTarget() {
+    const c = state.cloud;
+    let best = null;
+    for (const p of c.participants.values()) {
+      if (cloudIsMe(p.id)) continue;
+      if (p.ko && (!p.koUntil || p.koUntil > Date.now())) continue;
+      const px = p.dx != null ? p.dx : p.x;
+      const py = p.dy != null ? p.dy : p.y;
+      if (!cloudInArena(px, py)) continue;
+      const d = Math.hypot(px - c.myPos.x, py - c.myPos.y);
+      if (d > CLOUD_FIGHT.range) continue;
+      if (!best || d < best.dist) best = { p, dist: d };
+    }
+    return best;
+  }
+  function doCloudAttack() {
+    const c = state.cloud;
+    if (!c.open || !c.joined) return false;
+    if (!cloudInArena(c.myPos.x, c.myPos.y)) { showToast('구름 결투장 안에서만 공격할 수 있어요.'); return false; }
+    if (cloudFightKnockedOut()) { showToast('쓰러진 상태예요. 3초 뒤 다시 일어나요.'); return false; }
+    const now = Date.now();
+    if (now - c.lastAttackSent < CLOUD_FIGHT.cooldownMs) return false;
+    if (c.sitting) standUpFromSeat();
+    const t = cloudFightNearestTarget();
+    if (!t) { showToast('사거리 안에 상대가 없어요. 가까이 다가가세요.'); return false; }
+    if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return false;
+    c.lastAttackSent = now;
+    c.attackCooldownUntil = now + CLOUD_FIGHT.cooldownMs;
+    const me = c.you ? c.participants.get(c.you.id) : null;
+    if (me) me.attackAt = (window.performance && performance.now) ? performance.now() : Date.now();
+    try { c.ws.send(JSON.stringify({ type: 'cloud-attack', targetId: t.p.id })); } catch (_) { return false; }
+    updateCloudFightHud(true);
+    return true;
+  }
+  function doCloudRespawn() {
+    const c = state.cloud;
+    if (!c.joined) return;
+    if (!cloudFightKnockedOut() && c.hp >= CLOUD_FIGHT.hpMax) return;
+    if (c.ws && c.ws.readyState === WebSocket.OPEN) {
+      try { c.ws.send(JSON.stringify({ type: 'cloud-respawn' })); } catch (_) {}
+    }
+  }
+  function showCloudFightBanner(text) {
+    const c = state.cloud;
+    if (!text) return;
+    c.fightBanner = text;
+    c.fightBannerAt = Date.now();
+    const el = els.cloudKoBanner;
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    window.clearTimeout(c.fightBannerTimer);
+    c.fightBannerTimer = window.setTimeout(() => { el.hidden = true; el.classList.remove('show'); }, 2800);
+  }
+  function updateCloudFightHud(force) {
+    const c = state.cloud;
+    const now = Date.now();
+    const inside = Boolean(c.joined && cloudInArena(c.myPos.x, c.myPos.y));
+    if (inside !== c.inArena) c.inArena = inside;
+    // 무대 밖으로 나가면 체력·KO 를 100 으로 되돌립니다 (서버도 같은 규칙으로 되돌립니다)
+    if (!inside && c.joined && (c.hp !== CLOUD_FIGHT.hpMax || c.koUntil)) {
+      c.hp = CLOUD_FIGHT.hpMax;
+      c.koUntil = 0;
+      const me = c.you ? c.participants.get(c.you.id) : null;
+      if (me) { me.hp = CLOUD_FIGHT.hpMax; me.ko = false; }
+    }
+    const ko = c.koUntil > now;
+    const show = Boolean(c.joined && inside && !c.panel);
+    const hud = els.cloudFightHud;
+    if (hud) {
+      if (hud.hidden === show) hud.hidden = !show;
+      hud.classList.toggle('ko', ko);
+      if (hud.dataset.inArena !== (inside ? '1' : '0')) hud.dataset.inArena = inside ? '1' : '0';
+    }
+    if (els.cloudHpText) {
+      const hp = Math.max(0, Math.min(CLOUD_FIGHT.hpMax, Math.round(Number(c.hp) || 0)));
+      const label = `${hp}/${CLOUD_FIGHT.hpMax}`;
+      if (els.cloudHpText.textContent !== label) els.cloudHpText.textContent = label;
+      if (els.cloudHpFill && els.cloudHpFill.dataset.pct !== String(hp)) {
+        els.cloudHpFill.dataset.pct = String(hp);
+        els.cloudHpFill.style.width = `${(hp / CLOUD_FIGHT.hpMax) * 100}%`;
+      }
+    }
+    if (els.cloudAttackBtn) {
+      const cool = Math.max(0, c.attackCooldownUntil - now);
+      const disabled = ko || cool > 0 || !inside;
+      if (els.cloudAttackBtn.disabled !== disabled) els.cloudAttackBtn.disabled = disabled;
+      const label = ko ? '쓰러짐' : (cool > 0 ? `공격 (${(Math.ceil(cool / 100) / 10).toFixed(1)}s)` : '공격');
+      if (els.cloudAttackLabel && els.cloudAttackLabel.textContent !== label) els.cloudAttackLabel.textContent = label;
+    }
+    if (els.cloudRespawnBtn) {
+      if (els.cloudRespawnBtn.hidden === ko) els.cloudRespawnBtn.hidden = !ko;
+    }
+  }
+  function handleCloudAttackEvent(msg) {
+    const c = state.cloud;
+    const nowPerf = (window.performance && performance.now) ? performance.now() : Date.now();
+    const nowMs = Date.now();
+    const attacker = c.participants.get(msg.attackerId);
+    const target = c.participants.get(msg.targetId);
+    if (attacker) attacker.attackAt = nowPerf;
+    if (target) {
+      target.hitAt = nowPerf;
+      target.hp = Number(msg.hp) || 0;
+      if (msg.ko) { target.ko = true; target.koUntil = nowMs + (Number(msg.koMs) || CLOUD_FIGHT.koMs); }
+      cloudShowDamage(target, msg.damage);
+    }
+    if (cloudIsMe(msg.targetId)) {
+      c.hp = Number(msg.hp) || 0;
+      c.lastHitAt = nowMs;
+      c.lastHitBy = msg.attackerNickname || '';
+      c.lastDamage = Number(msg.damage) || 0;
+      c.myPos.x = Number(msg.x) || c.myPos.x;
+      c.myPos.y = Number(msg.y) || c.myPos.y;
+      c.lastSent.x = c.myPos.x;
+      c.lastSent.y = c.myPos.y;
+      c.myTarget = null;
+      if (msg.ko) {
+        c.koUntil = nowMs + (Number(msg.koMs) || CLOUD_FIGHT.koMs);
+        if (c.sitting) standUpFromSeat();
+      }
+    }
+    if (cloudIsMe(msg.attackerId)) c.attackCooldownUntil = Math.max(c.attackCooldownUntil, nowMs + CLOUD_FIGHT.cooldownMs);
+    updateCloudFightHud(true);
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+    if (target) updateCloudParticipantDom(target);
+  }
+  function handleCloudKoEvent(msg) {
+    const c = state.cloud;
+    const text = msg.text || `${msg.attackerNickname || '누군가'}님이 ${msg.targetNickname || '상대'}님을 쓰러뜨렸어요!`;
+    c.lastKo = { attackerId: msg.attackerId || '', attackerNickname: msg.attackerNickname || '', targetId: msg.targetId || '', targetNickname: msg.targetNickname || '', text, at: Date.now() };
+    const target = c.participants.get(msg.targetId);
+    if (target) { target.ko = true; target.koUntil = Date.now() + (Number(msg.koMs) || CLOUD_FIGHT.koMs); target.hp = 0; }
+    showCloudFightBanner(text);
+    showToast(text);
+    updateCloudFightHud(true);
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+  }
+  function handleCloudHpEvent(msg) {
+    const c = state.cloud;
+    const hp = Number(msg.hp);
+    const value = Number.isFinite(hp) ? Math.max(0, Math.min(CLOUD_FIGHT.hpMax, hp)) : CLOUD_FIGHT.hpMax;
+    const p = c.participants.get(msg.id);
+    if (p) { p.hp = value; if (!msg.ko) { p.ko = false; p.koUntil = 0; } }
+    if (cloudIsMe(msg.id)) {
+      c.hp = value;
+      if (!msg.ko) c.koUntil = 0;
+    }
+    updateCloudFightHud(true);
+    if (c.three) c.three.syncParticipants(cloudSnapshotParticipants());
+  }
+  function bindCloudFightUi() {
+    const c = state.cloud;
+    if (c.fightBound) return;
+    c.fightBound = true;
+    if (els.cloudAttackBtn) els.cloudAttackBtn.addEventListener('click', (e) => { e.stopPropagation(); doCloudAttack(); });
+    if (els.cloudRespawnBtn) els.cloudRespawnBtn.addEventListener('click', (e) => { e.stopPropagation(); doCloudRespawn(); });
+  }
 
   // ---- v4.1.0: 돌림판 도박장 클라이언트 ----
   function casinoSectorPath(cx, cy, r, a0, a1) {
@@ -9430,7 +9724,7 @@
   if (els.cloudViewport) {
     els.cloudViewport.addEventListener('pointerdown', (event) => {
       const target = event.target;
-      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap'))) return;
+      if (target && target.closest && (target.closest('.cloud-popover') || target.closest('.cloud-avatar') || target.closest('.cloud-log') || target.closest('.cloud-status') || target.closest('.cloud-3d-retry') || target.closest('.cloud-hud') || target.closest('.cloud-prompt') || target.closest('.cloud-floor-bar') || target.closest('.cloud-panel') || target.closest('.cloud-work-fx') || target.closest('.cloud-minimap') || target.closest('.cloud-fullmap') || target.closest('.cloud-fight-hud') || target.closest('.cloud-ko-banner'))) return;
       if (state.cloud.popoverId) closeCloudPopover();
     }, true);
   }
@@ -9780,6 +10074,42 @@
         };
       })(),
       spinAnims: { wheelRot: c.casinoWheelRot, roulette3d: c.rouletteAngle3d, spinning: Boolean(c.roulette3dSpin) },
+      // v4.2.0: 구름 결투장 전투 상태 (체력·KO·쿨타임·HUD·무대 경계·대상·데미지 표시)
+      fight: (() => {
+        const now = Date.now();
+        const inside = cloudInArena(c.myPos.x, c.myPos.y);
+        const hud = els.cloudFightHud;
+        const btn = els.cloudAttackBtn;
+        const hp = Math.max(0, Math.min(CLOUD_FIGHT.hpMax, Math.round(Number(c.hp) || 0)));
+        const target = cloudFightNearestTarget();
+        return {
+          hp, hpMax: CLOUD_FIGHT.hpMax, ko: c.koUntil > now, koRemainingMs: Math.max(0, c.koUntil - now),
+          inArena: inside, zone: { ...CLOUD_ARENA_ZONE }, rule: { ...CLOUD_FIGHT },
+          hudHidden: hud ? Boolean(hud.hidden) : null,
+          hudVisible: Boolean(hud && !hud.hidden && hud.getBoundingClientRect().width > 0),
+          hpText: els.cloudHpText ? els.cloudHpText.textContent : '',
+          hpFill: els.cloudHpFill ? els.cloudHpFill.style.width : '',
+          attackDisabled: btn ? Boolean(btn.disabled) : null,
+          attackLabel: els.cloudAttackLabel ? els.cloudAttackLabel.textContent : '',
+          respawnHidden: els.cloudRespawnBtn ? Boolean(els.cloudRespawnBtn.hidden) : null,
+          cooldownMs: Math.max(0, c.attackCooldownUntil - now),
+          lastDamage: c.lastDamage, lastHitBy: c.lastHitBy,
+          banner: els.cloudKoBanner && !els.cloudKoBanner.hidden ? els.cloudKoBanner.textContent : '',
+          lastKo: c.lastKo ? { ...c.lastKo } : null,
+          target: target ? { id: target.p.id, nickname: target.p.nickname, dist: Math.round(target.dist) } : null,
+          peers: [...c.participants.values()].filter((p) => !cloudIsMe(p.id)).map((p) => ({
+            id: p.id, nickname: p.nickname, hp: p.hp,
+            ko: Boolean(p.ko && (!p.koUntil || p.koUntil > now)),
+            x: Math.round(p.dx), y: Math.round(p.dy), inArena: cloudInArena(p.dx, p.dy)
+          })),
+          damageEls: [...document.querySelectorAll('.cloud-avatar-dmg')].filter((e) => !e.hidden).map((e) => e.textContent),
+          hpBars: [...document.querySelectorAll('.cloud-avatar')].map((el) => {
+            const b = el.querySelector('.cloud-avatar-hp');
+            const i = b ? b.querySelector('i') : null;
+            return { id: el.dataset.id, hidden: b ? b.hidden : null, width: i ? i.style.width : '' };
+          })
+        };
+      })(),
       statusBadges: [...document.querySelectorAll('.cloud-avatar')].map((el) => { const s = el.querySelector('.cloud-avatar-status'); return { id: el.dataset.id, hidden: s ? s.hidden : null, text: s ? s.textContent : '' }; }),
       project: (wx, wy, h) => (c.three ? c.three.project(wx, wy, h || 0) : null),
       viewport: (() => { const r = els.cloudViewport ? els.cloudViewport.getBoundingClientRect() : null; return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; })()

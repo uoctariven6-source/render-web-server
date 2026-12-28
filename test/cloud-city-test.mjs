@@ -1,4 +1,4 @@
-// 수다방 v4.1.0 · 구름 도시 경제/상호작용 E2E 테스트 (격리 스키마)
+// 수다방 v4.2.0 · 구름 도시 경제/상호작용 E2E 테스트 (격리 스키마)
 //   - 한국 돈(원) · 실제 10초 = 게임 1시간(CLOUD_GAME_HOUR_MS) · 1층 시급 1,000원 × 층 배율
 //   - 조정된 물가(음식·악세서리·자동차·집)와 승급 기준(15,000/55,000/160,000/400,000)
 //   - 앉아서 하는 근무: 일터 의자(work0-chair-xx)에 앉아 1/2/3시간(10/20/30초)
@@ -160,6 +160,7 @@ try {
   check('GET /api/cloud/catalog → 6000×3800 world, 5 floors, thresholds 15,000/55,000/160,000/400,000', catRes.json.ok && cat.world.width === 6000 && cat.world.height === 3800 && cat.floors.length === 5 && JSON.stringify(cat.thresholds) === JSON.stringify([15000, 55000, 160000, 400000]), JSON.stringify(cat && cat.thresholds));
   check('catalog carries KRW economy metadata: currency KRW · gameHourMs 10000 · payPerHour 1000 · workHours [1,2,3] · casino (minPlayers 2, 6 seats, spinMs 4200)', cat.currency === 'KRW' && cat.gameHourMs === GAME_HOUR_MS && cat.payPerHour === 1000 && JSON.stringify(cat.workHours) === JSON.stringify([1, 2, 3]) && cat.casino && cat.casino.minPlayers === 2 && cat.casino.maxSeats === 6 && cat.casino.seats.length === 6 && cat.casino.spinMs === 4200 && JSON.stringify(cat.casino.betPresets) === JSON.stringify([100, 500, 1000, 5000]), JSON.stringify(cat.casino));
   check('catalog includes jobs (2 per floor) with hourly base 1,000/1,200원 and 6 luck tiers', cat.jobs.length === 10 && cat.luck.length === 6 && cat.jobs.every((j) => (j.base === 1000 || j.base === 1200) && [0, 1].includes(j.slot)) && cat.jobs.find((j) => j.id === 'office').base === 1000 && cat.jobs.find((j) => j.id === 'logistics').base === 1200, JSON.stringify(cat.jobs.map((j) => [j.id, j.base])));
+  check('v4.2.0 catalog carries arena + fight rule (구름 결투장 5560,3340 ±190 · hpMax 100 · damage 15 · range 140 · cooldownMs 650 · koMs 3000)', cat.arena && cat.arena.x === 5560 && cat.arena.y === 3340 && cat.arena.halfW === 190 && cat.arena.halfD === 190 && cat.fight && cat.fight.hpMax === 100 && cat.fight.damage === 15 && cat.fight.range === 140 && cat.fight.cooldownMs === 650 && cat.fight.koMs === 3000 && cat.fight.knockback === 14, JSON.stringify({ arena: cat.arena, fight: cat.fight }));
   const priceOf = (id) => (cat.items.find((i) => i.id === id) || {}).price;
   check('원 단위 물가: 간식/아메리카노 600~1,000 · 식사/디저트 1,200~4,500 · 클로버/선물 3,000~4,000', priceOf('snack_box') === 600 && priceOf('americano') === 700 && priceOf('cloud_soup') === 1200 && priceOf('cloud_burger') === 1800 && priceOf('pasta') === 2800 && priceOf('steak') === 4500 && priceOf('dessert_set') === 2200 && priceOf('lucky_clover') === 3000 && priceOf('cloud_gift') === 4000, JSON.stringify(['snack_box', 'americano', 'cloud_soup', 'steak', 'lucky_clover'].map(priceOf)));
   check('원 단위 물가: 악세서리 모자/리본/선글라스 3,000~6,000 · 왕관/헤일로/날개 15,000~28,000', priceOf('cap') === 3000 && priceOf('ribbon') === 3200 && priceOf('sunglasses') === 4000 && priceOf('crown') === 15000 && priceOf('halo') === 18000 && priceOf('wings') === 28000, JSON.stringify(['cap', 'sunglasses', 'crown', 'wings'].map(priceOf)));
@@ -371,7 +372,7 @@ try {
   const bInfo = infoSit.json.participants.find((p) => p.id === `acct:${USERS.B}`);
   check('/api/cloud/info exposes sitting state (null after standing up) + work field', bInfo && bInfo.sitting === null && 'sitting' in bInfo && 'vehicle' in bInfo && 'accessories' in bInfo && 'floor' in bInfo && 'work' in bInfo, JSON.stringify(bInfo));
 
-  // v4.1.0: 내가 앉은 업무용 의자에서 근무 시작 → 같은 층에 cloud-work 브로드캐스트
+  // v4.2.0: 내가 앉은 업무용 의자에서 근무 시작 → 같은 층에 cloud-work 브로드캐스트
   a.drain(); b.drain();
   a.send({ type: 'cloud-pose', sitting: { seatId: 'work0-chair-00', x: 735, y: 1550, yaw: 0 } });
   await a.waitFor(() => false, 120);
@@ -395,8 +396,8 @@ try {
   b.send({ type: 'cloud-pose', sitting: null });
   await sleep(120);
 
-  // v4.1.0: 2인 이상 돌림판 도박장 (서버 WS 정산)
-  console.log('\n[v4.1.0 돌림판 도박장 — 베팅 확정 · 비율 확률 · 승자가 팟 전체 · 패자 잃음]');
+  // v4.2.0: 2인 이상 돌림판 도박장 (서버 WS 정산)
+  console.log('\n[v4.2.0 돌림판 도박장 — 베팅 확정 · 비율 확률 · 승자가 팟 전체 · 패자 잃음]');
   await setCitizen(USERS.A, { coins: 10000, energy: 100, currentFloor: 1 });
   await setCitizen(USERS.B, { coins: 10000, energy: 100, currentFloor: 1 });
   a.drain(); b.drain();
@@ -478,6 +479,114 @@ try {
   b.send({ type: 'cloud-pose', sitting: null });
   await sleep(100);
 
+  // v4.2.0: 구름 결투장 — 무대 안에서만 대결 (서버 WS 검증)
+  console.log('\n[v4.2.0 구름 결투장 — 무대 밖 공격 차단 · 2인 타격/HP/쿨타임/사거리/밀려남 · KO 선언 · 회복]');
+  const idA = `acct:${USERS.A}`, idB = `acct:${USERS.B}`;
+  const infoParticipant = async (id) => { const r = await call('GET', '/api/cloud/info'); return (r.json.participants || []).find((p) => p.id === id); };
+  const moveTo = async (ws, x, y, wait = 130) => { ws.send({ type: 'cloud-move', x, y, floor: 1 }); await sleep(wait); };
+  a.drain(); b.drain();
+  await moveTo(a, 3000, 1900);
+  await moveTo(b, 3040, 1900);
+  const pOutA = await infoParticipant(idA);
+  a.drain(); b.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  const outAttack = await a.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 1500);
+  const noHitB = await b.waitFor((m) => m.type === 'cloud-attack', 350);
+  const afterOutB = await infoParticipant(idB);
+  check('무대 밖(광장)에서 공격 요청 → cloud-error outside_arena, 피격자에게 cloud-attack 없음, HP 100 유지', Boolean(outAttack) && outAttack.type === 'cloud-error' && outAttack.code === 'outside_arena' && noHitB === undefined && pOutA && pOutA.hp === 100 && pOutA.ko === false && afterOutB && afterOutB.hp === 100 && afterOutB.ko === false, JSON.stringify({ evt: outAttack, hpB: afterOutB && afterOutB.hp }));
+  // 공격자는 무대 안, 피격자는 무대 밖(사거리 65) → 거절
+  await moveTo(a, 5560, 3480);
+  await moveTo(b, 5560, 3545);
+  a.drain(); b.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  const targetOutErr = await a.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 1500);
+  const afterTargetOutB = await infoParticipant(idB);
+  check('공격자만 무대 안 · 피격자는 무대 밖 → cloud-error outside_arena + HP 100 유지', Boolean(targetOutErr) && targetOutErr.type === 'cloud-error' && targetOutErr.code === 'outside_arena' && afterTargetOutB && afterTargetOutB.hp === 100, JSON.stringify(targetOutErr));
+  // 둘 다 무대 안 · 사거리 80 → 첫 타격
+  await moveTo(a, 5540, 3340);
+  await moveTo(b, 5620, 3340);
+  a.drain(); b.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  const hitA = await a.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const hitB = await b.waitFor((m) => m.type === 'cloud-attack', 2000);
+  const afterHitB = await infoParticipant(idB);
+  check('무대 안 2인: 양쪽에 cloud-attack 실시간 브로드캐스트 — damage 15 · hp 100→85 · ko false · 밀려남(+14)', Boolean(hitA && hitB) && hitA.damage === 15 && hitA.hp === 85 && hitA.hpBefore === 100 && hitA.ko === false && hitA.attackerId === idA && hitA.targetId === idB && Math.abs(hitA.x - 5634) < 0.6 && Math.abs(hitA.y - 3340) < 0.6 && hitB.hp === 85 && afterHitB && afterHitB.hp === 85, JSON.stringify(hitA));
+  // 쿨타임 650ms
+  a.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  const coolErr = await a.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 800);
+  const afterCoolB = await infoParticipant(idB);
+  check('쿨타임(650ms) 안에 연속 공격 → cloud-error attack_cooldown, HP 85 유지', Boolean(coolErr) && coolErr.type === 'cloud-error' && coolErr.code === 'attack_cooldown' && afterCoolB && afterCoolB.hp === 85, JSON.stringify(coolErr));
+  // 사거리 140 밖(200)
+  await sleep(720);
+  await moveTo(a, 5540, 3340);
+  await moveTo(b, 5740, 3340);
+  a.drain(); b.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  const rangeErr = await a.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 1500);
+  const afterRangeB = await infoParticipant(idB);
+  check('사거리(140) 밖 약 200 거리 → cloud-error out_of_range, HP 85 유지', Boolean(rangeErr) && rangeErr.type === 'cloud-error' && rangeErr.code === 'out_of_range' && afterRangeB && afterRangeB.hp === 85, JSON.stringify(rangeErr));
+  // KO: A(5620,3340) · B(5700,3340) — 밀려남이 무대 오른쪽 경계(5742)에 걸려 사거리 유지
+  await sleep(720);
+  await moveTo(a, 5620, 3340);
+  await moveTo(b, 5700, 3340);
+  let koEvt = null;
+  const hpSeq = [];
+  for (const expect of [70, 55, 40, 25, 10, 0]) {
+    await sleep(700);
+    a.drain(); b.drain();
+    a.send({ type: 'cloud-attack', targetId: idB });
+    const ev = await a.waitFor((m) => m.type === 'cloud-attack' && m.targetId === idB, 2500);
+    hpSeq.push(ev ? ev.hp : null);
+    if (expect === 0 && ev) {
+      koEvt = await a.waitFor((m) => m.type === 'cloud-ko', 1500);
+      break;
+    }
+  }
+  const pKo = await infoParticipant(idB);
+  check('7번째 타격으로 HP 0 → KO: hp 0→0, cloud-attack.ko true + cloud-ko 선언 "시민A님이 시민B님을 쓰러뜨렸어요!"', JSON.stringify(hpSeq) === JSON.stringify([70, 55, 40, 25, 10, 0]) && Boolean(koEvt) && koEvt.text === '시민A님이 시민B님을 쓰러뜨렸어요!' && koEvt.attackerId === idA && koEvt.targetId === idB && koEvt.koMs === 3000 && pKo && pKo.hp === 0 && pKo.ko === true && pKo.koMs > 0, JSON.stringify({ hpSeq, koEvt, pKo }));
+  // KO 중에는 공격·이동 불가
+  b.drain(); a.drain();
+  b.send({ type: 'cloud-attack', targetId: idA });
+  const koAttackErr = await b.waitFor((m) => m.type === 'cloud-error' || m.type === 'cloud-attack', 800);
+  b.send({ type: 'cloud-move', x: 5700, y: 3200, floor: 1 });
+  const koMoveLeak = await a.waitFor((m) => m.type === 'cloud-move' && m.id === idB, 300);
+  check('쓰러진 상태에서는 공격 거절(cloud-error knocked_out) · 이동도 무시됨', Boolean(koAttackErr) && koAttackErr.type === 'cloud-error' && koAttackErr.code === 'knocked_out' && koMoveLeak === undefined, JSON.stringify(koAttackErr));
+  // 다시 일어나기 (수동)
+  b.drain(); a.drain();
+  b.send({ type: 'cloud-respawn' });
+  const respawnEvt = await b.waitFor((m) => m.type === 'cloud-hp' && m.id === idB, 1500);
+  const pRespawn = await infoParticipant(idB);
+  check('cloud-respawn(다시 일어나기) → cloud-hp hp 100 · ko false (서버 상태도 100/정상)', Boolean(respawnEvt) && respawnEvt.hp === 100 && respawnEvt.ko === false && pRespawn && pRespawn.hp === 100 && pRespawn.ko === false, JSON.stringify(respawnEvt));
+  // KO #2 → 3초 뒤 자동 회복
+  await moveTo(a, 5620, 3340);
+  await moveTo(b, 5700, 3340);
+  const hpSeq2 = [];
+  for (const expect of [85, 70, 55, 40, 25, 10, 0]) {
+    await sleep(700);
+    a.drain(); b.drain();
+    a.send({ type: 'cloud-attack', targetId: idB });
+    const ev = await a.waitFor((m) => m.type === 'cloud-attack' && m.targetId === idB, 2500);
+    hpSeq2.push(ev ? ev.hp : null);
+    if (expect === 0) await a.waitFor((m) => m.type === 'cloud-ko', 1200);
+  }
+  const pKo2 = await infoParticipant(idB);
+  const autoRevive = await b.waitFor((m) => m.type === 'cloud-hp' && m.id === idB && m.hp === 100 && m.ko === false, 4500);
+  const pRevived = await infoParticipant(idB);
+  check('KO 후 3초가 지나면 자동 회복: cloud-hp hp 100 · ko false, 서버 상태도 100', JSON.stringify(hpSeq2) === JSON.stringify([85, 70, 55, 40, 25, 10, 0]) && pKo2 && pKo2.hp === 0 && pKo2.ko === true && Boolean(autoRevive) && autoRevive.revived === true && pRevived && pRevived.hp === 100 && pRevived.ko === false, JSON.stringify({ hpSeq2, pKo2, auto: autoRevive, pRevived }));
+  // 무대를 벗어나면 체력 100 회복
+  await sleep(700);
+  await moveTo(a, 5620, 3340);
+  await moveTo(b, 5700, 3340);
+  a.drain(); b.drain();
+  a.send({ type: 'cloud-attack', targetId: idB });
+  await b.waitFor((m) => m.type === 'cloud-attack' && m.hp === 85, 2000);
+  b.drain();
+  await moveTo(b, 3000, 1900, 250);
+  const leaveRevive = await b.waitFor((m) => m.type === 'cloud-hp' && m.id === idB && m.hp === 100, 1500);
+  const pLeft = await infoParticipant(idB);
+  check('결투장 밖으로 걸어 나가면 체력이 100으로 회복 (cloud-hp revived · reason left_arena)', Boolean(leaveRevive) && leaveRevive.revived === true && leaveRevive.reason === 'left_arena' && pLeft && pLeft.hp === 100, JSON.stringify(leaveRevive));
+
   // vehicle + accessory via HTTP equip → realtime cloud-equip to peer
   await setCitizen(USERS.A, { coins: 50000 });
   a.drain(); b.drain();
@@ -550,7 +659,7 @@ try {
   await stopServer(srv);
   srv = await startServer('city-2');
   const health2 = await waitForServer();
-  check('restart: /api/health version 4.1.0 + db connected', health2.version === '4.1.0' && health2.db.connected === true);
+  check('restart: /api/health version 4.2.0 + db connected', health2.version === '4.2.0' && health2.db.connected === true);
   const citAfter = await citizenOf(ckA);
   check('restart: citizen keeps tier 2, floor 2 (last floor joined), owned items, equipped accessories/vehicle/home and totalEarned 15,000', citAfter.tier === 2 && citAfter.currentFloor === 2 && citAfter.owned.some((e) => e.id === 'cap') && citAfter.owned.some((e) => e.id === 'compact') && citAfter.owned.some((e) => e.id === 'studio') && citAfter.equipped.vehicle === 'compact' && citAfter.equipped.accessories.includes('cap') && citAfter.equipped.home === 'studio' && citAfter.totalEarned === 15000 && citAfter.workSession === null, JSON.stringify(citAfter));
   const rowAfter = await citizenRow(USERS.A);

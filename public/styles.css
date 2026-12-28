@@ -2808,3 +2808,101 @@ html.dark .cloud-minimap-block.kind-casino, html.dark .cloud-fm-place.kind-casin
   .casino-wheel { width: 168px; height: 168px; }
   .cloud-avatar-status { font-size: 9.5px; padding: 1px 6px; }
 }
+
+/* =========================================================================
+   v4.2.0 · 구름 결투장 — 무대 체력 바 · 공격 버튼(F) · 데미지 표시 · KO 배너
+   ========================================================================= */
+.cloud-minimap-block.kind-arena, .cloud-fm-place.kind-arena, .cloud-place-block.kind-arena { background: #ffe3e0; }
+html.dark .cloud-minimap-block.kind-arena, html.dark .cloud-fm-place.kind-arena { background: #6b3440; }
+
+.cloud-avatar-hp {
+  position: absolute; left: 0; top: -88px; transform: translateX(-50%);
+  width: 46px; height: 8px; border-radius: 6px; overflow: hidden;
+  border: 1px solid rgba(23, 34, 77, 0.55); background: rgba(23, 34, 77, 0.55);
+  pointer-events: none; z-index: 3;
+}
+.cloud-avatar-hp[hidden] { display: none; }
+.cloud-avatar-hp i { display: block; height: 100%; width: 100%; background: #e25c5c; transition: width 140ms linear; }
+.cloud-avatar-hp.low i { background: #d64545; }
+.cloud-avatar-hp.ko i { background: #8a94b5; }
+.cloud-viewport.cloud-3d .cloud-avatar-hp { top: calc(var(--av-h, 90px) * -1 - 14px); }
+
+.cloud-avatar-dmg {
+  position: absolute; left: 0; top: -104px; transform: translateX(-50%);
+  padding: 1px 6px; border-radius: 8px; border: 1px solid #e3a3a3;
+  background: rgba(255, 255, 255, 0.96); color: #c0392b;
+  font-size: 12.5px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.35;
+  pointer-events: none; white-space: nowrap; opacity: 0; z-index: 4;
+}
+.cloud-avatar-dmg[hidden] { display: none; }
+.cloud-avatar-dmg.show { opacity: 1; animation: cloud-dmg-float 0.76s ease-out forwards; }
+.cloud-viewport.cloud-3d .cloud-avatar-dmg { top: calc(var(--av-h, 90px) * -1 - 38px); }
+@keyframes cloud-dmg-float {
+  0% { opacity: 1; transform: translateX(-50%) translateY(4px) scale(0.86); }
+  25% { opacity: 1; transform: translateX(-50%) translateY(-6px) scale(1.06); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-26px) scale(1); }
+}
+
+.cloud-fight-hud {
+  position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 33;
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
+  border-radius: 10px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--modal-bg, rgba(255, 255, 255, 0.94)); color: var(--ink, #2a3150);
+  box-shadow: 0 6px 18px rgba(40, 60, 120, 0.16); pointer-events: auto;
+  max-width: calc(100% - 24px);
+}
+.cloud-fight-hud[hidden] { display: none; }
+.cloud-fight-hp { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.cloud-fight-label { font-size: 10.5px; font-weight: 700; color: var(--ink-3, #7a85a8); }
+.cloud-fight-bar { display: inline-block; width: 104px; height: 9px; border-radius: 6px; background: var(--line, #dfe5f5); overflow: hidden; }
+.cloud-fight-bar i { display: block; height: 100%; width: 100%; border-radius: 6px; background: #e25c5c; transition: width 140ms linear; }
+#cloud-hp-text { font-size: 12px; font-weight: 800; color: var(--ink-2, #4a5478); font-variant-numeric: tabular-nums; }
+.cloud-attack-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 11px;
+  border-radius: 10px; border: 1px solid transparent; background: var(--accent, #3b5bdb); color: #ffffff;
+  font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  transition: transform 120ms ease, opacity 140ms ease;
+}
+.cloud-attack-btn:hover { transform: translateY(-1px); }
+.cloud-attack-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.cloud-attack-btn .ico-slot { display: inline-flex; align-items: center; }
+.cloud-attack-key {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.18);
+  font-family: inherit; font-size: 10px; font-weight: 800; line-height: 1;
+}
+.cloud-respawn-btn {
+  height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid transparent;
+  background: #17997a; color: #ffffff; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
+.cloud-respawn-btn[hidden] { display: none; }
+.cloud-ko-banner {
+  position: absolute; left: 50%; top: 22%; transform: translate(-50%, -50%); z-index: 44;
+  padding: 12px 20px; border-radius: 10px; border: 1px solid #d64545;
+  background: rgba(255, 255, 255, 0.97); color: #b02a2a;
+  font-size: 15px; font-weight: 900; letter-spacing: -0.01em; text-align: center;
+  box-shadow: 0 10px 26px rgba(40, 20, 20, 0.22); pointer-events: none; max-width: calc(100% - 28px);
+}
+.cloud-ko-banner[hidden] { display: none; }
+.cloud-ko-banner.show { animation: cloud-ko-pop 0.3s cubic-bezier(0.2, 1.2, 0.4, 1); }
+@keyframes cloud-ko-pop {
+  from { transform: translate(-50%, -50%) scale(0.86); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+html.dark .cloud-fight-hud { background: rgba(26, 33, 68, 0.94); border-color: rgba(120, 140, 220, 0.32); color: #e6ebff; }
+html.dark .cloud-fight-bar { background: rgba(120, 140, 220, 0.24); }
+html.dark #cloud-hp-text { color: #e6ebff; }
+html.dark .cloud-avatar-dmg { background: rgba(30, 36, 72, 0.96); border-color: #8f4a52; color: #ff9d96; }
+html.dark .cloud-ko-banner { background: rgba(40, 22, 30, 0.96); border-color: #c05a5a; color: #ffb3ac; }
+
+@media (max-width: 720px) {
+  .cloud-fight-hud { bottom: 50px; gap: 6px; padding: 5px 6px 5px 8px; }
+  .cloud-fight-hp { gap: 4px; font-size: 10.5px; }
+  .cloud-fight-bar { width: 62px; height: 8px; }
+  #cloud-hp-text { font-size: 11px; }
+  .cloud-attack-btn, .cloud-respawn-btn { height: 34px; padding: 0 9px; font-size: 11.5px; }
+  .cloud-attack-key { display: none; }
+  .cloud-ko-banner { font-size: 13px; padding: 10px 14px; }
+  .cloud-avatar-hp { width: 36px; height: 6px; }
+  .cloud-avatar-dmg { font-size: 11px; padding: 0 4px; }
+}

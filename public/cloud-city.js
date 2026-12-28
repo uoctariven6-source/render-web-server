@@ -89,8 +89,15 @@ export const CITY_BLOCKS = [
   { id: 'farm', name: '구름 농장', wx: 2250, wy: 3340, w: 1300, d: 740, kind: 'farm' },
   { id: 'casino', name: '구름 도박장', wx: 3460, wy: 3340, w: 620, d: 700, h: 218, kind: 'casino' },
   { id: 'parking', name: '구름 주차장', wx: 4130, wy: 3340, w: 560, d: 700, kind: 'parking' },
-  { id: 'hotel', name: '구름 호텔', wx: 5265, wy: 3340, w: 1200, d: 700, kind: 'hotel' }
+  { id: 'hotel', name: '구름 호텔', wx: 4955, wy: 3340, w: 580, d: 700, kind: 'hotel' },
+  // v4.2.0: 18번째 장소 — 구름 결투장 (호텔 옆 블록을 나눠 배치, 도로·다른 블록과 겹치지 않음)
+  { id: 'arena', name: '구름 결투장', wx: 5560, wy: 3340, w: 590, d: 700, kind: 'arena' }
 ];
+// v4.2.0: 결투장 전투 경계 (무대 사각 링 380×380) — server.js CLOUD_ARENA 와 같은 값
+export const ARENA = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
+export function inArena(wx, wy) {
+  return Math.abs(Number(wx) - ARENA.x) <= ARENA.halfW && Math.abs(Number(wy) - ARENA.y) <= ARENA.halfD;
+}
 
 export const CITY_ROADS = {
   horizontal: [{ y: 950, w: 180 }, { y: 1900, w: 240 }, { y: 2850, w: 180 }],
@@ -169,7 +176,7 @@ export function buildFloorCity(floor = 1) {
     floor: f, world: { width: WORLD_W, height: WORLD_H }, floors: 5,
     buildings: 0, seats: 0, interactives: 0, tables: 0, chairs: 0, lamps: 0, trees: 0,
     crosswalks: 0, benches: 0, goals: 0, hoops: 0, bleachers: 0, houses: 0, parkedCars: 0,
-    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false
+    mannequins: 0, shelves: 0, fridges: 0, flowerBeds: 0, pathStones: 0, towers: 0, windows: 0, pickables: 0, airSigns: 0, roulette: false, arena: false
   };
 
   const M = {
@@ -1167,6 +1174,67 @@ export function buildFloorCity(floor = 1) {
       stats.parkedCars += 1;
     });
     addAirSign('sign-parking', '구름 주차장', wx, wy, 190, { scaleH: 62, baseY: 0 });
+  }
+
+  // ---- 18) 구름 결투장 (v4.2.0 · 18번째 장소 — 무대 안에서만 대결 가능) ----------------------------------------
+  {
+    const b = CITY_BLOCKS.find((x) => x.kind === 'arena');
+    if (b) {
+      const { wx, wy } = b;
+      const ax = wx, ay = wy;
+      const ringHalf = 180; // 코너 기둥 반폭 — 전투 경계(ARENA.halfW 190) 안쪽
+      const stone = mat('#e6eaf6', { roughness: 0.9 });
+      const canvasMat = mat('#cfd7ee', { roughness: 0.88 });
+      const postMat = mat('#33406e', { roughness: 0.5, metalness: 0.2 });
+      const ropeMat = mat('#f7f9ff', { roughness: 0.6 });
+      const cornerMat = mat(P.accent, { roughness: 0.55, emissive: P.accent, emissiveDay: 0.12, emissiveNight: 0.5 });
+      // 바닥 매트 + 사각 링 무대
+      box(root, stone, 540, 1.0, 640, ax, 0.9, ay, { receive: true });
+      const ringFloor = box(root, canvasMat, ringHalf * 2 + 26, 0.8, ringHalf * 2 + 26, ax, 1.3, ay, { receive: true });
+      ringFloor.userData.ground = true;
+      pickables.push(ringFloor);
+      // 경계 페인트 라인 (4면) + 중앙 원형 마크
+      box(root, M.white, ringHalf * 2 + 10, 0.35, 9, ax, 1.85, ay - ringHalf, {});
+      box(root, M.white, ringHalf * 2 + 10, 0.35, 9, ax, 1.85, ay + ringHalf, {});
+      box(root, M.white, 9, 0.35, ringHalf * 2 + 10, ax - ringHalf, 1.85, ay, {});
+      box(root, M.white, 9, 0.35, ringHalf * 2 + 10, ax + ringHalf, 1.85, ay, {});
+      torus(root, M.white, 52, 3.6, ax, 1.9, ay, { rx: Math.PI / 2, radial: 6, tubular: 32 });
+      cyl(root, cornerMat, 11, 11, 0.4, ax, 1.95, ay, {});
+      // 코너 기둥 4개 + 램프 캡
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const px = ax + sx * ringHalf, pz = ay + sz * ringHalf;
+        cyl(root, postMat, 9, 9, 122, px, 62, pz, { cast: true });
+        cyl(root, cornerMat, 12, 12, 9, px, 6, pz, {});
+        sph(root, M.lampGlow, 7.5, px, 128, pz, 1, 1.25, 1);
+      }
+      // 로프 3줄 (4면 × 3단 — 가운데 줄은 강조색)
+      const ropeHeights = [46, 74, 102];
+      for (const hy of ropeHeights) {
+        for (const sz of [-1, 1]) box(root, hy === 74 ? cornerMat : ropeMat, ringHalf * 2, 5, 5, ax, hy, ay + sz * ringHalf, {});
+        for (const sx of [-1, 1]) box(root, hy === 74 ? cornerMat : ropeMat, 5, 5, ringHalf * 2, ax + sx * ringHalf, hy, ay, {});
+      }
+      // 남쪽 입구 아치 (기둥 2 + 상단 빔 + 입구 간판)
+      const archZ = ay + ringHalf + 36;
+      for (const sx of [-1, 1]) {
+        cyl(root, postMat, 10, 10, 132, ax + sx * 78, 67, archZ, { cast: true });
+        sph(root, cornerMat, 10, ax + sx * 78, 138, archZ);
+      }
+      box(root, postMat, 176, 14, 14, ax, 130, archZ, { cast: true });
+      const archLabel = makeLabelSprite('결투장 입구', { scaleH: 22, w: 240, h: 56, bg: 'rgba(255,255,255,0.95)', fg: '#17224d', border: P.accent });
+      archLabel.position.set(ax, 156, archZ);
+      root.add(archLabel);
+      // 관람석 벤치 6개 (서 2 · 동 2 · 북 2)
+      for (let i = 0; i < 2; i += 1) {
+        addBench(`arena-bench-w${i}`, ax - b.w / 2 + 46, ay - 110 + i * 220, Math.PI / 2);
+        addBench(`arena-bench-e${i}`, ax + b.w / 2 - 46, ay - 110 + i * 220, -Math.PI / 2);
+        addBench(`arena-bench-n${i}`, ax - 150 + i * 300, ay - ringHalf - 42, 0);
+      }
+      addLamp(ax - ringHalf - 44, ay - ringHalf - 44);
+      addLamp(ax + ringHalf + 44, ay - ringHalf - 44);
+      // 크고 선명한 공중 장소명
+      addAirSign('sign-arena', '구름 결투장', ax, ay, 300, { scaleH: 72, baseY: 0, blockId: 'arena' });
+      stats.arena = true;
+    }
   }
 
   // ---- what the world needs ------------------------------------------------------

@@ -29,7 +29,7 @@ const AVATAR_PRESETS = ['cat', 'dog', 'fox', 'bear', 'rabbit', 'panda', 'lion', 
 const MAX_AVATAR_DATA_LENGTH = 40 * 1024; // <= 40KB data URL (png/jpeg/webp)
 const AVATAR_DATA_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-const APP_VERSION = '4.1.0';
+const APP_VERSION = '4.2.0';
 const MAX_HISTORY = 100;
 const MAX_MESSAGE_LENGTH = 500;
 
@@ -65,6 +65,15 @@ const CLOUD_CASINO_SPIN_MS = 4200;
 const CLOUD_CASINO_BET_PRESETS = [100, 500, 1000, 5000];
 const CLOUD_CASINO_MAX_BET = 10000000;
 const CLOUD_CASINO_COLORS = ['#3b5bdb', '#17997a', '#e06b2d', '#c53f7a', '#b78a00', '#6b5bd6'];
+// v4.2.0: 구름 결투장 (18번째 장소) — 이 무대 안에서만 대결할 수 있습니다.
+// 무대 사각 링(380×380)이 전투 경계이며, 블록 좌표·크기는 cloud-city.js CITY_BLOCKS 의 arena 와 같습니다.
+const CLOUD_ARENA = { id: 'arena', x: 5560, y: 3340, w: 590, d: 700, halfW: 190, halfD: 190 };
+const CLOUD_FIGHT_HP_MAX = 100;
+const CLOUD_FIGHT_DAMAGE = 15;
+const CLOUD_FIGHT_RANGE = 140;
+const CLOUD_FIGHT_COOLDOWN_MS = 650;
+const CLOUD_FIGHT_KO_MS = 3000;
+const CLOUD_FIGHT_KNOCKBACK = 14;
 // Total earned (누적 수익, 원) needed to reach each tier — index = target tier.
 const CLOUD_TIER_THRESHOLDS = [0, 0, 15000, 55000, 160000, 400000];
 const CLOUD_TIER_LABELS = ['', '1층 새내기', '2층 주민', '3층 시민', '4층 명사', '5층 귀족'];
@@ -1137,8 +1146,53 @@ function cloudParticipantOf(client) {
     vehicle: client.cloudVehicle || null,
     accessories: Array.isArray(client.cloudAccessories) ? client.cloudAccessories : [],
     work: client.cloudWork || null,
+    hp: cloudHpOf(client),
+    ko: cloudIsKnockedOut(client),
+    koMs: cloudKoRemainingMs(client),
     joinedAt: client.cloudJoinedAt || null
   };
+}
+
+// v4.2.0: 결투장 전투 상태 도우미 — HP(100) · KO(3초)는 같은 층 세션에만 존재합니다.
+function cloudHpOf(client) {
+  return client && client.cloudHp != null ? Math.max(0, Math.min(CLOUD_FIGHT_HP_MAX, Number(client.cloudHp) || 0)) : CLOUD_FIGHT_HP_MAX;
+}
+function cloudIsKnockedOut(client) {
+  return Boolean(client && client.cloudKoUntil && client.cloudKoUntil > Date.now());
+}
+function cloudKoRemainingMs(client) {
+  return client && client.cloudKoUntil ? Math.max(0, client.cloudKoUntil - Date.now()) : 0;
+}
+function cloudInArena(x, y) {
+  const px = Number(x);
+  const py = Number(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+  return Math.abs(px - CLOUD_ARENA.x) <= CLOUD_ARENA.halfW && Math.abs(py - CLOUD_ARENA.y) <= CLOUD_ARENA.halfD;
+}
+function cloudFightPublic() {
+  return {
+    arena: { ...CLOUD_ARENA },
+    hpMax: CLOUD_FIGHT_HP_MAX, damage: CLOUD_FIGHT_DAMAGE, range: CLOUD_FIGHT_RANGE,
+    cooldownMs: CLOUD_FIGHT_COOLDOWN_MS, koMs: CLOUD_FIGHT_KO_MS, knockback: CLOUD_FIGHT_KNOCKBACK
+  };
+}
+// 결투장을 벗어나거나(밖으로 이동·층 이동·입장) KO 가 풀리면 체력을 100으로 되돌립니다.
+function reviveCloudClient(client, { reason = 'refresh' } = {}) {
+  if (!client || !client.cloudJoined) return;
+  if (client.cloudKoimer) { clearTimeout(client.cloudKoimer); client.cloudKoimer = null; }
+  const wasKo = Boolean(client.cloudKoUntil && client.cloudKoUntil > 0);
+  const prevHp = cloudHpOf(client);
+  client.cloudKoUntil = 0;
+  client.cloudHp = CLOUD_FIGHT_HP_MAX;
+  if (wasKo || prevHp !== CLOUD_FIGHT_HP_MAX || reason === 'respawn') {
+    cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-hp', id: client.id, hp: CLOUD_FIGHT_HP_MAX, ko: false, revived: true, reason }, {});
+  }
+}
+function cloudRefreshArenaPresence(client) {
+  if (!client || !client.cloudJoined) return;
+  const inside = cloudInArena(client.cloudX, client.cloudY);
+  client.cloudInArena = inside;
+  if (!inside && (cloudHpOf(client) !== CLOUD_FIGHT_HP_MAX || client.cloudKoUntil)) reviveCloudClient(client, { reason: 'left_arena' });
 }
 
 function cloudParticipantsList(floor = null) {
@@ -1559,6 +1613,8 @@ function cloudCatalog() {
       minPlayers: CLOUD_CASINO_MIN_PLAYERS, maxSeats: CLOUD_CASINO_SEATS.length, spinMs: CLOUD_CASINO_SPIN_MS,
       seats: CLOUD_CASINO_SEATS.slice(), betPresets: CLOUD_CASINO_BET_PRESETS.slice(), maxBet: CLOUD_CASINO_MAX_BET
     },
+    arena: { ...CLOUD_ARENA },
+    fight: cloudFightPublic(),
     luck: CLOUD_LUCK_TIERS,
     jobs: Object.values(CLOUD_JOBS),
     items: Object.values(CLOUD_ITEMS)
@@ -3141,6 +3197,8 @@ app.get('/api/cloud/info', (req, res) => {
     maxFloor: CLOUD_CITY_FLOORS,
     floors: CLOUD_FLOORS,
     hearingRadius: CLOUD_HEARING_RADIUS,
+    arena: { ...CLOUD_ARENA },
+    fight: cloudFightPublic(),
     count: cloudClients.size,
     participants: cloudParticipantsList(),
     bubbles: cloudBubbles.slice(-MAX_CLOUD_BUBBLE_LOG)
@@ -4484,6 +4542,11 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
   // v4.1.0: 층을 이동하면 진행 중인 근무는 취소(미지급)되고 베팅도 돌려받습니다.
   cancelClientWork(client, 'floor');
   if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
+  // v4.2.0: 층을 옮기면 결투 상태(HP·KO)도 초기화합니다.
+  if (client.cloudKoimer) { clearTimeout(client.cloudKoimer); client.cloudKoimer = null; }
+  client.cloudKoUntil = 0;
+  client.cloudHp = CLOUD_FIGHT_HP_MAX;
+  client.cloudInArena = false;
   client.cloudFloor = f;
   client.cloudSitting = null;
   const spawn = cloudFloorSpawn(f);
@@ -4506,6 +4569,10 @@ function moveClientToFloor(client, floor, { announce = true, silentSelf = false 
       recent: cloudBubbles.filter((b) => (b.floor || 1) === f).slice(-20),
       floorInfo: floorConfigOf(f),
       casino: publicCasinoState(f),
+      arena: { ...CLOUD_ARENA },
+      fight: cloudFightPublic(),
+      hp: CLOUD_FIGHT_HP_MAX,
+      ko: false,
       work: client.cloudWork || null,
       serverTime: new Date().toISOString()
     });
@@ -4591,6 +4658,10 @@ async function handleCloudJoin(client, msg) {
     client.cloudWork = null;
     client.cloudAccessories = account ? citizen.equipped.accessories.slice() : [];
     client.cloudVehicle = account ? citizen.equipped.vehicle : null;
+    client.cloudHp = CLOUD_FIGHT_HP_MAX;
+    client.cloudKoUntil = 0;
+    client.cloudLastAttackAt = 0;
+    client.cloudInArena = false;
     if (account && joinFloor !== citizen.currentFloor) {
       citizen.currentFloor = joinFloor;
       saveCitizenFor(account.username, citizen).catch((err) => reportDbError('cloud floor save', err));
@@ -4619,6 +4690,8 @@ async function handleCloudJoin(client, msg) {
         sitting: null,
         vehicle: client.cloudVehicle,
         accessories: client.cloudAccessories,
+        hp: cloudHpOf(client),
+        ko: false,
         work: client.cloudWork || null,
         account: account ? publicAccount(account) : null
       },
@@ -4626,6 +4699,8 @@ async function handleCloudJoin(client, msg) {
       floorInfo: floorConfigOf(joinFloor),
       citizen: account ? publicCitizen(citizen, account.username) : { ...publicCitizen(citizen, null), accountId: null, guest: true },
       casino: publicCasinoState(joinFloor),
+      arena: { ...CLOUD_ARENA },
+      fight: cloudFightPublic(),
       world: CLOUD_WORLD,
       center: CLOUD_CITY_CENTER,
       maxFloor: CLOUD_CITY_FLOORS,
@@ -4664,15 +4739,22 @@ function handleCloudMove(client, msg) {
   }
   const now = Date.now();
   if (client.cloudLastMoveAt && now - client.cloudLastMoveAt < 25) return; // flood guard
+  // v4.2.0: 쓰러진(KO) 동안에는 스스로 움직일 수 없습니다. (3초 뒤 또는 다시 일어나기로 회복)
+  if (cloudIsKnockedOut(client)) return;
   client.cloudLastMoveAt = now;
   client.cloudX = clampCloudX(x);
   client.cloudY = clampCloudY(y);
+  cloudRefreshArenaPresence(client);
   cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-move', id: client.id, x: client.cloudX, y: client.cloudY, floor: client.cloudFloor || 1 }, { except: client });
 }
 
 function handleCloudPose(client, msg) {
   if (!client.cloudJoined) return;
   const raw = msg.sitting;
+  if (cloudIsKnockedOut(client) && raw) {
+    safeSend(client.ws, { type: 'cloud-error', code: 'knocked_out', message: '쓰러진 상태에서는 앉을 수 없어요. 잠시 후 다시 일어나요.' });
+    return;
+  }
   const prevSitting = client.cloudSitting;
   if (raw === null || raw === undefined || raw === false) {
     client.cloudSitting = null;
@@ -4707,6 +4789,7 @@ function handleCloudPose(client, msg) {
   if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
     dropCasinoBet(client).catch(() => {});
   }
+  cloudRefreshArenaPresence(client);
   cloudBroadcastFloor(client.cloudFloor || 1, { type: 'cloud-pose', id: client.id, sitting: client.cloudSitting }, { except: client });
   if (prevSitting && casinoSeatIndex(prevSitting.seatId) >= 0 && (!client.cloudSitting || client.cloudSitting.seatId !== prevSitting.seatId)) {
     broadcastCasinoState(client.cloudFloor || 1);
@@ -4714,6 +4797,85 @@ function handleCloudPose(client, msg) {
   if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0 && (!prevSitting || prevSitting.seatId !== client.cloudSitting.seatId)) {
     broadcastCasinoState(client.cloudFloor || 1);
   }
+}
+
+// v4.2.0 · 구름 결투장 WebSocket 핸들러 — 공격(cloud-attack) · 다시 일어나기(cloud-respawn)
+// 공격자와 피격자가 모두 결투장 경계 안에 있을 때만 성립합니다. 그 외 공간은 모두 거부(outside_arena).
+function handleCloudAttack(client, msg) {
+  if (!client.cloudJoined) return;
+  const floor = client.cloudFloor || 1;
+  const now = Date.now();
+  const reject = (code, message) => safeSend(client.ws, { type: 'cloud-error', code, message });
+  if (client.account && client.account.is_banned) return;
+  if (cloudIsKnockedOut(client)) { reject('knocked_out', '쓰러진 상태에서는 공격할 수 없어요. 잠시 후 다시 일어나요.'); return; }
+  const ax = Number(client.cloudX) || 0;
+  const ay = Number(client.cloudY) || 0;
+  if (!cloudInArena(ax, ay)) { reject('outside_arena', '구름 결투장 안에서만 공격할 수 있어요.'); return; }
+  if (client.cloudSitting) { reject('sitting', '자리에서 일어나야 공격할 수 있어요.'); return; }
+  if (now - (client.cloudLastAttackAt || 0) < CLOUD_FIGHT_COOLDOWN_MS) {
+    reject('attack_cooldown', '아직 팔이 돌아오지 않았어요. 잠시만 기다려 주세요.');
+    return;
+  }
+  const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
+  const target = Array.from(cloudClients).find((c) => c !== client && c.cloudJoined && c.id === targetId && (c.cloudFloor || 1) === floor);
+  if (!target) { reject('invalid_target', '공격할 상대를 찾을 수 없어요.'); return; }
+  const tx = Number(target.cloudX) || 0;
+  const ty = Number(target.cloudY) || 0;
+  if (!cloudInArena(tx, ty)) { reject('outside_arena', '상대가 결투장 밖에 있어서 공격할 수 없어요.'); return; }
+  if (cloudIsKnockedOut(target)) { reject('target_knocked_out', '이미 쓰러진 상대예요.'); return; }
+  const dist = Math.hypot(tx - ax, ty - ay);
+  if (dist > CLOUD_FIGHT_RANGE) {
+    reject('out_of_range', `사거리가 닿지 않아요. 가까이 다가가세요. (${Math.round(dist)} / ${CLOUD_FIGHT_RANGE})`);
+    return;
+  }
+  client.cloudLastAttackAt = now;
+  const hpBefore = cloudHpOf(target);
+  const hp = Math.max(0, hpBefore - CLOUD_FIGHT_DAMAGE);
+  target.cloudHp = hp;
+  // 살짝 밀려남: 공격자 반대 방향으로 knockback (결투장 경계 안으로 제한)
+  let nx = tx;
+  let ny = ty;
+  if (dist > 0.01) {
+    nx = tx + ((tx - ax) / dist) * CLOUD_FIGHT_KNOCKBACK;
+    ny = ty + ((ty - ay) / dist) * CLOUD_FIGHT_KNOCKBACK;
+  }
+  nx = Math.max(CLOUD_ARENA.x - CLOUD_ARENA.halfW + 8, Math.min(CLOUD_ARENA.x + CLOUD_ARENA.halfW - 8, nx));
+  ny = Math.max(CLOUD_ARENA.y - CLOUD_ARENA.halfD + 8, Math.min(CLOUD_ARENA.y + CLOUD_ARENA.halfD - 8, ny));
+  target.cloudX = clampCloudX(nx);
+  target.cloudY = clampCloudY(ny);
+  let ko = false;
+  if (hp <= 0) {
+    ko = true;
+    target.cloudKoUntil = now + CLOUD_FIGHT_KO_MS;
+    if (target.cloudKoimer) clearTimeout(target.cloudKoimer);
+    target.cloudKoimer = setTimeout(() => {
+      if (target.cloudKoUntil && target.cloudKoUntil <= Date.now() + 20) reviveCloudClient(target, { reason: 'timeout' });
+    }, CLOUD_FIGHT_KO_MS + 10);
+    if (typeof target.cloudKoimer.unref === 'function') target.cloudKoimer.unref();
+  }
+  const text = ko ? `${client.nickname}님이 ${target.nickname}님을 쓰러뜨렸어요!` : null;
+  const event = {
+    type: 'cloud-attack', floor,
+    attackerId: client.id, attackerNickname: client.nickname,
+    targetId: target.id, targetNickname: target.nickname,
+    damage: CLOUD_FIGHT_DAMAGE, hp, hpBefore, ko, koMs: ko ? CLOUD_FIGHT_KO_MS : 0,
+    x: Math.round(target.cloudX * 10) / 10, y: Math.round(target.cloudY * 10) / 10,
+    dist: Math.round(dist), at: now, text
+  };
+  cloudBroadcastFloor(floor, event, {});
+  if (ko) {
+    cloudBroadcastFloor(floor, {
+      type: 'cloud-ko', floor, attackerId: client.id, attackerNickname: client.nickname,
+      targetId: target.id, targetNickname: target.nickname, respawnAt: target.cloudKoUntil,
+      koMs: CLOUD_FIGHT_KO_MS, text, at: now
+    }, {});
+  }
+}
+
+function handleCloudRespawn(client) {
+  if (!client.cloudJoined) return;
+  if (!client.cloudKoUntil) return;
+  reviveCloudClient(client, { reason: 'respawn' });
 }
 
 // v4.1.0 · 돌림판 도박장 WebSocket 핸들러 — 베팅 확정 · 베팅 취소 · 돌림판 돌리기
@@ -4969,6 +5131,10 @@ function handleCloudInvite(client, msg) {
 
 function leaveCloud(client) {
   if (!client.cloudJoined) return;
+  if (client.cloudKoimer) { clearTimeout(client.cloudKoimer); client.cloudKoimer = null; }
+  client.cloudKoUntil = 0;
+  client.cloudHp = CLOUD_FIGHT_HP_MAX;
+  client.cloudInArena = false;
   cancelClientWork(client, 'leave');
   if (client.cloudSitting && casinoSeatIndex(client.cloudSitting.seatId) >= 0) dropCasinoBet(client).catch(() => {});
   client.cloudJoined = false;
@@ -5011,6 +5177,11 @@ wss.on('connection', (ws, req) => {
     cloudWork: null,
     cloudVehicle: null,
     cloudAccessories: [],
+    cloudHp: CLOUD_FIGHT_HP_MAX,
+    cloudKoUntil: 0,
+    cloudKoimer: null,
+    cloudLastAttackAt: 0,
+    cloudInArena: false,
     cloudJoinedAt: null,
     cloudLastMoveAt: 0,
     cloudRecent: []
@@ -5097,6 +5268,12 @@ wss.on('connection', (ws, req) => {
         break;
       case 'cloud-pose':
         handleCloudPose(client, msg);
+        break;
+      case 'cloud-attack':
+        try { handleCloudAttack(client, msg); } catch (err) { console.error('[cloud] attack failed:', redactError(err)); }
+        break;
+      case 'cloud-respawn':
+        handleCloudRespawn(client);
         break;
       case 'cloud-casino-bet':
         handleCloudCasinoBet(client, msg).catch((err) => {

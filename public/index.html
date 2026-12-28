@@ -408,7 +408,7 @@
           <span class="cloud-title-icon ico-slot" data-icon="cloud" data-size="22" aria-hidden="true"></span>
           <div class="cloud-title-text">
             <h2>구름 도시</h2>
-            <p id="cloud-subtitle">5층 구름 도시 · 의자에 앉아 근무하고 돌림판으로 돈을 뺏고, 차와 집을 사요</p>
+            <p id="cloud-subtitle">5층 구름 도시 · 일하고 결투장에서 겨루고 돌림판으로 돈을 뺏고, 차와 집을 사요</p>
           </div>
         </div>
         <div class="cloud-top-actions">
@@ -518,6 +518,19 @@
           <div id="cloud-panel-body" class="cloud-panel-body"></div>
         </aside>
         <div id="cloud-work-fx" class="cloud-work-fx" hidden aria-live="polite"></div>
+        <!-- v4.2.0: 구름 결투장 전투 HUD — 무대 안에서만 표시 (체력 바 · 공격 F · KO 다시 일어나기) -->
+        <div id="cloud-fight-hud" class="cloud-fight-hud" hidden aria-label="구름 결투장 전투">
+          <div class="cloud-fight-hp">
+            <span class="cloud-fight-label">체력</span>
+            <span class="cloud-fight-bar"><i id="cloud-hp-fill"></i></span>
+            <strong id="cloud-hp-text">100/100</strong>
+          </div>
+          <button type="button" id="cloud-attack-btn" class="cloud-attack-btn" title="공격 (F)">
+            <span class="ico-slot" data-icon="fist" data-size="14" aria-hidden="true"></span><span id="cloud-attack-label">공격</span><kbd class="cloud-attack-key">F</kbd>
+          </button>
+          <button type="button" id="cloud-respawn-btn" class="cloud-respawn-btn" hidden>다시 일어나기</button>
+        </div>
+        <div id="cloud-ko-banner" class="cloud-ko-banner" hidden role="status" aria-live="polite"></div>
       </div>
 
       <div class="cloud-composer">
@@ -535,7 +548,7 @@
             <span class="ico-slot" data-icon="send" data-size="18" aria-hidden="true"></span>
           </button>
         </div>
-        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
+        <p class="cloud-composer-hint" id="cloud-composer-hint">걷기 이동 · 클릭/터치로 걷고 의자·시설 이용(E) · 결투장에서 공격(F) · 드래그 회전 · 휠/핀치 줌 · 미니맵을 눌러 전체 도시 지도</p>
       </div>
     </main>
   </div>

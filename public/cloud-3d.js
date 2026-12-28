@@ -1,5 +1,7 @@
-// 수다방 v4.1.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
+// 수다방 v4.2.0 · 구름 도시 3D (Cloud City 3D) — Three.js r169 (vendored, no CDN)
 // ---------------------------------------------------------------------------
+// - v4.2.0: 구름 결투장(18번째 장소) 전투 — 주먹 공격 모션 · 피격/타격 이펙트 · KO 쓰러짐 포즈
+//   참가자 hp/ko/attackAt/hitAt 동기화 · debug 에 arena/fight 상태 노출
 // - v4.1.0: 구름 도박장(돌림판 라운지) 17번째 장소 — 중앙 돌림판 테이블 · 6석 · 회전 휠
 //   + 업무용 의자에 앉았을 때 3D 타이핑(업무) 모션 + 머리 위 "업무 중" 상태 배지
 // - v4.0.2: 장소명 가독성 강화 — 16개 장소 + 중앙 광장·엘리베이터 공중 장소명 표지판
@@ -15,9 +17,9 @@
 // - WebGL 미지원 환경에서는 window.SUDACloud3D.available = false → 2D 폴백
 import { THREE, G, mat, glowMat, setEmissiveMix, blobShadowTexture, makeLabelSprite, sph, box, Batcher, EMISSIVE } from '/cloud-kit.js';
 import { buildAvatar, buildVehicle, AVATAR_SCALE, AVATAR_HEIGHT, AVATAR_HIP_WORLD, VEHICLE_SEAT_HEIGHT, normalizeAvatarCfg } from '/cloud-avatar.js';
-import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H } from '/cloud-city.js';
+import { buildFloorCity, FLOOR_PALETTES, FLOOR_JOBS, CITY_SPOTS, CITY_CENTER, CITY_BLOCKS, HOUSE_KINDS, WORLD_W, WORLD_H, ARENA } from '/cloud-city.js';
 
-const VERSION = '4.1.0';
+const VERSION = '4.2.0';
 export { buildAvatar };
 
 // ---------------------------------------------------------------------------
@@ -411,6 +413,7 @@ function createWorld(container) {
       speed: 0, isMe, phase: Math.random() * 6.28, lastMoveAt: 0,
       sitting: p.sitting || null, vehicle: p.vehicle || null,
       work: p.work || null,
+      hp: p.hp == null ? 100 : Number(p.hp), ko: Boolean(p.ko), attackAt: Number(p.attackAt) || 0, hitAt: Number(p.hitAt) || 0, pose: 'idle', hitFx: null,
       vehicleId: null, vehicleMesh: null
     };
     rec.targetYaw = rec.yaw;
@@ -459,6 +462,10 @@ function createWorld(container) {
       rec.sitting = p.sitting || null;
       rec.vehicle = p.vehicle || null;
       if (p.work !== undefined) rec.work = p.work || null;
+      if (p.hp !== undefined) rec.hp = Number(p.hp) || 0;
+      if (p.ko !== undefined) rec.ko = Boolean(p.ko);
+      if (p.attackAt !== undefined) rec.attackAt = Number(p.attackAt) || 0;
+      if (p.hitAt !== undefined) rec.hitAt = Number(p.hitAt) || 0;
       if (rec.vehicle !== rec.vehicleId) ensureVehicle(rec, rec.vehicle);
     }
     for (const [id, rec] of Array.from(avatars.entries())) {
@@ -471,6 +478,7 @@ function createWorld(container) {
     if (!rec) return;
     avatarRoot.remove(rec.avatar.group);
     rec.avatar.dispose();
+    if (rec.hitFx) { scene.remove(rec.hitFx); try { rec.hitFx.material.dispose(); } catch (_) {} rec.hitFx = null; }
     if (rec.vehicleMesh) { avatarRoot.remove(rec.vehicleMesh.group); rec.vehicleMesh = null; }
     if (rec.shadow) {
       scene.remove(rec.shadow);
@@ -669,6 +677,10 @@ function createWorld(container) {
       rec.sitting = p.sitting || null;
       if (p.work !== undefined) rec.work = p.work || null;
       if (p.vehicle !== undefined) rec.vehicle = p.vehicle || null;
+      if (p.hp !== undefined) rec.hp = Number(p.hp) || 0;
+      if (p.ko !== undefined) rec.ko = Boolean(p.ko);
+      if (p.attackAt !== undefined) rec.attackAt = Number(p.attackAt) || 0;
+      if (p.hitAt !== undefined) rec.hitAt = Number(p.hitAt) || 0;
       if (rec.vehicle !== rec.vehicleId) ensureVehicle(rec, rec.vehicle);
     }
     if (!meRec) {
@@ -715,7 +727,31 @@ function createWorld(container) {
       av.group.rotation.y = rec.yaw;
       // v4.1.0: 업무 의자에 앉아 근무 중이면 타이핑 모션
       rec.working = Boolean(sitting && rec.work && rec.work.seatId === sitting.seatId);
-      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt, working: rec.working });
+      // v4.2.0: 결투 모션 — 공격(0..1) · 피격(0..1) · KO
+      const atkMs = rec.attackAt ? nowMs - rec.attackAt : -1;
+      const atkP = atkMs >= 0 && atkMs < 420 ? atkMs / 420 : 0;
+      const hitMs = rec.hitAt ? nowMs - rec.hitAt : -1;
+      const hitP = hitMs >= 0 && hitMs < 320 ? hitMs / 320 : 0;
+      rec.pose = rec.ko ? 'ko' : (sitting ? (rec.working ? 'working' : 'sitting') : (riding ? 'driving' : (atkP > 0 ? 'attacking' : (rec.speed > 0.05 ? 'walking' : 'idle'))));
+      av.tick(time, sitting ? 0 : rec.speed, { sitting: Boolean(sitting || riding), dt, working: rec.working, attack: atkP, hit: hitP, ko: rec.ko });
+      // 타격 이펙트: 맞은 순간 잠깐 빛나는 충격 링
+      if (rec.hitFx && !(hitMs >= 0 && hitMs < 300)) rec.hitFx.visible = false;
+      if (hitMs >= 0 && hitMs < 300) {
+        let sp = rec.hitFx;
+        if (!sp) {
+          const mat2 = glowMat('#ffd76a', 0.9).clone();
+          sp = new THREE.Sprite(mat2);
+          sp.renderOrder = 21;
+          scene.add(sp);
+          rec.hitFx = sp;
+        }
+        sp.visible = true;
+        const fk = hitMs / 300;
+        const sc = 14 + 46 * fk;
+        sp.scale.set(sc, sc, 1);
+        sp.material.opacity = 0.95 * (1 - fk);
+        sp.position.set(X, baseY + 46 + fk * 6, Z);
+      }
       if (rec.vehicleMesh) {
         if (riding) {
           rec.vehicleMesh.group.visible = true;
@@ -809,7 +845,8 @@ function createWorld(container) {
           avatarY: Math.round(rec.avatar.group.position.y * 100) / 100,
           working: Boolean(rec.working),
           work: rec.work || null,
-          pose: (rec.sitting ? (rec.working ? 'working' : 'sitting') : (rec.vehicle ? 'driving' : (rec.speed > 0.05 ? 'walking' : 'idle')))
+          hp: rec.hp, ko: Boolean(rec.ko), attackAt: rec.attackAt || 0, hitAt: rec.hitAt || 0,
+          pose: rec.pose || (rec.sitting ? (rec.working ? 'working' : 'sitting') : (rec.vehicle ? 'driving' : (rec.speed > 0.05 ? 'walking' : 'idle')))
         };
         break;
       }
@@ -846,10 +883,17 @@ function createWorld(container) {
           workSeats: village.seats.filter((s) => /^work/.test(s.id)).length,
           casinoSeats: village.seats.filter((s) => /^casino-seat-/.test(s.id)).length
         },
+        // v4.2.0: 구름 결투장 — 무대 존재 여부 · 전투 경계 · 관람석 벤치 수 · 공중 장소명
+        arena: {
+          present: Boolean(st.arena), zone: { ...ARENA },
+          benches: village.seats.filter((s) => /^arena-bench-/.test(s.id)).length,
+          sign: (() => { const l = (village.labels || []).find((x) => x.id === 'sign-arena'); return l ? l.text : ''; })()
+        },
         avatars: Array.from(avatars.values()).map((rec) => ({
           id: rec.id, isMe: rec.isMe, x: Math.round(rec.wx), y: Math.round(rec.wy),
           body: rec.cfg.body, theme: rec.cfg.theme, eyes: rec.cfg.eyes, hair: rec.cfg.hair,
           accessory: rec.cfg.accessory, accessories: rec.accessories, sitting: rec.sitting, vehicle: rec.vehicle, work: rec.work || null, working: Boolean(rec.working),
+          hp: rec.hp, ko: Boolean(rec.ko), pose: rec.pose || '',
           meshes: rec.avatar.meshCount, yaw: Math.round(rec.yaw * 1000) / 1000, speed: Math.round(rec.speed * 1000) / 1000
         })),
         fov: camera.fov,

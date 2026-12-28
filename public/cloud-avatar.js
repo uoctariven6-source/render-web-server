@@ -363,6 +363,10 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
     const sitting = Boolean(pose.sitting);
     const sp = Math.max(0, Math.min(1.25, speed || 0));
     const k = Math.min(1, dt * 12);
+    // v4.2.0: 결투 자세 — 공격(주먹 스윙) · 피격(뒤로 젖힘) · KO(쓰러짐)
+    const ko = Boolean(pose.ko);
+    const atk = pose.attack != null ? Math.max(0, Math.min(1, Number(pose.attack) || 0)) : 0;
+    const hitP = pose.hit != null ? Math.max(0, Math.min(1, Number(pose.hit) || 0)) : 0;
     // aura / sparkle idle motion
     for (const s of extras.sparkles) {
       const m = s.mesh;
@@ -406,6 +410,28 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
       tArmL = -stride * 0.62; tArmR = stride * 0.62;
       tTilt = sp * 0.07;
     }
+    // v4.2.0: 주먹을 뻗는 공격 모션 (오른팔 스윙 + 살짝 앞으로 기울임)
+    if (!ko && !sitting && atk > 0) {
+      const pulse = Math.sin(Math.min(1, atk * 1.35) * Math.PI);
+      tArmR = -2.25 * pulse - 0.15;
+      tArmL = -0.65 * pulse;
+      tTilt = 0.14 * pulse;
+      tLegL = 0.22 * pulse; tLegR = -0.18 * pulse;
+      tKneeL = 0.1 * pulse; tKneeR = 0.1 * pulse;
+    }
+    // v4.2.0: 맞았을 때 뒤로 젖혀지는 피격 모션
+    if (!ko && hitP > 0) {
+      const hp = Math.sin(hitP * Math.PI);
+      tTilt = -0.42 * hp;
+      tArmL = 0.5 * hp; tArmR = 0.5 * hp;
+      tLegL = 0.25 * hp; tLegR = 0.25 * hp;
+    }
+    // v4.2.0: KO — 바닥에 쓰러져 눕는 포즈
+    if (ko) {
+      tLegL = 0.12; tLegR = -0.08; tKneeL = 0.08; tKneeR = 0.05;
+      tArmL = -0.35; tArmR = -0.35;
+      tTilt = -1.45;
+    }
     cur.legL += (tLegL - cur.legL) * k; cur.legR += (tLegR - cur.legR) * k;
     cur.kneeL += (tKneeL - cur.kneeL) * k; cur.kneeR += (tKneeR - cur.kneeR) * k;
     cur.armL += (tArmL - cur.armL) * k; cur.armR += (tArmR - cur.armR) * k;
@@ -413,12 +439,12 @@ export function buildAvatar(cfgIn, scale = AVATAR_SCALE, accessories = []) {
     legL.leg.rotation.x = cur.legL; legR.leg.rotation.x = cur.legR;
     legL.knee.rotation.x = cur.kneeL; legR.knee.rotation.x = cur.kneeR;
     armL.rotation.x = cur.armL; armR.rotation.x = cur.armR;
-    armL.rotation.z = -0.14 - (sitting ? 0 : sp * 0.05);
-    armR.rotation.z = 0.14 + (sitting ? 0 : sp * 0.05);
+    armL.rotation.z = ko ? -0.95 : -0.14 - (sitting ? 0 : sp * 0.05);
+    armR.rotation.z = ko ? 0.95 : 0.14 + (sitting ? 0 : sp * 0.05);
     tilt.rotation.x = cur.tiltX;
-    tilt.position.y = sitting ? 0 : Math.abs(Math.sin(t * 9.2 + state.phase)) * 3.4 * sp + Math.sin(t * 1.7 + state.phase) * 0.7;
-    tilt.rotation.z = sitting ? 0 : Math.sin(t * 9.2 + state.phase) * 0.025 * sp;
-    head.rotation.x = sitting ? (pose.working ? 0.05 + Math.sin(t * 2.4 + state.phase) * 0.03 : -0.04) : Math.sin(t * 9.2 + state.phase) * 0.03 * sp;
+    tilt.position.y = ko ? 6 : (sitting ? 0 : Math.abs(Math.sin(t * 9.2 + state.phase)) * 3.4 * sp + Math.sin(t * 1.7 + state.phase) * 0.7);
+    tilt.rotation.z = sitting || ko ? 0 : Math.sin(t * 9.2 + state.phase) * 0.025 * sp;
+    head.rotation.x = ko ? 0.1 : (sitting ? (pose.working ? 0.05 + Math.sin(t * 2.4 + state.phase) * 0.03 : -0.04) : Math.sin(t * 9.2 + state.phase) * 0.03 * sp);
   };
 
   state.dispose = () => {
